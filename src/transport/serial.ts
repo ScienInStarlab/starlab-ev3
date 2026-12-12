@@ -18,12 +18,49 @@ export async function connectBluetooth(): Promise<Transport> {
     if ((e as Error).name === 'NotFoundError') throw new TransportError('포트를 고르지 않았어요.');
     throw e;
   }
-  try {
-    await port.open({ baudRate: 115200 });
-  } catch (e) {
-    throw new TransportError('포트를 열 수 없어요. 브릭이 켜져 있고 페어링됐는지, 다른 앱이 쓰고 있지 않은지 확인하세요. (' + (e as Error).message + ')');
-  }
+  await openWithRetry(port);
   return serialTransport(port);
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * 포트 열기 — 맥 블루투스는 브릭과 연결을 맺는 데 실패했다가 다음 번에 열리는 일이 잦아 몇 번 다시 시도.
+ * 앞 연결이 포트를 쥐고 있으면 먼저 닫음.
+ */
+export async function openWithRetry(port: SerialPort, tries = 3, gapMs = 1500): Promise<void> {
+  if (port.readable || port.writable) {
+    log('앞 연결이 쥐고 있던 포트를 닫음');
+    try {
+      await port.close();
+    } catch {
+      /* 무시 */
+    }
+  }
+  let last: Error | null = null;
+  for (let i = 1; i <= tries; i++) {
+    try {
+      await port.open({ baudRate: 115200 });
+      if (i > 1) log(`포트 열림 (${i}번째 시도)`);
+      return;
+    } catch (e) {
+      last = e as Error;
+      log(`포트 열기 실패 ${i}/${tries}: ${last.name} ${last.message}`, true);
+      if (last.name === 'InvalidStateError') {
+        // 이미 열려 있음 — 닫고 다시
+        try {
+          await port.close();
+        } catch {
+          /* 무시 */
+        }
+      }
+      if (i < tries) await wait(gapMs * i);
+    }
+  }
+  throw new TransportError(
+    '블루투스 포트를 열 수 없어요. 브릭이 켜져 있는지(화면이 꺼져 잠들지 않았는지), 브릭의 Bluetooth 가 켜져 있는지 확인하고, ' +
+      '맥의 블루투스를 껐다 켠 뒤 다시 해 보세요. EV3 Lab 등 다른 앱이나 다른 탭이 브릭에 연결돼 있으면 먼저 끊으세요. (' + (last?.message ?? '') + ')',
+  );
 }
 
 export function serialTransport(port: SerialPort): Transport {
@@ -31,7 +68,24 @@ export function serialTransport(port: SerialPort): Transport {
   const framer = new Framer();
   waiter.ontimeout = () => framer.reset();
   let closed = false;
+  let released = false;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+
+  /** 포트를 놓아 줌 — 안 하면 다시 연결할 때 '열 수 없음' */
+  async function release() {
+    if (released) return;
+    released = true;
+    try {
+      await reader?.cancel();
+    } catch {
+      /* 무시 */
+    }
+    try {
+      await port.close();
+    } catch {
+      /* 이미 닫힘 */
+    }
+  }
 
   const t: Transport = {
     kind: 'bt',
@@ -46,19 +100,11 @@ export function serialTransport(port: SerialPort): Transport {
       await write(msg);
     },
     async close() {
-      if (closed) return;
-      closed = true;
-      waiter.failAll(new TransportError('연결을 끊었어요.'));
-      try {
-        await reader?.cancel();
-      } catch {
-        /* 무시 */
+      if (!closed) {
+        closed = true;
+        waiter.failAll(new TransportError('연결을 끊었어요.'));
       }
-      try {
-        await port.close();
-      } catch {
-        /* 무시 */
-      }
+      await release();
     },
   };
 
@@ -96,6 +142,7 @@ export function serialTransport(port: SerialPort): Transport {
     if (!closed) {
       closed = true;
       waiter.failAll(new TransportError(why));
+      await release(); // 끊겼을 때도 포트를 놓아 줘야 다시 열림
       t.onclose?.();
     }
   })();
