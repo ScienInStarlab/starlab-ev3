@@ -1,6 +1,7 @@
 // 블루투스 — Web Serial. macOS 에서 브릭을 먼저 페어링하면 시리얼 포트(EV3-SerialPort 등)로 잡힘
 import { Framer } from './framer';
 import { counterOf, TransportError, type Transport } from './types';
+import { log } from './log';
 import { Waiter } from './waiter';
 
 /** 블루투스 시리얼 포트 프로필(SPP) */
@@ -28,6 +29,7 @@ export async function connectBluetooth(): Promise<Transport> {
 export function serialTransport(port: SerialPort): Transport {
   const waiter = new Waiter();
   const framer = new Framer();
+  waiter.ontimeout = () => framer.reset();
   let closed = false;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
@@ -70,7 +72,10 @@ export function serialTransport(port: SerialPort): Transport {
     }
   }
 
+  // 읽기 — Web Serial 은 읽다가 BufferOverrun · Framing · Parity · Break 같은 '다시 읽으면 되는' 오류가 날 수 있음.
+  // 그때 port.readable 이 남아 있으면 새 reader 로 이어 읽고, readable 이 없어졌을 때만 끊김으로 봄.
   (async () => {
+    let why = '블루투스 연결이 끊겼어요.';
     while (!closed && port.readable) {
       reader = port.readable.getReader();
       try {
@@ -79,15 +84,18 @@ export function serialTransport(port: SerialPort): Transport {
           if (done) break;
           if (value) for (const m of framer.push(value)) waiter.deliver(m);
         }
-      } catch {
-        break;
+      } catch (e) {
+        const err = e as Error;
+        log(`블루투스 읽기 오류 ${err.name}: ${err.message}`, true);
+        why = `블루투스 연결이 끊겼어요 (${err.name})`;
+        framer.reset(); // 받던 메시지 조각은 버리고 새로
       } finally {
         reader.releaseLock();
       }
     }
     if (!closed) {
       closed = true;
-      waiter.failAll(new TransportError('블루투스 연결이 끊겼어요.'));
+      waiter.failAll(new TransportError(why));
       t.onclose?.();
     }
   })();
