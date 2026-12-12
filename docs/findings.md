@@ -10,3 +10,8 @@
 | 2026-12-12 | 이름 변환 규칙 vs 레지스트리 이름 | 부록 B: 둘 다 기준 | `blocksmutation.xml` 의 새 이름(예: `X3PairVisible_…_Mailbox`)과 레지스트리 params 이름(`Message Title`)이 다른 경우가 있음 → 파일의 터미널 Id 는 그대로 두고(저장 때 원본 유지) 바꾼 이름은 따로(`canon`), 파라미터는 Id → 바뀐 이름 → 순서로 맞춤 | `src/blocks/registry.ts` `matchParam` |
 | 2026-12-12 | 변환 규칙 파일 꼴 | — | 일부 속성이 `VIFileName ="…"` 처럼 `=` 앞뒤에 빈칸 | `tools/gen-blocks.mjs` |
 | 2026-12-12 | 좌표 · 와이어 | — | 반복 · 스위치 안 블록의 Bounds 는 부모(반복 상자 · 스위치 칸) 기준. 노드 Id 는 겹마다 다시 쓰임(n1 이 여러 번) → 와이어는 그 겹 안에서 찾고, `N(b24:n26)` 은 터널 b24 의 n26 쪽. 273개 프로그램 와이어 10,960개 끝점 모두 찾음 | `src/model/layout.ts`, `src/fixtures.test.ts` |
+| 2026-12-12 | 다이렉트 · 시스템 명령 꼴 | 지시서 4장 | 펌웨어 소스 `c_com.h` 와 같음. 그 파일의 예시 바이트(OUTPUT_POWER/START · OUTPUT_STOP · INPUT_READ · GET_NAME · INPUT_DEVICE_LIST · 지역 변수 머리 · BEGIN_DOWNLOAD)로 시험 | `src/protocol/protocol.test.ts` |
+| 2026-12-12 | 모터 각도 읽기 | — | 모터 포트는 입력 장치 번호 16~19(A~D)로 `INPUT_DEVICE READY_SI` — 펌웨어 `cInputGetDevice` = 번호 + 층 × 입력 포트 수. **실제 브릭으로 확인할 것** | `c_input.c` |
+| 2026-12-12 | 파일 경로 | 지시서: 다운로드는 `lms2012/sys` 기준 | LIST_FILES · DELETE_FILE 도 받은 경로를 그대로 `scandir` · `remove` 에 넘김 → 같은 기준(`../prjs/`). 목록은 '폴더/' 또는 'MD5 크기(16진 8자) 이름', 다 읽으면 상태 0x08(파일 끝)도 성공 | `c_com.c` |
+| 2026-12-12 | USB 리포트 | 1024바이트(공개 자료) | 리포트 번호 0 · 1024바이트로 채워 보냄, 응답은 앞 2바이트 크기만큼 읽음. **실제 브릭으로 확인 전** | `src/transport/hid.ts` |
+| 2026-12-12 | 블루투스 포트 | macOS 페어링 → 시리얼 포트 | 크롬 포트 고르기 창에 블루투스 포트가 보이도록 SPP(00001101-…) 를 허용 목록에 넣음. **실제 브릭으로 확인 전** | `src/transport/serial.ts` |

@@ -1,0 +1,216 @@
+// 브릭 하나 — 명령을 줄 세워 하나씩(응답을 받은 뒤 다음, 지시서 4장) 보내고 결과를 읽음
+import type { Transport } from '../transport/types';
+import { gv, lc, lc0, op, portBits, sub, USER_SLOT } from './bytecode';
+import { cstr, direct, le16, readDirect, readSystem, STATUS, SYS, system, type SystemReply } from './packet';
+
+export const TYPE = {
+  NXT_TOUCH: 1,
+  LARGE_MOTOR: 7,
+  MEDIUM_MOTOR: 8,
+  TOUCH: 16,
+  COLOR: 29,
+  ULTRASONIC: 30,
+  GYRO: 32,
+  IR: 33,
+  UNKNOWN: 125,
+  NONE: 126,
+  ERROR: 127,
+} as const;
+
+export interface PortState {
+  /** 0~3 = 센서 1~4, 4~7 = 모터 A~D */
+  index: number;
+  type: number;
+  mode: number;
+  value: number | null;
+}
+
+export interface BrickInfo {
+  name: string;
+  firmware: string;
+  /** 배터리 % (0~100) */
+  battery: number;
+  /** 배터리 전압 V */
+  volts: number;
+}
+
+export interface BrickFile {
+  name: string;
+  dir: boolean;
+  size?: number;
+}
+
+export class BrickError extends Error {}
+
+/** 모터 포트는 입력 장치 번호 16~19 로 읽음 (펌웨어 cInputGetDevice: No + Layer × 4 포트 × 4 브릭) */
+export const MOTOR_DEVICE = 16;
+
+const PORTS = 8;
+
+export class Brick {
+  private counter = 0;
+  private chain: Promise<unknown> = Promise.resolve();
+
+  constructor(readonly t: Transport) {}
+
+  private next(): number {
+    this.counter = (this.counter + 1) & 0xffff;
+    return this.counter;
+  }
+
+  /** 줄 세우기 — 앞 명령의 응답이 와야 다음 명령 */
+  private queue<R>(job: () => Promise<R>): Promise<R> {
+    const p = this.chain.then(job, job);
+    this.chain = p.catch(() => undefined);
+    return p;
+  }
+
+  /** 다이렉트 명령(응답 받음) → 전역 변수 값 */
+  run(code: number[], globals = 0, timeoutMs?: number): Promise<Uint8Array> {
+    return this.queue(async () => {
+      const r = readDirect(await this.t.send(direct(this.next(), code, globals), timeoutMs));
+      if (!r.ok) throw new BrickError('브릭이 명령을 실행하지 못했어요.');
+      return r.data;
+    });
+  }
+
+  /** 시스템 명령 */
+  sys(cmd: number, payload: number[], timeoutMs?: number): Promise<SystemReply> {
+    return this.queue(async () => readSystem(await this.t.send(system(this.next(), cmd, payload), timeoutMs)));
+  }
+
+  async info(): Promise<BrickInfo> {
+    // 이름 32 · 펌웨어 16 · 배터리 % 1 · 전압 4 바이트
+    const d = await this.run(
+      [
+        op.COM_GET, ...lc0(sub.GET_BRICKNAME), ...lc(32), ...gv(0),
+        op.UI_READ, ...lc0(sub.GET_FW_VERS), ...lc(16), ...gv(32),
+        op.UI_READ, ...lc0(sub.GET_LBATT), ...gv(48),
+        op.UI_READ, ...lc0(sub.GET_VBATT), ...gv(49),
+      ],
+      53,
+    );
+    return {
+      name: cText(d.subarray(0, 32)),
+      firmware: cText(d.subarray(32, 48)),
+      battery: d[48],
+      volts: f32(d, 49) ?? 0,
+    };
+  }
+
+  /** 포트 8개(센서 1~4, 모터 A~D)의 종류 · 모드 · 값 — 한 번에 */
+  async ports(modes?: (number | undefined)[]): Promise<PortState[]> {
+    const code: number[] = [];
+    for (let i = 0; i < PORTS; i++) {
+      const dev = i < 4 ? i : MOTOR_DEVICE + (i - 4);
+      const g = i * 6;
+      code.push(op.INPUT_DEVICE, ...lc0(sub.GET_TYPEMODE), ...lc0(0), ...lc(dev), ...gv(g), ...gv(g + 1));
+      // 종류 0 = 그대로, 모드 -1 = 그대로 (TYPE_KEEP · MODE_KEEP)
+      const m = modes?.[i];
+      code.push(op.INPUT_DEVICE, ...lc0(sub.READY_SI), ...lc0(0), ...lc(dev), ...lc0(0), ...lc(m ?? -1), ...lc0(1), ...gv(g + 2));
+    }
+    const d = await this.run(code, PORTS * 6);
+    const out: PortState[] = [];
+    for (let i = 0; i < PORTS; i++) {
+      const g = i * 6;
+      const type = d[g];
+      out.push({ index: i, type, mode: (d[g + 1] << 24) >> 24, value: isConnected(type) ? f32(d, g + 2) : null });
+    }
+    return out;
+  }
+
+  /** 모터 돌리기 — 속도 −100 ~ 100 (멈출 때까지) */
+  motorRun(ports: string, speed: number): Promise<Uint8Array> {
+    const b = portBits(ports);
+    return this.run([op.OUTPUT_SPEED, ...lc0(0), ...lc0(b), ...lc(clamp(speed)), op.OUTPUT_START, ...lc0(0), ...lc0(b)]);
+  }
+
+  /** 모터 멈추기 — brake 참 = 브레이크, 거짓 = 풀기 */
+  motorStop(ports: string, brake = true): Promise<Uint8Array> {
+    return this.run([op.OUTPUT_STOP, ...lc0(0), ...lc0(portBits(ports)), ...lc0(brake ? 1 : 0)]);
+  }
+
+  /** 모터 회전 수 0 으로 */
+  motorReset(ports: string): Promise<Uint8Array> {
+    return this.run([op.OUTPUT_CLR_COUNT, ...lc0(0), ...lc0(portBits(ports))]);
+  }
+
+  /** 센서 값 초기화(자이로 0 등) */
+  sensorsClear(): Promise<Uint8Array> {
+    return this.run([op.INPUT_DEVICE, ...lc0(sub.CLR_ALL), ...lc0(-1)]);
+  }
+
+  /** 실행 중인 프로그램 멈추기 + 모든 모터 멈춤 */
+  stopProgram(): Promise<Uint8Array> {
+    return this.run([op.PROGRAM_STOP, ...lc0(USER_SLOT), op.OUTPUT_STOP, ...lc0(0), ...lc0(15), ...lc0(0)]);
+  }
+
+  /** 폴더 안 목록 — 경로는 lms2012/sys 기준(예: '../prjs/') */
+  async listFiles(path: string): Promise<BrickFile[]> {
+    const MAX = 1000;
+    const r = await this.sys(SYS.LIST_FILES, [...le16(MAX), ...cstr(path)]);
+    if (r.status !== 0 && r.status !== 8) throw new BrickError(`목록을 읽지 못했어요: ${STATUS[r.status] ?? r.status}`);
+    const total = r.data[0] | (r.data[1] << 8) | (r.data[2] << 16) | (r.data[3] << 24);
+    const handle = r.data[4];
+    let bytes = r.data.slice(5);
+    // 1000바이트가 넘으면 이어 읽기
+    while (bytes.length < total && r.status === 0) {
+      const c = await this.sys(SYS.CONTINUE_LIST_FILES, [handle, ...le16(MAX)]);
+      if (c.status !== 0 && c.status !== 8) break;
+      const more = c.data.slice(1);
+      if (!more.length) break;
+      const n = new Uint8Array(bytes.length + more.length);
+      n.set(bytes);
+      n.set(more, bytes.length);
+      bytes = n;
+      if (c.status === 8) break;
+    }
+    return parseList(new TextDecoder().decode(bytes));
+  }
+
+  /** 파일(또는 빈 폴더) 지우기 — 경로는 lms2012/sys 기준 */
+  async deleteFile(path: string): Promise<void> {
+    const r = await this.sys(SYS.DELETE_FILE, cstr(path));
+    if (r.status !== 0) throw new BrickError(`지우지 못했어요: ${STATUS[r.status] ?? r.status}`);
+  }
+
+  close(): Promise<void> {
+    return this.t.close();
+  }
+}
+
+/** LIST_FILES 결과 — 파일: 'MD5(32) 크기(8, 16진) 이름', 폴더: '이름/' */
+export function parseList(text: string): BrickFile[] {
+  const out: BrickFile[] = [];
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    if (line.endsWith('/')) {
+      const name = line.slice(0, -1);
+      if (name !== '.' && name !== '..') out.push({ name, dir: true });
+      continue;
+    }
+    const m = line.match(/^([0-9A-Fa-f]{32}) ([0-9A-Fa-f]{8}) (.+)$/);
+    if (m) out.push({ name: m[3], dir: false, size: parseInt(m[2], 16) });
+    else out.push({ name: line, dir: false });
+  }
+  return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
+}
+
+export function isConnected(type: number): boolean {
+  return type !== TYPE.NONE && type !== TYPE.ERROR && type !== TYPE.UNKNOWN && type !== 0;
+}
+
+function clamp(v: number): number {
+  return Math.max(-100, Math.min(100, Math.round(v)));
+}
+
+function f32(d: Uint8Array, at: number): number | null {
+  if (at + 4 > d.length) return null;
+  const v = new DataView(d.buffer, d.byteOffset + at, 4).getFloat32(0, true);
+  return Number.isFinite(v) ? v : null;
+}
+
+function cText(b: Uint8Array): string {
+  const z = b.indexOf(0);
+  return new TextDecoder().decode(z >= 0 ? b.subarray(0, z) : b).trim();
+}

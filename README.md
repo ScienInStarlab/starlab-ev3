@@ -62,3 +62,8 @@ LEGO, MINDSTORMS 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관�
 ```bash
 EV3_REF="/Volumes/owner/연구자료/EV3" npm run gen
 ```
+
+## 브릭 없이 화면 보기
+
+주소 끝에 `?sim=brick` 을 붙이면 가상 브릭에 연결된 브릭 화면이 열려요(센서 값이 저절로 바뀌고, 모터 단추 · 파일 삭제도 흉내 냄).
+실제 브릭 점검은 [docs/hardware-test.md](docs/hardware-test.md).

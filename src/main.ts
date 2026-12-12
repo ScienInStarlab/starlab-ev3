@@ -3,6 +3,8 @@ import { readProject } from './ev3file/project';
 import { detectSupport } from './support';
 import { h } from './ui/dom';
 import { header } from './ui/header';
+import { brickView } from './ui/brick-view';
+import { connect } from './ui/connection';
 import { home } from './ui/home';
 import { dropZone, pickFile } from './ui/open';
 import { projectView } from './ui/project-view';
@@ -48,9 +50,19 @@ async function openFile(f: File) {
   }
 }
 
+const actions = {
+  openFile: () => pickFile(openFile),
+  connect: () => show(brickView({ support, onBack: goHome, toast })),
+};
+
 function goHome() {
-  show(support.ok ? home(support, { openFile: () => pickFile(openFile) }) : unsupported(support, () => show(home(support, { openFile: () => pickFile(openFile) }))));
+  show(support.ok ? home(support, actions) : unsupported(support, () => show(home(support, actions))));
 }
 
 dropZone(document.body, openFile);
-goHome();
+// 주소 끝 ?sim=brick — 가상 브릭으로 바로 브릭 화면
+if (/[?&]sim=brick\b/.test(location.search)) {
+  actions.connect();
+  connect('sim').catch((e) => toast((e as Error).message));
+}
+else goHome();
