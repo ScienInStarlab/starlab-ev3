@@ -309,3 +309,9 @@ html.in-project #app { height: 100vh; }
   .b-actions { width: 100%; }
 }
 .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.drop-box { margin-top: 16px; padding: 12px 14px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; color: #991b1b; font-size: 14px; }
+.drop-box b { display: block; margin-bottom: 4px; }
+.log { margin-top: 14px; font-size: 13px; }
+.log summary { cursor: pointer; color: var(--muted); }
+.log ol { list-style: none; margin: 8px 0 0; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; max-height: 260px; overflow-y: auto; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.log li.bad { color: #b91c1c; }

@@ -5,6 +5,7 @@ import type { Support } from '../support';
 import type { TransportKind } from '../transport/types';
 import { brick, connect, disconnect, KIND_KO, onBrick } from './connection';
 import { add, h, put } from './dom';
+import { clock, lastDrop, logLines } from '../transport/log';
 
 const PORT_LABEL = ['1', '2', '3', '4', 'A', 'B', 'C', 'D'];
 const ROOT = '../prjs/';
@@ -87,6 +88,18 @@ function connectPanel(o: BrickViewOptions): HTMLElement {
       ]),
     ),
     h('p', { class: 'small' }, simLink),
+    lastDrop ? h('div', { class: 'drop-box' }, h('b', {}, `${clock(lastDrop.at)} 연결이 끊겼어요`), h('div', {}, lastDrop.why)) : null,
+    logView(),
+  );
+}
+
+/** 연결 기록 — 끊김 원인을 볼 때 (접힘) */
+function logView(): HTMLElement | null {
+  const ls = logLines();
+  if (!ls.length) return null;
+  return h('details', { class: 'log' },
+    h('summary', {}, `연결 기록 (${ls.length})`),
+    h('ol', {}, ...ls.slice().reverse().map((l) => h('li', { class: l.bad ? 'bad' : '' }, h('span', { class: 'muted' }, clock(l.at)), ' ', l.text))),
   );
 }
 
@@ -97,6 +110,7 @@ function connected(root: HTMLElement, o: BrickViewOptions): () => void {
   const status = h('div', { class: 'b-status' });
   const portsEl = h('div', { class: 'ports' });
   const filesEl = h('div', { class: 'files' });
+  const logHolder = h('section', { class: 'b-sec' });
   const speedIn = h('input', { type: 'range', min: '10', max: '100', step: '10', value: '50', class: 'speed', 'aria-label': '모터 속도' }) as HTMLInputElement;
   const speedOut = h('b', {}, '50');
   speedIn.addEventListener('input', () => (speedOut.textContent = speedIn.value));
@@ -112,6 +126,7 @@ function connected(root: HTMLElement, o: BrickViewOptions): () => void {
       portsEl,
     ),
     h('section', { class: 'b-sec' }, filesEl),
+    logHolder,
   );
 
   // 상태 줄
@@ -235,11 +250,15 @@ function connected(root: HTMLElement, o: BrickViewOptions): () => void {
       ps.forEach(drawPort);
       fails = 0;
     } catch (e) {
-      if (++fails >= 3) {
-        o.toast('브릭이 대답하지 않아요. 연결을 끊었어요. ' + (e as Error).message);
-        disconnect();
+      // 블루투스는 가끔 한두 번 늦을 수 있어 여러 번 연달아 실패할 때만 끊음
+      if (++fails >= (kind === 'bt' ? 5 : 3)) {
+        const why = `브릭이 ${fails}번 연달아 대답하지 않았어요 (${(e as Error).message})`;
+        o.toast('연결을 끊었어요. ' + why);
+        disconnect(why);
         return;
       }
+      timer = setTimeout(loop, every * 2); // 쉬었다가 다시
+      return;
     }
     timer = setTimeout(loop, every);
   };
@@ -253,6 +272,15 @@ function connected(root: HTMLElement, o: BrickViewOptions): () => void {
   };
   drawStatus();
   refreshInfo();
+  const drawLog = () => {
+    if (!alive) return;
+    const v = logView();
+    const open = (logHolder.querySelector('details') as HTMLDetailsElement | null)?.open;
+    put(logHolder, v);
+    if (v && open) (v as HTMLDetailsElement).open = true;
+  };
+  drawLog();
+  const logTimer = setInterval(drawLog, 5000);
   const infoTimer = setInterval(refreshInfo, 30000);
   loop();
   files(filesEl, o);
@@ -261,6 +289,7 @@ function connected(root: HTMLElement, o: BrickViewOptions): () => void {
     alive = false;
     clearTimeout(timer);
     clearInterval(infoTimer);
+    clearInterval(logTimer);
   };
 }
 

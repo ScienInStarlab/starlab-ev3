@@ -1,6 +1,7 @@
 // USB — WebHID. LEGO VID 0x0694, EV3 PID 0x0005, 리포트 1024바이트(지시서 4장, 실제 기기로 확인할 것)
 import { Framer } from './framer';
 import { counterOf, TransportError, type Transport } from './types';
+import { log } from './log';
 import { Waiter } from './waiter';
 
 export const EV3_VID = 0x0694;
@@ -20,6 +21,7 @@ export async function connectUsb(): Promise<Transport> {
 export function usbTransport(dev: HIDDevice, hid?: HID): Transport {
   const waiter = new Waiter();
   const framer = new Framer();
+  waiter.ontimeout = () => framer.reset();
   let closed = false;
 
   const onReport = (e: HIDInputReportEvent) => {
@@ -68,6 +70,7 @@ export function usbTransport(dev: HIDDevice, hid?: HID): Transport {
   const onGone = (e: HIDConnectionEvent) => {
     if (e.device !== dev) return;
     closed = true;
+    log('USB 장치가 사라짐', true);
     waiter.failAll(new TransportError('USB 케이블이 빠졌어요.'));
     t.onclose?.();
   };
