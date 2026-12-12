@@ -1,0 +1,276 @@
+// 프로그램 그림 — EV3 Lab 처럼 가로로 흐르는 블록 화면(원본 Bounds 그대로), 끌어서 옮기기 · 확대 · 축소
+import { lookupBlock, type Family } from '../blocks/registry';
+import { paramViews } from '../blocks/format';
+import { layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
+import type { BlockNode, Program, SwitchNode } from '../model/types';
+import { h } from './dom';
+import { s } from './svg';
+
+export const FAMILY_COLOR: Record<Family, string> = {
+  Action: '#3fae49',
+  FlowControl: '#f39a1e',
+  Sensor: '#e8c20c',
+  DataOperations: '#e5413a',
+  Advanced: '#2a6fbb',
+  MyBlock: '#39b5e0',
+  Unknown: '#9ca3af',
+};
+
+const WIRE_COLOR: Record<string, string> = {
+  Single: '#d9a400',
+  Int32: '#d9a400',
+  SByte: '#d9a400',
+  UInt16: '#d9a400',
+  Boolean: '#2f9c3a',
+  String: '#e07b00',
+};
+
+export interface DiagramView {
+  el: HTMLElement;
+  select(b: BlockNode | null): void;
+  fit(): void;
+}
+
+export interface DiagramOptions {
+  myBlocks: ReadonlySet<string>;
+  onSelect(b: BlockNode | null): void;
+  onOpenMyBlock(name: string): void;
+}
+
+function caseLabel(sw: SwitchNode, pattern: string): string {
+  if (sw.dataType === 'Boolean') return pattern === 'True' ? '✓ 참' : pattern === 'False' ? '✗ 거짓' : pattern;
+  if (sw.dataType === 'String') return `"${pattern}"`;
+  return pattern;
+}
+
+function clip(text: string, max: number): string {
+  // 대략 글자 폭(한글 ≈ 1, 영문 ≈ 0.55)으로 자름
+  let w = 0;
+  for (let i = 0; i < text.length; i++) {
+    w += /[ㄱ-힝]/.test(text[i]) ? 1 : 0.58;
+    if (w > max) return text.slice(0, Math.max(1, i - 1)) + '…';
+  }
+  return text;
+}
+
+export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
+  const shownCase = new Map<SwitchNode, string>();
+  const wrap = h('div', { class: 'canvas', tabindex: '0' });
+  const tools = h('div', { class: 'canvas-tools' });
+  const svg = s('svg', { class: 'dg', role: 'img', 'aria-label': `${p.name} 프로그램 그림` });
+  wrap.append(svg, tools);
+
+  let L: Layout;
+  let selected: BlockNode | null = null;
+  const blockEls = new Map<BlockNode, SVGGElement>();
+  // 보기: 화면 왼쪽 위 = 그림 좌표 (vx, vy), 배율 k
+  let vx = 0, vy = 0, k = 1;
+
+  function apply() {
+    const w = wrap.clientWidth || 800;
+    const hgt = wrap.clientHeight || 500;
+    svg.setAttribute('viewBox', `${vx} ${vy} ${w / k} ${hgt / k}`);
+  }
+
+  function fit() {
+    const w = wrap.clientWidth || 800;
+    const hgt = wrap.clientHeight || 500;
+    const b = L.bbox;
+    const pad = 30;
+    k = Math.min(1.2, Math.max(0.15, Math.min((w - pad * 2) / b.w, (hgt - pad * 2) / b.h)));
+    vx = b.x - (w / k - b.w) / 2;
+    vy = b.y - (hgt / k - b.h) / 2;
+    apply();
+  }
+
+  function zoom(f: number, cx?: number, cy?: number) {
+    const w = wrap.clientWidth || 800;
+    const hgt = wrap.clientHeight || 500;
+    const px = cx ?? w / 2;
+    const py = cy ?? hgt / 2;
+    const gx = vx + px / k;
+    const gy = vy + py / k;
+    k = Math.min(3, Math.max(0.1, k * f));
+    vx = gx - px / k;
+    vy = gy - py / k;
+    apply();
+  }
+
+  function drawBlock(pb: PlacedBlock): SVGGElement {
+    const b = pb.node;
+    const info = lookupBlock(b.target, opt.myBlocks);
+    const { x, y, w, h: hh } = pb.abs;
+    const color = info.supported ? FAMILY_COLOR[info.family] : FAMILY_COLOR.Unknown;
+    const g = s('g', { class: 'blk' + (info.supported ? '' : ' blk-no'), transform: `translate(${x} ${y})` });
+    g.append(
+      s('rect', { class: 'blk-body', width: w, height: hh, rx: 6, fill: info.supported ? '#fff' : '#eef0f2', stroke: color }),
+      s('path', { d: `M0 6 a6 6 0 0 1 6 -6 h${w - 12} a6 6 0 0 1 6 6 v14 h${-w} z`, fill: color }),
+    );
+    const maxCh = Math.max(3, (w - 10) / 11);
+    const title = pb.role === 'index' ? '반복 횟수' : info.name;
+    g.append(s('text', { class: 'blk-title', x: 5, y: 14 }, clip(title, maxCh)));
+    let ty = 32;
+    if (info.mode && pb.role !== 'index') {
+      g.append(s('text', { class: 'blk-mode', x: 5, y: ty }, clip(info.mode, maxCh)));
+      ty += 13;
+    }
+    for (const pv of paramViews(b)) {
+      if (ty > hh - 4) break;
+      if (pv.dir !== 'in' || !pv.text) continue;
+      g.append(s('text', { class: 'blk-param' + (pv.wired ? ' wired' : ''), x: 5, y: ty }, clip(`${pv.label} ${pv.text}`, maxCh * 1.1)));
+      ty += 12;
+    }
+    if (!info.supported) {
+      const bw = 34;
+      g.append(s('rect', { x: w - bw - 3, y: -9, width: bw, height: 15, rx: 7, class: 'badge-no' }), s('text', { x: w - bw / 2 - 3, y: 2, class: 'badge-no-t' }, '미지원'));
+    }
+    g.append(s('title', {}, `${info.name}${info.mode ? ' · ' + info.mode : ''}${info.why ? '\n' + info.why : ''}${info.myBlock ? '\n두 번 누르면 열려요' : ''}`));
+    g.addEventListener('click', (e) => {
+      e.stopPropagation();
+      select(b);
+      opt.onSelect(b);
+    });
+    if (info.myBlock && info.supported) g.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      opt.onOpenMyBlock(info.myBlock!);
+    });
+    blockEls.set(b, g);
+    return g;
+  }
+
+  function drawSwitch(ps: PlacedSwitch, layer: SVGGElement) {
+    const { x, y, w, h: hh } = ps.abs;
+    const sw = ps.node;
+    layer.append(s('rect', { class: 'sw', x, y, width: w, height: hh, rx: 8 }));
+    for (const c of ps.cases) {
+      layer.append(s('rect', { class: 'sw-case', x: c.abs.x, y: c.abs.y, width: c.abs.w, height: c.abs.h, rx: 4 }));
+      if (sw.flat) layer.append(s('text', { class: 'sw-pat', x: c.abs.x + 4, y: c.abs.y + 12 }, caseLabel(sw, c.c.pattern) + (c.c.id === sw.defaultCase ? ' (기본)' : '')));
+    }
+    if (!sw.flat && sw.cases.length) {
+      // 탭: 누르면 그 칸을 보여 줌
+      let tx = x + 8;
+      for (const c of sw.cases) {
+        const label = caseLabel(sw, c.pattern) + (c.id === sw.defaultCase ? ' ·기본' : '');
+        const tw = Math.max(34, label.length * 8 + 14);
+        const on = c.id === ps.shown;
+        const tab = s('g', { class: 'sw-tab' + (on ? ' on' : ''), transform: `translate(${tx} ${y - 16})` },
+          s('rect', { width: tw, height: 18, rx: 5 }),
+          s('text', { x: tw / 2, y: 13 }, label),
+          s('title', {}, '이 칸 보기'),
+        );
+        tab.addEventListener('click', (e) => {
+          e.stopPropagation();
+          shownCase.set(sw, c.id);
+          render();
+        });
+        layer.append(tab);
+        tx += tw + 4;
+      }
+    }
+  }
+
+  function render() {
+    L = layoutProgram(p, { shownCase });
+    blockEls.clear();
+    svg.textContent = '';
+    const frames = s('g');
+    const wiresG = s('g', { class: 'wires' });
+    const nodes = s('g');
+    // 바깥 구조부터(깊이 순) — 안쪽이 위에 그려지게
+    const structs = [
+      ...L.loops.map((l) => ({ d: l.depth, f: () => {
+        const { x, y, w, h: hh } = l.abs;
+        frames.append(s('rect', { class: 'loop', x, y, width: w, height: hh, rx: 10 }));
+        if (l.node.interrupt) frames.append(s('text', { class: 'loop-name', x: x + 10, y: y - 4 }, `반복 ${l.node.interrupt}`));
+      } })),
+      ...L.switches.map((sw) => ({ d: sw.depth, f: () => drawSwitch(sw, frames) })),
+    ].sort((a, b) => a.d - b.d);
+    for (const st of structs) st.f();
+    for (const c of L.comments) {
+      const { x, y, w, h: hh } = c.abs;
+      const g = s('g', { class: 'note', transform: `translate(${x} ${y})` }, s('rect', { width: Math.max(w, 30), height: Math.max(hh, 18), rx: 3 }));
+      c.node.text.split('\n').slice(0, Math.max(1, Math.floor(hh / 13))).forEach((line, i) => g.append(s('text', { x: 5, y: 13 + i * 13 }, clip(line, w / 7))));
+      nodes.append(g);
+    }
+    for (const o of L.others) nodes.append(s('rect', { class: 'other', x: o.abs.x, y: o.abs.y, width: o.abs.w, height: o.abs.h }));
+    for (const w of L.wires) {
+      const d = w.lines.map((l) => 'M' + l.map((p) => `${p[0]} ${p[1]}`).join(' L')).join(' ');
+      if (!d) continue;
+      if (w.seq) wiresG.append(s('path', { class: 'wire-seq', d }));
+      else {
+        const arr = /\[\]$/.test(w.type);
+        const color = WIRE_COLOR[w.type.replace('[]', '')] ?? '#6b7280';
+        wiresG.append(s('path', { class: 'wire', d, stroke: color, 'stroke-width': arr ? 5 : 2.5 }));
+        if (arr) wiresG.append(s('path', { class: 'wire', d, stroke: '#fff', 'stroke-width': 1.5 }));
+      }
+    }
+    for (const b of L.blocks) nodes.append(drawBlock(b));
+    svg.append(frames, wiresG, nodes);
+    if (selected) select(selected);
+  }
+
+  function select(b: BlockNode | null) {
+    if (selected) blockEls.get(selected)?.classList.remove('sel');
+    selected = b;
+    if (b) blockEls.get(b)?.classList.add('sel');
+  }
+
+  // 끌어서 옮기기 · 휠
+  let drag: { x: number; y: number; vx: number; vy: number; moved: boolean } | null = null;
+  wrap.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, vx, vy, moved: false };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) {
+      drag.moved = true;
+      wrap.classList.add('dragging');
+    }
+    vx = drag.vx - dx / k;
+    vy = drag.vy - dy / k;
+    apply();
+  });
+  window.addEventListener('pointerup', () => {
+    if (drag?.moved) {
+      // 끌기가 끝난 직후의 click 은 블록 고르기가 아님
+      const stop = (ev: Event) => ev.stopPropagation();
+      wrap.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => wrap.removeEventListener('click', stop, { capture: true }), 0);
+    }
+    drag = null;
+    wrap.classList.remove('dragging');
+  });
+  wrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = wrap.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY / 400), e.clientX - r.left, e.clientY - r.top);
+    else {
+      vx += e.deltaX / k;
+      vy += e.deltaY / k;
+      apply();
+    }
+  }, { passive: false });
+  wrap.addEventListener('click', () => {
+    select(null);
+    opt.onSelect(null);
+  });
+  wrap.addEventListener('keydown', (e) => {
+    if (e.key === '+' || e.key === '=') zoom(1.25);
+    else if (e.key === '-') zoom(0.8);
+    else if (e.key === '0') fit();
+  });
+
+  tools.append(
+    h('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: '크게 (+)', onclick: (e: Event) => { e.stopPropagation(); zoom(1.25); } }, '＋'),
+    h('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: '작게 (−)', onclick: (e: Event) => { e.stopPropagation(); zoom(0.8); } }, '−'),
+    h('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: '한눈에 (0)', onclick: (e: Event) => { e.stopPropagation(); fit(); } }, '맞춤'),
+  );
+  tools.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+  render();
+  new ResizeObserver(() => apply()).observe(wrap);
+  requestAnimationFrame(fit);
+  return { el: wrap, select, fit };
+}

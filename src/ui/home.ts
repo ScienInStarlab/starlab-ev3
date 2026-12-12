@@ -5,30 +5,37 @@ interface Action {
   icon: string;
   title: string;
   desc: string;
-  stage: string;
+  /** 아직 안 열린 단계면 안내 글 */
+  stage?: string;
+  run?: () => void;
 }
 
-const ACTIONS: Action[] = [
-  { icon: '📂', title: '파일 열기', desc: '.ev3 프로젝트를 열어 프로그램을 봐요', stage: '1단계에서 열려요' },
+export interface HomeActions {
+  openFile(): void;
+}
+
+const actions = (a: HomeActions): Action[] => [
+  { icon: '📂', title: '파일 열기', desc: '.ev3 프로젝트를 열어 프로그램을 봐요', run: a.openFile },
   { icon: '✚', title: '새 프로젝트', desc: '빈 프로젝트를 만들어요', stage: '4단계에서 열려요' },
   { icon: '🔌', title: '브릭 연결', desc: 'USB 또는 블루투스로 EV3 를 연결해요', stage: '2단계에서 열려요' },
 ];
 
 /** 첫 화면 — 큰 단추 세 개 + 이 브라우저 점검 결과 */
-export function home(s: Support): HTMLElement {
+export function home(s: Support, a: HomeActions): HTMLElement {
   return h(
     'section',
     { class: 'home' },
     h('div', { class: 'actions' },
-      ...ACTIONS.map((a) =>
-        h('button', { class: 'action', type: 'button', disabled: true, title: a.stage },
-          h('span', { class: 'action-icon', 'aria-hidden': 'true' }, a.icon),
-          h('span', { class: 'action-title' }, a.title),
-          h('span', { class: 'action-desc' }, a.desc),
-          h('span', { class: 'action-soon' }, a.stage),
+      ...actions(a).map((x) =>
+        h('button', { class: 'action', type: 'button', disabled: !x.run, title: x.stage, onclick: x.run },
+          h('span', { class: 'action-icon', 'aria-hidden': 'true' }, x.icon),
+          h('span', { class: 'action-title' }, x.title),
+          h('span', { class: 'action-desc' }, x.desc),
+          x.stage ? h('span', { class: 'action-soon' }, x.stage) : null,
         ),
       ),
     ),
+    h('p', { class: 'drop-hint' }, '.ev3 파일을 이 화면에 끌어다 놓아도 열려요. 파일은 이 컴퓨터 안에서만 읽고, 어디에도 올리지 않아요.'),
     checks(s),
   );
 }

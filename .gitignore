@@ -7,3 +7,6 @@ fixtures/
 *.ev3
 *.ev3p
 *.rbf
+
+# 골든 테스트 결과(수업 · 대회 파일에서 나온 것이라 올리지 않음)
+test-snapshots/
