@@ -33,6 +33,8 @@ export interface DiagramView {
   mark(blocks: ReadonlySet<BlockNode>): void;
   /** 블록이 화면 가운데 오게 */
   reveal(b: BlockNode): void;
+  /** 모델이 바뀐 뒤 다시 그림(보는 자리 · 고른 블록 그대로) */
+  refresh(): void;
 }
 
 export interface DiagramOptions {
@@ -295,5 +297,5 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   render();
   new ResizeObserver(() => apply()).observe(wrap);
   requestAnimationFrame(fit);
-  return { el: wrap, select, fit, mark, reveal };
+  return { el: wrap, select, fit, mark, reveal, refresh: render };
 }

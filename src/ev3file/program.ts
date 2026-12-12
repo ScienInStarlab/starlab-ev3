@@ -89,7 +89,7 @@ function terms(el: Element, target: string, ctx: Ctx): Term[] {
       const t = kid(c, 'Terminal');
       if (!t) continue;
       const v = c.getAttribute('ConfiguredValue');
-      out.push(term(t, true, v === null ? undefined : v, target, ctx));
+      out.push(keep(term(t, true, v === null ? undefined : v, target, ctx), c));
     }
   }
   return out;

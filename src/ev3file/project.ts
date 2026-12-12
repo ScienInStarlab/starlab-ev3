@@ -33,6 +33,10 @@ export interface Ev3Project {
   images: string[];
   /** 보존만 하는 파일 */
   others: string[];
+  /** ZIP 안 파일 날짜(다시 저장할 때 그대로) */
+  dates?: Map<string, Date>;
+  /** 저장하지 않은 수정이 있음 */
+  dirty?: boolean;
 }
 
 const utf8 = new TextDecoder('utf-8');
@@ -48,11 +52,15 @@ export async function readProject(data: ArrayBuffer | Uint8Array, fileName: stri
     throw new Error('.ev3 파일이 아니에요 (ZIP 으로 열 수 없어요)');
   }
   const files = new Map<string, Uint8Array>();
+  const dates = new Map<string, Date>();
   for (const f of Object.values(zip.files)) {
     if (f.dir) continue;
     files.set(f.name, await f.async('uint8array'));
+    dates.set(f.name, f.date);
   }
-  return buildProject(files, fileName);
+  const p = buildProject(files, fileName);
+  p.dates = dates;
+  return p;
 }
 
 export function buildProject(files: Map<string, Uint8Array>, fileName: string): Ev3Project {

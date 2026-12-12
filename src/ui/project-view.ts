@@ -8,6 +8,8 @@ import type { Support } from '../support';
 import { diagramView, type DiagramView, FAMILY_COLOR } from './diagram';
 import { add, h, put } from './dom';
 import { runPanel } from './run-panel';
+import { paramEditor } from './param-edit';
+import { saveProject, setParam } from '../ev3file/save';
 
 const VAR_TYPE: Record<string, string> = {
   X3Numeric: '숫자',
@@ -51,11 +53,47 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
 
   let current: ProgramEntry | undefined;
   let dv: DiagramView | null = null;
+  const fileLabel = h('div', { class: 'proj-file' }, proj.fileName);
+  const saveBtn = h('button', { type: 'button', class: 'btn btn-sm btn-save', title: '.ev3 파일로 저장 (⌘/Ctrl + S)' }, '💾 저장') as HTMLButtonElement;
+  const guard = (e: BeforeUnloadEvent) => {
+    if (!proj.dirty) return;
+    e.preventDefault();
+    e.returnValue = '';
+  };
+  window.addEventListener('beforeunload', guard);
+  const showDirty = () => {
+    saveBtn.classList.toggle('on', !!proj.dirty);
+    fileLabel.textContent = proj.fileName + (proj.dirty ? ' · 저장 안 함' : '');
+  };
+  const doSave = async () => {
+    try {
+      const n = await saveProject(proj);
+      if (n) (opts.toast ?? alert)(`저장했어요: ${n}`);
+    } catch (e) {
+      (opts.toast ?? alert)((e as Error).message || '저장하지 못했어요.');
+    }
+    showDirty();
+  };
+  saveBtn.addEventListener('click', doSave);
+  const keys = (e: KeyboardEvent) => {
+    if (!root.isConnected) return document.removeEventListener('keydown', keys);
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      doSave();
+    }
+  };
+  document.addEventListener('keydown', keys);
   /** 마지막 컴파일 오류(프로그램을 바꿔 열어도 빨간 표시) */
   let problems: Problem[] = [];
   const markProblems = () => {
     if (!dv || !current) return;
     dv.mark(new Set(problems.filter((p) => p.program === current!.file && p.ref).map((p) => p.ref!)));
+  };
+  /** 값을 바꾸면 지난 컴파일 오류 표시는 지움 */
+  const problemsStale = () => {
+    if (!problems.length) return;
+    problems = [];
+    markProblems();
   };
   const run = runPanel({
     proj,
@@ -96,9 +134,12 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     n ? h('details', { class: 'sec', open }, h('summary', {}, `${name} `, h('span', { class: 'count' }, String(n))), body) : null;
   add(side, 
     h('div', { class: 'proj-head' },
-      h('button', { type: 'button', class: 'btn btn-sm btn-ghost back', onclick: onClose }, '← 처음으로'),
+      h('div', { class: 'proj-btns' },
+        h('button', { type: 'button', class: 'btn btn-sm btn-ghost back', onclick: () => { if (!proj.dirty || confirm('저장하지 않은 수정이 있어요. 그래도 나갈까요?')) { window.removeEventListener('beforeunload', guard); onClose(); } } }, '← 처음으로'),
+        saveBtn,
+      ),
       h('h1', { class: 'proj-title', title: proj.fileName }, proj.title),
-      h('div', { class: 'proj-file' }, proj.fileName),
+      fileLabel,
     ),
     statBox(all, '이 프로젝트 지원률'),
     section('프로그램', programs.length, listOf(programs)),
@@ -137,7 +178,16 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       info.why ? h('p', { class: 'warn' }, info.why) : null,
       h('p', { class: 'd-sum' }, summary(b, mine)),
       ins.length ? h('h3', {}, '설정 값') : null,
-      ins.length ? h('table', { class: 'ptable' }, ...ins.map((p) => h('tr', {}, h('th', {}, p.label), h('td', { class: p.wired ? 'wired' : '' }, p.text || '—')))) : null,
+      ins.length ? h('table', { class: 'ptable' }, ...ins.map((p) => {
+        const t = b.terms.find((x) => x.param && x.id === p.id);
+        const ed = t && current ? paramEditor(p, t, (v) => {
+          setParam(proj, current!, t, v);
+          dv?.refresh();
+          showDirty();
+          problemsStale();
+        }) : null;
+        return h('tr', {}, h('th', {}, p.label), h('td', { class: p.wired ? 'wired' : '' }, ed ?? (p.text || '—')));
+      })) : null,
       outs.length ? h('h3', {}, '내보내는 값') : null,
       outs.length ? h('table', { class: 'ptable' }, ...outs.map((p) => h('tr', {}, h('th', {}, p.label), h('td', { class: 'muted' }, p.text || '쓰지 않음')))) : null,
       info.myBlock && info.supported
