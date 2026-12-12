@@ -71,3 +71,17 @@ if (/[?&]sim=brick\b/.test(location.search)) {
   connect('sim').catch((e) => toast((e as Error).message));
 }
 else goHome();
+
+// 오프라인 캐시(배포판에서만 — 개발 서버에서는 고친 것이 바로 보이게)
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js?v=${encodeURIComponent(__APP_VERSION__)}`)
+      .then(async (reg) => {
+        await navigator.serviceWorker.ready;
+        const urls = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin));
+        (reg.active ?? navigator.serviceWorker.controller)?.postMessage({ cache: [location.href.split('#')[0].split('?')[0], ...urls] });
+      })
+      .catch(() => {});
+  });
+}
