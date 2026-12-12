@@ -149,6 +149,7 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
       let line: Pt[] | null = null;
       let cur: Pt | null = null;
       let first = true;
+      let prevN = false;
       for (const j of w.joints) {
         let p: Pt | null = null;
         if (j.t === 'N') {
@@ -174,6 +175,7 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
           // B(i): i 번째 점에서 가지를 새로 냄
           const s = all[j.i];
           cur = s ?? null;
+          prevN = true;
           line = s ? [s] : null;
           if (line) pw.lines.push(line);
           continue;
@@ -182,7 +184,16 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
         if (!line) {
           line = [p];
           pw.lines.push(line);
-        } else line.push(p);
+        } else {
+          // 꺾임 점 없이 바로 이어진 두 끝(새로 이은 와이어) — 가운데서 직각으로 꺾어 그림
+          if (j.t === 'N' && cur && cur[0] !== p[0] && cur[1] !== p[1] && prevN) {
+            const mx = cur[0] < p[0] ? (cur[0] + p[0]) / 2 : cur[0] + 12;
+            if (cur[0] < p[0]) line.push([mx, cur[1]], [mx, p[1]]);
+            else line.push([mx, cur[1]], [mx, (cur[1] + p[1]) / 2], [p[0] - 12, (cur[1] + p[1]) / 2], [p[0] - 12, p[1]]);
+          }
+          line.push(p);
+        }
+        prevN = j.t === 'N';
         cur = p;
       }
       pw.lines = pw.lines.filter((l) => l.length > 1);

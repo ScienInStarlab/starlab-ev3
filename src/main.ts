@@ -1,5 +1,6 @@
 import './style.css';
-import { readProject } from './ev3file/project';
+import { readProject, type Ev3Project } from './ev3file/project';
+import { newProject } from './ev3file/template';
 import { detectSupport } from './support';
 import { h } from './ui/dom';
 import { header } from './ui/header';
@@ -43,15 +44,19 @@ async function openFile(f: File) {
     return;
   }
   try {
-    const proj = await readProject(await f.arrayBuffer(), f.name);
-    show(projectView(proj, goHome, { support, toast }), true);
+    showProject(await readProject(await f.arrayBuffer(), f.name));
   } catch (e) {
     toast((e as Error).message || '파일을 열 수 없어요.');
   }
 }
 
+function showProject(proj: Ev3Project, start?: string) {
+  show(projectView(proj, goHome, { support, toast, start, reopen: (s) => showProject(proj, s) }), true);
+}
+
 const actions = {
   openFile: () => pickFile(openFile),
+  newProject: () => showProject(newProject('새 프로젝트')),
   connect: () => show(brickView({ support, onBack: goHome, toast })),
 };
 
