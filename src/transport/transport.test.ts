@@ -65,3 +65,58 @@ describe('블루투스 읽기', () => {
     await t.close();
   });
 });
+
+describe('블루투스 포트 열기', () => {
+  it('처음 두 번 실패해도 세 번째에 열림', async () => {
+    let n = 0;
+    const port = {
+      readable: null,
+      writable: null,
+      async open() {
+        n++;
+        if (n < 3) {
+          const e = new Error('Failed to open serial port.');
+          e.name = 'NetworkError';
+          throw e;
+        }
+      },
+      async close() {},
+    } as unknown as SerialPort;
+    const { openWithRetry } = await import('./serial');
+    await openWithRetry(port, 3, 1);
+    expect(n).toBe(3);
+  });
+
+  it('끝내 안 열리면 우리 말 안내', async () => {
+    const port = {
+      readable: null,
+      writable: null,
+      async open() {
+        throw new Error('Failed to open serial port.');
+      },
+      async close() {},
+    } as unknown as SerialPort;
+    const { openWithRetry } = await import('./serial');
+    await expect(openWithRetry(port, 2, 1)).rejects.toThrow(/맥의 블루투스를 껐다 켠/);
+  });
+
+  it('끊긴 뒤 포트를 닫아 줌', async () => {
+    let closedPort = false;
+    const port = {
+      readable: new ReadableStream<Uint8Array>({ start(c) { setTimeout(() => c.close(), 5); } }),
+      writable: new WritableStream<Uint8Array>(),
+      async close() {
+        closedPort = true;
+        (port as { readable: unknown }).readable = null;
+      },
+    };
+    const t = serialTransport(port as unknown as SerialPort);
+    let fired = false;
+    t.onclose = () => (fired = true);
+    // 스트림이 끝나면 새 readable 이 없을 때 끊김으로 봄
+    (port as { readable: unknown }).readable = null;
+    await new Promise((r) => setTimeout(r, 40));
+    expect(fired).toBe(true);
+    expect(closedPort).toBe(true);
+  });
+});
