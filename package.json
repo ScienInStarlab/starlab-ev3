@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "gen": "node tools/gen-blocks.mjs"
+    "gen": "node tools/gen-blocks.mjs",
+    "gen:op": "node tools/gen-opcodes.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

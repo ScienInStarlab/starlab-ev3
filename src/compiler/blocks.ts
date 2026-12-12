@@ -1,0 +1,1122 @@
+// 블록 → 바이트코드. 블록 동작의 근거는 펌웨어 명령 설명(bytecodes.h · c_*.c) — EV3 Lab 내부 코드는 보지 않는다.
+// 펌웨어와 EV3 Lab 사이를 우리가 정한 부분(조향 → turn, LED 색 번호, 글자 칸 크기 …)은 docs/findings.md 에 적는다.
+import type { BlockNode } from '../model/types';
+import { type Arg, type Var, isVar } from './asm';
+import { type Expr, ExprError, parseExpr } from './expr';
+import type { Unit } from './compile';
+
+export interface Emitter {
+  /** 보통 실행(시퀀스 안 블록) */
+  emit(u: Unit, n: BlockNode): void;
+  /** 대기 블록으로 쓸 때 */
+  wait?(u: Unit, n: BlockNode): void;
+  /** 비교 결과(논리) — 스위치 · 루프 끝 조건 · 대기 */
+  cond?(u: Unit, n: BlockNode): Arg;
+  /** 측정 값(숫자) — 숫자 스위치 조건 */
+  value?(u: Unit, n: BlockNode): Arg;
+}
+
+// ── 도우미 ─────────────────────────────
+
+/** 숫자 → DATA32 (상수면 그대로) */
+function toW(u: Unit, a: Arg): Arg {
+  if (typeof a === 'number') return Math.trunc(a);
+  const t = u.tmp('W');
+  u.c.op('MOVEF_32', a, t);
+  return t;
+}
+function toH(u: Unit, a: Arg): Arg {
+  if (typeof a === 'number') return Math.max(-32768, Math.min(32767, Math.trunc(a)));
+  const t = u.tmp('H');
+  u.c.op('MOVEF_16', a, t);
+  return t;
+}
+function toB(u: Unit, a: Arg): Arg {
+  if (typeof a === 'number') return Math.max(-128, Math.min(127, Math.trunc(a)));
+  const t = u.tmp('B');
+  u.c.op('MOVEF_8', a, t);
+  return t;
+}
+/** 실수 lo..hi 로 자르기 */
+function clampF(u: Unit, a: Arg, lo: number, hi: number): Arg {
+  if (typeof a === 'number') return Math.max(lo, Math.min(hi, a));
+  const c = u.c;
+  const t = u.tmp('F');
+  const l1 = c.label();
+  const l2 = c.label();
+  c.op('MOVEF_F', a, t);
+  c.op('JR_GTEQF', t, lo, { lab: l1 });
+  c.op('MOVEF_F', lo, t);
+  c.mark(l1);
+  c.op('JR_LTEQF', t, hi, { lab: l2 });
+  c.op('MOVEF_F', hi, t);
+  c.mark(l2);
+  return t;
+}
+function mulF(u: Unit, a: Arg, k: number): Arg {
+  if (typeof a === 'number') return a * k;
+  const t = u.tmp('F');
+  u.c.op('MULF', a, k, t);
+  return t;
+}
+/** 상수 꼴(CALL · 배열 값처럼 꼴을 표에서 모를 때) */
+function cf(a: Arg): Arg {
+  return typeof a === 'number' ? { c: a, k: 'f' } : a;
+}
+
+const CMP = ['CP_EQF', 'CP_NEQF', 'CP_GTF', 'CP_GTEQF', 'CP_LTF', 'CP_LTEQF'];
+/** EV3 Lab 비교 방식(0 = · 1 ≠ · 2 > · 3 ≥ · 4 < · 5 ≤) */
+function compare(u: Unit, n: BlockNode, x: Arg, thr: Arg): Var {
+  const r = u.out(n, 'Result', 'B');
+  if (!u.wired(n, 'Comparison')) {
+    u.c.op(CMP[u.constNum(n, 'Comparison')] ?? 'CP_EQF', x, thr, r);
+    return r;
+  }
+  // 와이어로 받은 비교 방식 — 실행 중에 고름
+  const how = u.inF(n, 'Comparison');
+  const c = u.c;
+  const end = c.label();
+  const labs = CMP.map(() => c.label());
+  CMP.forEach((_, i) => c.op('JR_EQF', how, i, { lab: labs[i] }));
+  c.op('MOVE8_8', 0, r);
+  c.op('JR', { lab: end });
+  CMP.forEach((op, i) => {
+    c.mark(labs[i]);
+    c.op(op, x, thr, r);
+    c.op('JR', { lab: end });
+  });
+  c.mark(end);
+  return r;
+}
+
+/** 값이 목록 안에 있는지 — 목록은 상수 배열 */
+function inSet(u: Unit, n: BlockNode, x: Arg, name: string): Var {
+  const raw = u.constStr(n, name);
+  const items = raw
+    .replace(/^\[|\]$/g, '')
+    .split(/[,;]/)
+    .map((s) => Number(s.trim()))
+    .filter((v) => Number.isFinite(v));
+  const r = u.out(n, 'Result', 'B');
+  const c = u.c;
+  const yes = c.label();
+  const end = c.label();
+  for (const v of items) c.op('JR_EQF', x, v, { lab: yes });
+  c.op('MOVE8_8', 0, r);
+  c.op('JR', { lab: end });
+  c.mark(yes);
+  c.op('MOVE8_8', 1, r);
+  c.mark(end);
+  return r;
+}
+
+/** 대기 — 조건이 참이 될 때까지 되풀이 */
+function waitFor(u: Unit, f: () => Arg): void {
+  const c = u.c;
+  const top = c.label();
+  const end = c.label();
+  c.mark(top);
+  const r = f();
+  c.op('JR_TRUE', r, { lab: end });
+  u.interruptCheck();
+  c.op('JR', { lab: top });
+  c.mark(end);
+}
+
+// ── 센서 ─────────────────────────────
+
+/** 센서 값 읽기(READY_SI — 모드가 바뀌면 준비될 때까지 기다림) */
+function readSI(u: Unit, n: BlockNode, mode: number, count = 1): Var[] {
+  const p = u.port(n, 'Port');
+  const vs: Var[] = [];
+  for (let i = 0; i < count; i++) vs.push(u.tmp('F'));
+  u.c.op('INPUT_DEVICE.READY_SI', p.layer, p.no, 0, mode, ...vs);
+  return vs;
+}
+
+/** 측정 블록(값 하나) */
+function measure(mode: number, outName: string, scale = 1): Emitter {
+  const value = (u: Unit, n: BlockNode): Var => {
+    const [v] = readSI(u, n, mode);
+    if (scale !== 1) u.c.op('MULF', v, scale, v);
+    const o = u.out(n, outName, 'F');
+    u.c.op('MOVEF_F', v, o);
+    return o;
+  };
+  return { emit: (u, n) => void value(u, n), value };
+}
+
+/** 비교 블록(값 · 기준값) */
+function compareBlock(read: (u: Unit, n: BlockNode) => Var, thrName: string, outName: string): Emitter {
+  const cond = (u: Unit, n: BlockNode): Var => {
+    const v = read(u, n);
+    const o = u.out(n, outName, 'F');
+    u.c.op('MOVEF_F', v, o);
+    return compare(u, n, o, u.inF(n, thrName));
+  };
+  return { emit: (u, n) => void cond(u, n), cond, wait: (u, n) => waitFor(u, () => cond(u, n)) };
+}
+const siRead =
+  (mode: number) =>
+  (u: Unit, n: BlockNode): Var =>
+    readSI(u, n, mode)[0];
+
+// 모터 회전 센서
+function rotPort(u: Unit, n: BlockNode): { layer: number; no: Arg; nos: Arg } {
+  return u.port(n, 'MotorPort');
+}
+function readDegrees(u: Unit, n: BlockNode): Var {
+  const p = rotPort(u, n);
+  const w = u.tmp('W');
+  const f = u.tmp('F');
+  u.c.op('OUTPUT_GET_COUNT', p.layer, p.no, w);
+  u.c.op('MOVE32_F', w, f);
+  return f;
+}
+function readRotations(u: Unit, n: BlockNode): Var {
+  const f = readDegrees(u, n);
+  u.c.op('DIVF', f, 360, f);
+  return f;
+}
+function readSpeed(u: Unit, n: BlockNode): Var {
+  const p = rotPort(u, n);
+  const s = u.tmp('B');
+  const w = u.tmp('W');
+  const f = u.tmp('F');
+  u.c.op('OUTPUT_READ', p.layer, p.no, s, w);
+  u.c.op('MOVE8_F', s, f);
+  return f;
+}
+function rotMeasure(read: (u: Unit, n: BlockNode) => Var, outName: string): Emitter {
+  const value = (u: Unit, n: BlockNode): Var => {
+    const v = read(u, n);
+    const o = u.out(n, outName, 'F');
+    u.c.op('MOVEF_F', v, o);
+    return o;
+  };
+  return { emit: (u, n) => void value(u, n), value };
+}
+
+// 타이머
+function readTimer(u: Unit, n: BlockNode): Var {
+  const t = u.cp.timer(u.constNum(n, 'Timer'));
+  const now = u.tmp('W');
+  const f = u.tmp('F');
+  u.c.op('TIMER_READ', now);
+  u.c.op('SUB32', now, t, now);
+  u.c.op('MOVE32_F', now, f);
+  u.c.op('DIVF', f, 1000, f);
+  return f;
+}
+
+// 터치
+function touchState(u: Unit, n: BlockNode): Var {
+  return readSI(u, n, 0)[0];
+}
+
+// 브릭 버튼 — EV3 Lab 번호(0 없음 · 1 왼쪽 · 2 가운데 · 3 오른쪽 · 4 위 · 5 아래) → 펌웨어 번호
+const BTN_FW: Record<number, number> = { 1: 5, 2: 2, 3: 4, 4: 1, 5: 3 };
+function buttonValue(u: Unit): Var {
+  const c = u.c;
+  const v = u.tmp('F');
+  const b = u.tmp('B');
+  const end = c.label();
+  c.op('MOVEF_F', 0, v);
+  for (const id of [1, 2, 3, 4, 5]) {
+    const no = c.label();
+    c.op('UI_BUTTON.PRESSED', BTN_FW[id], b);
+    c.op('JR_FALSE', b, { lab: no });
+    c.op('MOVEF_F', id, v);
+    c.op('JR', { lab: end });
+    c.mark(no);
+  }
+  c.mark(end);
+  return v;
+}
+function buttonCond(u: Unit, n: BlockNode): Var {
+  const action = u.constNum(n, 'Action'); // 0 뗌 · 1 누름 · 2 눌렀다 뗌
+  const v = buttonValue(u);
+  const o = u.outIf(n, 'Value', 'F');
+  if (o) u.c.op('MOVEF_F', v, o);
+  if (action === 2) {
+    // 눌렀다 뗀 버튼 — 펌웨어가 기억한 '누른 적'(GET_BUMBED)
+    const raw = u.constStr(n, 'Buttons');
+    const ids = raw.replace(/^\[|\]$/g, '').split(/[,;]/).map((s) => Number(s.trim())).filter((x) => BTN_FW[x]);
+    const r = u.out(n, 'Result', 'B');
+    const b = u.tmp('B');
+    const c = u.c;
+    const yes = c.label();
+    const end = c.label();
+    for (const id of ids) {
+      c.op('UI_BUTTON.GET_BUMBED', BTN_FW[id], b);
+      c.op('JR_TRUE', b, { lab: yes });
+    }
+    c.op('MOVE8_8', 0, r);
+    c.op('JR', { lab: end });
+    c.mark(yes);
+    c.op('MOVE8_8', 1, r);
+    c.mark(end);
+    return r;
+  }
+  const r = inSet(u, n, v, 'Buttons');
+  if (action === 0) u.c.op('CP_EQ8', r, 0, r);
+  return r;
+}
+
+// ── 모터 ─────────────────────────────
+
+function brake(u: Unit, n: BlockNode): Arg {
+  return u.inB(n, 'Brake At End');
+}
+
+/** 한 모터 — 속도 · 끝(도 · 초 · 무한) */
+function motor(kind: 'on' | 'deg' | 'rot' | 'time' | 'stop'): Emitter {
+  return {
+    emit(u, n) {
+      const p = u.port(n, 'MotorPort');
+      const c = u.c;
+      if (kind === 'stop') {
+        c.op('OUTPUT_STOP', p.layer, p.nos, brake(u, n));
+        return;
+      }
+      let speed = clampF(u, u.inF(n, 'Speed'), -100, 100);
+      if (kind === 'on') {
+        c.op('OUTPUT_SPEED', p.layer, p.nos, toB(u, speed));
+        c.op('OUTPUT_START', p.layer, p.nos);
+        return;
+      }
+      if (kind === 'time') {
+        const ms = toW(u, mulF(u, u.inF(n, 'Seconds'), 1000));
+        c.op('OUTPUT_TIME_SPEED', p.layer, p.nos, toB(u, speed), 0, ms, 0, brake(u, n));
+        c.op('OUTPUT_READY', p.layer, p.nos);
+        return;
+      }
+      // 도 · 바퀴 — 음수면 방향을 바꿈(펌웨어 STEP 은 양수만)
+      let deg = kind === 'rot' ? mulF(u, u.inF(n, 'Rotations'), 360) : u.inF(n, 'Degrees');
+      [speed, deg] = signFix(u, speed, deg);
+      c.op('OUTPUT_STEP_SPEED', p.layer, p.nos, toB(u, speed), 0, toW(u, deg), 0, brake(u, n));
+      c.op('OUTPUT_READY', p.layer, p.nos);
+    },
+  };
+}
+
+/** 거리가 음수면 속도 부호를 바꾸고 거리는 양수로 */
+function signFix(u: Unit, speed: Arg, dist: Arg): [Arg, Arg] {
+  if (typeof dist === 'number' && typeof speed === 'number') return dist < 0 ? [-speed, -dist] : [speed, dist];
+  const c = u.c;
+  const s = u.tmp('F');
+  const d = u.tmp('F');
+  const ok = c.label();
+  c.op('MOVEF_F', speed, s);
+  c.op('MOVEF_F', dist, d);
+  c.op('JR_GTEQF', d, 0, { lab: ok });
+  c.op('MATH.NEGATE', s, s);
+  c.op('MATH.NEGATE', d, d);
+  c.mark(ok);
+  return [s, d];
+}
+
+/** 조향 주행 — 조향 s(−100..100) → 펌웨어 turn(−200..200) = 2s. 포트를 큰 번호부터 적었으면 부호를 바꿈 */
+function moveSteer(kind: 'on' | 'deg' | 'rot' | 'time' | 'stop'): Emitter {
+  return {
+    emit(u, n) {
+      const p = u.port(n, 'Ports');
+      const c = u.c;
+      if (kind === 'stop') {
+        c.op('OUTPUT_STOP', p.layer, p.nos, brake(u, n));
+        return;
+      }
+      if (p.list.length !== 2) u.err(n, '조향 주행은 모터 두 개를 골라야 해요');
+      const flip = p.list[0] > p.list[1] ? -1 : 1;
+      let speed = clampF(u, u.inF(n, 'Speed'), -100, 100);
+      const turn = toH(u, clampF(u, mulF(u, u.inF(n, 'Steering'), 2 * flip), -200, 200));
+      syncRun(u, n, p, kind, speed, turn);
+      void speed;
+    },
+  };
+}
+
+function syncRun(
+  u: Unit,
+  n: BlockNode,
+  p: { layer: number; nos: Arg },
+  kind: 'on' | 'deg' | 'rot' | 'time',
+  speedIn: Arg,
+  turn: Arg,
+): void {
+  const c = u.c;
+  let speed = speedIn;
+  if (kind === 'on') {
+    c.op('OUTPUT_STEP_SYNC', p.layer, p.nos, toB(u, speed), turn, 0, 0);
+    return;
+  }
+  if (kind === 'time') {
+    const ms = toW(u, mulF(u, u.inF(n, 'Seconds'), 1000));
+    c.op('OUTPUT_TIME_SYNC', p.layer, p.nos, toB(u, speed), turn, ms, brake(u, n));
+    c.op('OUTPUT_READY', p.layer, p.nos);
+    return;
+  }
+  let deg = kind === 'rot' ? mulF(u, u.inF(n, 'Rotations'), 360) : u.inF(n, 'Degrees');
+  [speed, deg] = signFix(u, speed, deg);
+  // 거리 0 은 펌웨어에서 '계속' — EV3 Lab 은 바로 끝: 건너뜀
+  const skip = c.label();
+  if (typeof deg !== 'number') c.op('JR_EQF', deg, 0, { lab: skip });
+  if (typeof deg !== 'number' || deg !== 0) {
+    c.op('OUTPUT_STEP_SYNC', p.layer, p.nos, toB(u, speed), turn, toW(u, deg), brake(u, n));
+    c.op('OUTPUT_READY', p.layer, p.nos);
+  }
+  c.mark(skip);
+}
+
+/** 탱크 주행 — 왼쪽 · 오른쪽 속도 → 빠른 쪽 속도 + turn(느린 쪽 비율) */
+function moveTank(kind: 'on' | 'deg' | 'rot' | 'time' | 'stop'): Emitter {
+  return {
+    emit(u, n) {
+      const p = u.port(n, 'Ports');
+      const c = u.c;
+      if (kind === 'stop') {
+        c.op('OUTPUT_STOP', p.layer, p.nos, brake(u, n));
+        return;
+      }
+      if (p.list.length !== 2) u.err(n, '탱크 주행은 모터 두 개를 골라야 해요');
+      let l = clampF(u, u.inF(n, 'Speed Left'), -100, 100);
+      let r = clampF(u, u.inF(n, 'Speed Right'), -100, 100);
+      // 펌웨어 '앞 모터' = 번호가 작은 포트
+      if (p.list[0] > p.list[1]) [l, r] = [r, l];
+      if (kind === 'on') {
+        // 계속 켜기 — 두 모터를 따로 켬
+        const a = 1 << Math.min(p.list[0], p.list[1]);
+        const b = 1 << Math.max(p.list[0], p.list[1]);
+        c.op('OUTPUT_SPEED', p.layer, a, toB(u, l));
+        c.op('OUTPUT_SPEED', p.layer, b, toB(u, r));
+        c.op('OUTPUT_START', p.layer, p.nos);
+        return;
+      }
+      // turn: |앞| ≥ |뒤| 이면 앞이 기준, turn = 100 − 100·뒤/앞 (0..200)
+      //       아니면 뒤가 기준, turn = −(100 − 100·앞/뒤)
+      const speed = u.tmp('F');
+      const tf = u.tmp('F');
+      const al = u.tmp('F');
+      const ar = u.tmp('F');
+      const back = c.label();
+      const done = c.label();
+      const zero = c.label();
+      c.op('MATH.ABS', l, al);
+      c.op('MATH.ABS', r, ar);
+      c.op('JR_LTF', al, ar, { lab: back });
+      c.op('MOVEF_F', l, speed);
+      c.op('JR_EQF', al, 0, { lab: zero });
+      c.op('DIVF', r, l, tf);
+      c.op('MULF', tf, -100, tf);
+      c.op('ADDF', tf, 100, tf);
+      c.op('JR', { lab: done });
+      c.mark(back);
+      c.op('MOVEF_F', r, speed);
+      c.op('DIVF', l, r, tf);
+      c.op('MULF', tf, 100, tf);
+      c.op('SUBF', tf, 100, tf);
+      c.op('JR', { lab: done });
+      c.mark(zero);
+      c.op('MOVEF_F', 0, tf);
+      c.mark(done);
+      syncRun(u, n, p, kind, speed, toH(u, tf));
+    },
+  };
+}
+
+function rawMotor(): Emitter {
+  return {
+    emit(u, n) {
+      const p = u.port(n, 'MotorPort');
+      u.c.op('OUTPUT_POWER', p.layer, p.nos, toB(u, clampF(u, u.inF(n, 'Power'), -100, 100)));
+      u.c.op('OUTPUT_START', p.layer, p.nos);
+    },
+  };
+}
+
+// ── 화면 ─────────────────────────────
+
+/** 글자 칸 크기(격자 모드) — 펌웨어 글꼴 너비 · 높이 */
+const GRID = { w: 8, h: 10 };
+
+function clear(u: Unit, n: BlockNode): void {
+  const cl = u.inB(n, 'Clear Screen');
+  if (cl === 0) return;
+  const c = u.c;
+  const skip = c.label();
+  if (cl !== 1) c.op('JR_FALSE', cl, { lab: skip });
+  c.op('UI_DRAW.FILLWINDOW', 0, 0, 0);
+  c.mark(skip);
+}
+
+function color(u: Unit, n: BlockNode): Arg {
+  // 반전 = 흰 글자(펌웨어 색 0)
+  const inv = u.inB(n, 'Invert Color');
+  if (typeof inv === 'number') return inv ? 0 : 1;
+  const t = u.tmp('B');
+  u.c.op('CP_EQ8', inv, 0, t);
+  return t;
+}
+
+function displayText(grid: boolean): Emitter {
+  return {
+    emit(u, n) {
+      const c = u.c;
+      clear(u, n);
+      const size = u.constNum(n, 'Size');
+      c.op('UI_DRAW.SELECT_FONT', Math.max(0, Math.min(2, size)));
+      const x = grid ? mulF(u, u.inF(n, 'Column'), GRID.w) : u.inF(n, 'X');
+      const y = grid ? mulF(u, u.inF(n, 'Row'), GRID.h) : u.inF(n, 'Y');
+      c.op('UI_DRAW.TEXT', color(u, n), toH(u, x), toH(u, y), u.inS(n, 'Text'));
+      c.op('UI_DRAW.UPDATE');
+    },
+  };
+}
+
+function shape(kind: 'line' | 'circle' | 'rect' | 'point'): Emitter {
+  return {
+    emit(u, n) {
+      const c = u.c;
+      clear(u, n);
+      const col = color(u, n);
+      const fill = kind === 'circle' || kind === 'rect' ? u.inB(n, 'Fill') : 0;
+      if (kind === 'line') c.op('UI_DRAW.LINE', col, toH(u, u.inF(n, 'X1')), toH(u, u.inF(n, 'Y1')), toH(u, u.inF(n, 'X2')), toH(u, u.inF(n, 'Y2')));
+      else if (kind === 'point') c.op('UI_DRAW.PIXEL', col, toH(u, u.inF(n, 'X')), toH(u, u.inF(n, 'Y')));
+      else {
+        const draw = (filled: boolean) => {
+          if (kind === 'circle') c.op(filled ? 'UI_DRAW.FILLCIRCLE' : 'UI_DRAW.CIRCLE', col, toH(u, u.inF(n, 'X')), toH(u, u.inF(n, 'Y')), toH(u, u.inF(n, 'Radius')));
+          else c.op(filled ? 'UI_DRAW.FILLRECT' : 'UI_DRAW.RECT', col, toH(u, u.inF(n, 'X')), toH(u, u.inF(n, 'Y')), toH(u, u.inF(n, 'Width')), toH(u, u.inF(n, 'Height')));
+        };
+        if (typeof fill === 'number') draw(!!fill);
+        else {
+          const no = c.label();
+          const end = c.label();
+          c.op('JR_FALSE', fill, { lab: no });
+          draw(true);
+          c.op('JR', { lab: end });
+          c.mark(no);
+          draw(false);
+          c.mark(end);
+        }
+      }
+      c.op('UI_DRAW.UPDATE');
+    },
+  };
+}
+
+function displayFile(): Emitter {
+  return {
+    emit(u, n) {
+      const c = u.c;
+      clear(u, n);
+      const name = u.constStr(n, 'Filename');
+      u.cp.files.add(name + '.rgf');
+      c.op('UI_DRAW.BMPFILE', 1, toH(u, u.inF(n, 'X')), toH(u, u.inF(n, 'Y')), { str: name });
+      c.op('UI_DRAW.UPDATE');
+    },
+  };
+}
+
+// ── 소리 · LED ─────────────────────────────
+
+function vol(u: Unit, n: BlockNode): Arg {
+  return toB(u, clampF(u, u.inF(n, 'Volume'), 0, 100));
+}
+function afterSound(u: Unit, n: BlockNode): void {
+  // 재생 방식 0 = 끝날 때까지 기다림 · 1 = 한 번(안 기다림) · 2 = 되풀이
+  if (u.constNum(n, 'Play Type') === 0) u.c.op('SOUND_READY');
+}
+function tone(note: boolean): Emitter {
+  return {
+    emit(u, n) {
+      let freq: Arg;
+      if (note) {
+        const f = noteFreq(u.constStr(n, 'Note'));
+        if (!f) u.err(n, `음 이름 '${u.constStr(n, 'Note')}' 를 읽지 못했어요`);
+        freq = f;
+      } else freq = u.inF(n, 'Frequency');
+      const rep = u.constNum(n, 'Play Type') === 2;
+      const ms = rep ? 0 : toH(u, mulF(u, u.inF(n, 'Duration'), 1000));
+      u.c.op('SOUND.TONE', vol(u, n), toH(u, freq), ms);
+      afterSound(u, n);
+    },
+  };
+}
+/** 'A4' · 'C#5' → 주파수(A4 = 440Hz, 평균율) */
+export function noteFreq(s: string): number {
+  const m = /^([A-G])(#|b)?(\d)$/.exec(s.trim());
+  if (!m) return 0;
+  const base: Record<string, number> = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
+  const semi = base[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (Number(m[3]) - 4) * 12;
+  return Math.round(440 * Math.pow(2, semi / 12));
+}
+function soundFile(): Emitter {
+  return {
+    emit(u, n) {
+      const name = u.constStr(n, 'Name');
+      u.cp.files.add(name + '.rsf');
+      const rep = u.constNum(n, 'Play Type') === 2;
+      u.c.op(rep ? 'SOUND.REPEAT' : 'SOUND.PLAY', vol(u, n), { str: name });
+      afterSound(u, n);
+    },
+  };
+}
+
+/** EV3 Lab LED 색(0 초록 · 1 주황 · 2 빨강) → 펌웨어 무늬 [켜짐, 깜빡임] */
+const LED: Record<number, [number, number]> = { 0: [1, 7], 1: [3, 9], 2: [2, 8] };
+
+// ── 데이터 ─────────────────────────────
+
+function bin(op: string): Emitter {
+  return {
+    emit(u, n) {
+      const r = u.out(n, 'Result', 'F');
+      u.c.op(op, u.inF(n, 'X'), u.inF(n, 'Y'), r);
+    },
+  };
+}
+function math1(sub: string, inName: string, outName: string): Emitter {
+  return {
+    emit(u, n) {
+      const r = u.out(n, outName, 'F');
+      u.c.op('MATH.' + sub, u.inF(n, inName), r);
+    },
+  };
+}
+function cmp(op: string): Emitter {
+  return {
+    emit(u, n) {
+      const r = u.out(n, 'Result', 'B');
+      u.c.op(op, u.inF(n, 'x'), u.inF(n, 'y'), r);
+    },
+  };
+}
+function logic(op: string): Emitter {
+  return {
+    emit(u, n) {
+      const r = u.out(n, 'Result', 'B');
+      u.c.op(op, u.inB(n, 'A'), u.inB(n, 'B'), r);
+    },
+  };
+}
+
+/** 수식 → 바이트코드 */
+function exprCode(u: Unit, n: BlockNode, e: Expr): Arg {
+  const c = u.c;
+  switch (e.t) {
+    case 'num':
+      return e.v;
+    case 'var':
+      return u.inF(n, { a: 'X', b: 'Y', c: 'C', d: 'D' }[e.v]);
+    case 'neg': {
+      const x = exprCode(u, n, e.e);
+      if (typeof x === 'number') return -x;
+      const t = u.tmp('F');
+      c.op('MATH.NEGATE', x, t);
+      return t;
+    }
+    case 'bin': {
+      const l = exprCode(u, n, e.l);
+      const r = exprCode(u, n, e.r);
+      const t = u.tmp('F');
+      const OPS: Record<string, string> = { '+': 'ADDF', '-': 'SUBF', '*': 'MULF', '/': 'DIVF', '%': 'MATH.MOD', '^': 'MATH.POW' };
+      c.op(OPS[e.op], l, r, t);
+      return t;
+    }
+    case 'fn': {
+      const x = exprCode(u, n, e.e);
+      const t = u.tmp('F');
+      c.op('MATH.' + e.f.toUpperCase(), x, t);
+      return t;
+    }
+  }
+}
+
+// 배열 — 와이어마다 따로 된 배열(값처럼 복사)
+function arrIn(u: Unit, n: BlockNode, bool: boolean): Arg {
+  return u.in(n, bool ? 'arrayInBoolean' : 'arrayInNumeric', bool ? 'AB' : 'AF');
+}
+function arrOut(u: Unit, n: BlockNode, bool: boolean): Var {
+  return u.out(n, bool ? 'arrayOutBoolean' : 'arrayOutNumeric', bool ? 'AB' : 'AF');
+}
+function idx(u: Unit, n: BlockNode): Arg {
+  return toW(u, u.inF(n, 'Index'));
+}
+
+// 변수
+function varName(u: Unit, n: BlockNode): string {
+  const s = u.constStr(n, 'name');
+  if (!s) u.err(n, '변수 이름이 비어 있어요');
+  return s;
+}
+function getVar(vt: 'F' | 'B' | 'S' | 'AF' | 'AB'): Emitter {
+  return {
+    emit(u, n) {
+      const v = u.cp.variable(varName(u, n), vt);
+      const o = u.outIf(n, 'valueOut', vt);
+      if (o) u.move(v, o, vt);
+    },
+  };
+}
+function setVar(vt: 'F' | 'B' | 'S' | 'AF' | 'AB'): Emitter {
+  return {
+    emit(u, n) {
+      const v = u.cp.variable(varName(u, n), vt);
+      u.move(u.in(n, 'valueIn', vt), v, vt);
+    },
+  };
+}
+function constant(vt: 'F' | 'B' | 'S' | 'AF' | 'AB'): Emitter {
+  return {
+    emit(u, n) {
+      const o = u.outIf(n, 'valueOut', vt);
+      if (o) u.move(u.in(n, 'valueIn', vt), o, vt);
+    },
+  };
+}
+
+// ── 표 ─────────────────────────────
+
+export const BLOCKS: Record<string, Emitter> = {
+  StartBlockTest: { emit() {} },
+
+  // 모터
+  MotorUnlimited: motor('on'),
+  MotorDistance: motor('deg'),
+  MotorDistanceRotations: motor('rot'),
+  MotorTime: motor('time'),
+  MotorStop: motor('stop'),
+  MediumMotorUnlimited: motor('on'),
+  MediumMotorDistance: motor('deg'),
+  MediumMotorDistanceRotations: motor('rot'),
+  MediumMotorTime: motor('time'),
+  MediumMotorStop: motor('stop'),
+  MoveUnlimited: moveSteer('on'),
+  MoveDistance: moveSteer('deg'),
+  MoveDistanceRotations: moveSteer('rot'),
+  MoveTime: moveSteer('time'),
+  MoveStop: moveSteer('stop'),
+  MoveTankMode: moveTank('on'),
+  MoveTankDistance: moveTank('deg'),
+  MoveTankDistanceRotations: moveTank('rot'),
+  MoveTankTime: moveTank('time'),
+  MoveTankStop: moveTank('stop'),
+  RawMotorOn: rawMotor(),
+
+  // 회전 센서
+  RotationValue: rotMeasure(readDegrees, 'Degrees'),
+  RotationValueRotations: rotMeasure(readRotations, 'Rotations'),
+  MotorSpeedSensor: rotMeasure(readSpeed, 'Speed'),
+  RotationDegreesCompare: compareBlock(readDegrees, 'ThresholdDegrees', 'Degrees'),
+  RotationRotationsCompare: compareBlock(readRotations, 'ThresholdRotations', 'Rotations'),
+  MotorSpeedCompare: compareBlock(readSpeed, 'ThresholdSpeed', 'Speed'),
+  RotationReset: {
+    emit(u, n) {
+      const p = rotPort(u, n);
+      u.c.op('OUTPUT_CLR_COUNT', p.layer, p.nos);
+    },
+  },
+
+  // 컬러 센서(모드 0 반사 · 1 주변 · 2 색)
+  ColorReflectedIntensity: measure(0, 'Value'),
+  ColorAmbientIntensity: measure(1, 'Value'),
+  ColorValue: measure(2, 'Color'),
+  ColorReflectedIntensityCompare: compareBlock(siRead(0), 'Threshold', 'Value'),
+  ColorAmbientIntensityCompare: compareBlock(siRead(1), 'Threshold', 'Value'),
+  ColorCompare: (() => {
+    const cond = (u: Unit, n: BlockNode): Var => {
+      const v = siRead(2)(u, n);
+      const o = u.outIf(n, 'Color', 'F');
+      if (o) u.c.op('MOVEF_F', v, o);
+      return inSet(u, n, v, 'Set of colors');
+    };
+    return { emit: (u: Unit, n: BlockNode) => void cond(u, n), cond, wait: (u: Unit, n: BlockNode) => waitFor(u, () => cond(u, n)) };
+  })(),
+
+  // 자이로(모드 0 각도 · 1 속도 · 3 각도와 속도)
+  GyroDegrees: measure(0, 'Angle'),
+  GyroRate: measure(1, 'Rate'),
+  GyroAngleAndRate: {
+    emit(u, n) {
+      const [a, r] = readSI(u, n, 3, 2);
+      const oa = u.outIf(n, 'Angle', 'F');
+      const or = u.outIf(n, 'Rate', 'F');
+      if (oa) u.c.op('MOVEF_F', a, oa);
+      if (or) u.c.op('MOVEF_F', r, or);
+    },
+  },
+  GyroAngleCompare: compareBlock(siRead(0), 'Threshold', 'Angle'),
+  GyroRateCompare: compareBlock(siRead(1), 'Threshold', 'Rate'),
+  GyroReset: {
+    // 펌웨어에 각도 0 으로 맞추는 명령이 없음 — 속도 모드로 갔다가 각도 모드로 돌아오면 센서가 0 부터 셈
+    emit(u, n) {
+      readSI(u, n, 1);
+      readSI(u, n, 0);
+    },
+  },
+
+  // 초음파 · 적외선
+  DistanceCM: measure(0, 'Distance'),
+  DistanceInches: measure(1, 'DistanceInches'),
+  DistanceCMCompare: compareBlock(siRead(0), 'Threshold', 'Distance'),
+  DistanceInchesCompare: compareBlock(siRead(1), 'Threshold', 'DistanceInches'),
+  IRProximity: measure(0, 'Proximity'),
+  IRProximityCompare: compareBlock(siRead(0), 'Threshold', 'Proximity'),
+  IRRemote: (() => {
+    const value = (u: Unit, n: BlockNode): Var => {
+      const ch = Math.max(1, Math.min(4, u.constNum(n, 'Channel')));
+      const vs = readSI(u, n, 2, 4);
+      const o = u.out(n, 'Button', 'F');
+      u.c.op('MOVEF_F', vs[ch - 1], o);
+      return o;
+    };
+    return { emit: (u: Unit, n: BlockNode) => void value(u, n), value };
+  })(),
+
+  // 터치(0 뗌 · 1 누름 · 2 눌렀다 뗌)
+  TouchValue: {
+    emit(u, n) {
+      const v = touchState(u, n);
+      const o = u.out(n, 'State', 'B');
+      u.c.op('CP_NEQF', v, 0, o);
+    },
+  },
+  TouchCompare: {
+    emit(u, n) {
+      BLOCKS.TouchCompare.cond!(u, n);
+    },
+    cond(u, n) {
+      const how = u.constNum(n, 'Pressed, Released or Bumped');
+      const v = touchState(u, n);
+      const o = u.outIf(n, 'Value', 'F');
+      if (o) u.c.op('MOVEF_F', v, o);
+      const r = u.out(n, 'Result', 'B');
+      if (how === 2) {
+        const p = u.port(n, 'Port');
+        const b = u.tmp('F');
+        u.c.op('INPUT_DEVICE.GET_BUMPS', p.layer, p.no, b);
+        u.c.op('CP_GTF', b, 0, r);
+        const no = u.c.label();
+        u.c.op('JR_FALSE', r, { lab: no });
+        u.c.op('INPUT_DEVICE.CLR_CHANGES', p.layer, p.no);
+        u.c.mark(no);
+      } else u.c.op(how === 0 ? 'CP_EQF' : 'CP_NEQF', v, 0, r);
+      return r;
+    },
+    wait(u, n) {
+      if (u.constNum(n, 'Pressed, Released or Bumped') === 2) {
+        const p = u.port(n, 'Port');
+        u.c.op('INPUT_DEVICE.CLR_CHANGES', p.layer, p.no);
+      }
+      waitFor(u, () => BLOCKS.TouchCompare.cond!(u, n));
+    },
+  },
+
+  // 브릭 버튼
+  ButtonValue: (() => {
+    const value = (u: Unit, n: BlockNode): Var => {
+      const v = buttonValue(u);
+      const o = u.out(n, 'Value', 'F');
+      u.c.op('MOVEF_F', v, o);
+      return o;
+    };
+    return { emit: (u: Unit, n: BlockNode) => void value(u, n), value };
+  })(),
+  ButtonCompare: {
+    emit: (u, n) => void buttonCond(u, n),
+    cond: buttonCond,
+    wait(u, n) {
+      if (u.constNum(n, 'Action') === 2) u.c.op('UI_BUTTON.FLUSH');
+      waitFor(u, () => buttonCond(u, n));
+    },
+  },
+
+  // 타이머
+  TimerReset: {
+    emit(u, n) {
+      u.c.op('TIMER_READ', u.cp.timer(u.constNum(n, 'Timer')));
+    },
+  },
+  TimerValue: rotMeasure(readTimer, 'Timer Value'),
+  TimerCompare: compareBlock(readTimer, 'Threshold', 'Timer Value'),
+  TimeCompare: {
+    emit() {},
+    wait(u, n) {
+      const c = u.c;
+      const ms = toW(u, mulF(u, u.inF(n, 'How Long'), 1000));
+      if (!u.loops.some((l) => l.flag)) {
+        const t = u.tmp('W');
+        c.op('TIMER_WAIT', ms, t);
+        c.op('TIMER_READY', t);
+        return;
+      }
+      // 루프 인터럽트가 걸릴 수 있으면 조금씩 기다림
+      const t0 = u.tmp('W');
+      const now = u.tmp('W');
+      c.op('TIMER_READ', t0);
+      waitFor(u, () => {
+        const r = u.tmp('B');
+        c.op('TIMER_READ', now);
+        c.op('SUB32', now, t0, now);
+        c.op('CP_GTEQ32', now, ms, r);
+        return r;
+      });
+    },
+  },
+
+  // 화면
+  DisplayString: displayText(false),
+  DisplayStringGrid: displayText(true),
+  DisplayClear: {
+    emit(u) {
+      u.c.op('UI_DRAW.FILLWINDOW', 0, 0, 0);
+      u.c.op('UI_DRAW.UPDATE');
+    },
+  },
+  DisplayLine: shape('line'),
+  DisplayCircle: shape('circle'),
+  DisplayRect: shape('rect'),
+  DisplayPoint: shape('point'),
+  DisplayFile: displayFile(),
+
+  // 소리
+  PlayTone: tone(false),
+  PlayNote: tone(true),
+  PlaySoundFile: soundFile(),
+  PlaySoundStop: {
+    emit(u) {
+      u.c.op('SOUND.BREAK');
+    },
+  },
+
+  // LED
+  LedOn: {
+    emit(u, n) {
+      const col = LED[u.constNum(n, 'Color')] ?? LED[0];
+      const pulse = u.inB(n, 'Pulse');
+      if (typeof pulse === 'number') u.c.op('UI_WRITE.LED', col[pulse ? 1 : 0]);
+      else {
+        const c = u.c;
+        const no = c.label();
+        const end = c.label();
+        c.op('JR_FALSE', pulse, { lab: no });
+        c.op('UI_WRITE.LED', col[1]);
+        c.op('JR', { lab: end });
+        c.mark(no);
+        c.op('UI_WRITE.LED', col[0]);
+        c.mark(end);
+      }
+    },
+  },
+  LedOff: {
+    emit(u) {
+      u.c.op('UI_WRITE.LED', 0);
+    },
+  },
+  LedReset: {
+    emit(u) {
+      u.c.op('UI_WRITE.LED', 1);
+    },
+  },
+
+  // 계산
+  Arithmetic_Add: bin('ADDF'),
+  Arithmetic_Subtract: bin('SUBF'),
+  Arithmetic_Multiply: bin('MULF'),
+  Arithmetic_Divide: bin('DIVF'),
+  Arithmetic_AbsoluteValue: math1('ABS', 'X', 'Result'),
+  Arithmetic_SquareRoot: math1('SQRT', 'X', 'Result'),
+  Arithmetic_Power: {
+    emit(u, n) {
+      const r = u.out(n, 'Result', 'F');
+      u.c.op('MATH.POW', u.inF(n, 'Base'), u.inF(n, 'Exponent'), r);
+    },
+  },
+  MathEquation: {
+    emit(u, n) {
+      const src = u.constStr(n, 'Equation');
+      let e: Expr;
+      try {
+        e = parseExpr(src);
+      } catch (err) {
+        if (err instanceof ExprError) u.err(n, err.message);
+        throw err;
+      }
+      const v = exprCode(u, n, e);
+      const r = u.out(n, 'Result', 'F');
+      u.c.op('MOVEF_F', v, r);
+    },
+  },
+  Round_Nearest: math1('ROUND', 'Input', 'Output Result'),
+  Round_Up: math1('CEIL', 'Input', 'Output Result'),
+  Round_Down: math1('FLOOR', 'Input', 'Output Result'),
+  Round_Truncate: {
+    emit(u, n) {
+      const r = u.out(n, 'Output Result', 'F');
+      u.c.op('MATH.TRUNC', u.inF(n, 'Input'), toB(u, u.inF(n, 'Number of Decimals')), r);
+    },
+  },
+  Comparison_Equal: cmp('CP_EQF'),
+  Comparison_NotEqual: cmp('CP_NEQF'),
+  Comparison_Greater: cmp('CP_GTF'),
+  Comparison_GreaterEqual: cmp('CP_GTEQF'),
+  Comparison_Less: cmp('CP_LTF'),
+  Comparison_LessEqual: cmp('CP_LTEQF'),
+  Boolean_And: logic('AND8'),
+  Boolean_Or: logic('OR8'),
+  Boolean_XOr: logic('XOR8'),
+  Boolean_Not: {
+    emit(u, n) {
+      const r = u.out(n, 'Result', 'B');
+      u.c.op('CP_EQ8', u.inB(n, 'A'), 0, r);
+    },
+  },
+  InsideRange: range(false),
+  OutsideRange: range(true),
+  RandomSingle: {
+    emit(u, n) {
+      const h = u.tmp('H');
+      const r = u.out(n, 'Number', 'F');
+      u.c.op('RANDOM', toH(u, u.inF(n, 'Lower')), toH(u, u.inF(n, 'Upper')), h);
+      u.c.op('MOVE16_F', h, r);
+    },
+  },
+  RandomBoolean: {
+    emit(u, n) {
+      const h = u.tmp('H');
+      const f = u.tmp('F');
+      const r = u.out(n, 'Result', 'B');
+      u.c.op('RANDOM', 0, 99, h);
+      u.c.op('MOVE16_F', h, f);
+      u.c.op('CP_LTF', f, u.inF(n, 'Percent True'), r);
+    },
+  },
+  ConcatenateStrings: {
+    emit(u, n) {
+      const r = u.out(n, 'Result', 'S');
+      const t = u.tmp('S');
+      u.c.op('STRINGS.ADD', u.inS(n, 'A'), u.inS(n, 'B'), t);
+      u.c.op('STRINGS.ADD', t, u.inS(n, 'C'), r);
+    },
+  },
+
+  // 배열
+  ArrayBuild: arrAppend(false),
+  ArrayBuildBoolean: arrAppend(true),
+  ArrayReadAtIndex: arrRead(false),
+  ArrayReadAtIndexBoolean: arrRead(true),
+  ArrayWriteAtIndex: arrWrite(false),
+  ArrayWriteAtIndexBoolean: arrWrite(true),
+  ArrayGetSize: arrSize(false),
+  ArrayGetSizeBoolean: arrSize(true),
+
+  // 변수 · 상수
+  GlobalGetSingle: getVar('F'),
+  GlobalGetBoolean: getVar('B'),
+  GlobalGetString: getVar('S'),
+  GlobalGetNumericArray: getVar('AF'),
+  GlobalGetBooleanArray: getVar('AB'),
+  GlobalSetSingle: setVar('F'),
+  GlobalSetBoolean: setVar('B'),
+  GlobalSetString: setVar('S'),
+  GlobalSetNumericArray: setVar('AF'),
+  GlobalSetBooleanArray: setVar('AB'),
+  GlobalConstSingle: constant('F'),
+  GlobalConstBoolean: constant('B'),
+  GlobalConstString: constant('S'),
+  GlobalConstNumericArray: constant('AF'),
+  GlobalConstBooleanArray: constant('AB'),
+
+  // 흐름
+  ToggleInterrupt: {
+    emit(u, n) {
+      const name = u.constStr(n, 'InterruptName');
+      const flag = u.cp.interruptFlag(name);
+      u.c.op('MOVE8_8', 1, flag);
+      // 같은 프로그램의 둘러싼 루프면 바로 그 끝으로
+      const own = [...u.loops].reverse().find((l) => l.name === name);
+      if (own) u.c.op('JR', { lab: own.exit });
+    },
+  },
+  StopBlock: {
+    emit(u) {
+      // 프로그램 끝 — 모든 모터를 멈추고(EV3 Lab 과 같게) 프로그램 멈춤
+      u.c.op('OUTPUT_STOP', 0, 15, 0);
+      u.c.op('PROGRAM_STOP', -1);
+    },
+  },
+  KeepAlive: {
+    emit(u, n) {
+      const b = u.tmp('B');
+      u.c.op('KEEP_ALIVE', b);
+      const o = u.outIf(n, 'Time until sleep (ms)', 'F');
+      if (o) {
+        u.c.op('MOVE8_F', b, o);
+        u.c.op('MULF', o, 60000, o);
+      }
+    },
+  },
+};
+
+function range(outside: boolean): Emitter {
+  return {
+    emit(u, n) {
+      const x = u.inF(n, 'Test Value');
+      const a = u.tmp('B');
+      const b = u.tmp('B');
+      const r = u.out(n, 'Result', 'B');
+      u.c.op('CP_GTEQF', x, u.inF(n, 'Lower Bound'), a);
+      u.c.op('CP_LTEQF', x, u.inF(n, 'Upper Bound'), b);
+      u.c.op('AND8', a, b, r);
+      if (outside) u.c.op('CP_EQ8', r, 0, r);
+    },
+  };
+}
+
+function arrAppend(bool: boolean): Emitter {
+  return {
+    emit(u, n) {
+      const src = arrIn(u, n, bool);
+      const out = arrOut(u, n, bool);
+      const sz = u.tmp('W');
+      const s1 = u.tmp('W');
+      u.c.op('ARRAY.COPY', src, out);
+      u.c.op('ARRAY.SIZE', out, sz);
+      u.c.op('ADD32', sz, 1, s1);
+      u.c.op('ARRAY.RESIZE', out, s1);
+      const v = u.in(n, 'valueIn', bool ? 'B' : 'F');
+      u.c.op('ARRAY_WRITE', out, sz, bool ? v : cf(v));
+    },
+  };
+}
+function arrRead(bool: boolean): Emitter {
+  return {
+    emit(u, n) {
+      const out = u.out(n, 'valueOut', bool ? 'B' : 'F');
+      u.c.op('ARRAY_READ', arrIn(u, n, bool), idx(u, n), out);
+    },
+  };
+}
+function arrWrite(bool: boolean): Emitter {
+  return {
+    emit(u, n) {
+      const src = arrIn(u, n, bool);
+      const out = arrOut(u, n, bool);
+      u.c.op('ARRAY.COPY', src, out);
+      const v = u.in(n, 'valueIn', bool ? 'B' : 'F');
+      u.c.op('ARRAY_WRITE', out, idx(u, n), bool ? v : cf(v));
+    },
+  };
+}
+function arrSize(bool: boolean): Emitter {
+  return {
+    emit(u, n) {
+      const w = u.tmp('W');
+      const r = u.out(n, 'Size', 'F');
+      u.c.op('ARRAY.SIZE', arrIn(u, n, bool), w);
+      u.c.op('MOVE32_F', w, r);
+    },
+  };
+}
+
+void isVar;
