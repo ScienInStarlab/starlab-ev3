@@ -7,12 +7,12 @@ const base: Support = { hid: true, serial: true, secure: true, saveAs: true, ok:
 
 describe('첫 화면', () => {
   it('큰 단추 세 개', () => {
-    const el = home(base);
+    const el = home(base, { openFile() {} });
     const titles = [...el.querySelectorAll('.action-title')].map((e) => e.textContent);
     expect(titles).toEqual(['파일 열기', '새 프로젝트', '브릭 연결']);
   });
   it('다른 이름으로 저장이 없으면 빨간 ✕ 가 아니라 회색', () => {
-    const el = home({ ...base, saveAs: false });
+    const el = home({ ...base, saveAs: false }, { openFile() {} });
     expect(el.querySelectorAll('.checks .no').length).toBe(0);
     expect(el.querySelectorAll('.checks .opt').length).toBe(1);
   });

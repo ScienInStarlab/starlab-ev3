@@ -52,3 +52,13 @@ EV3_FIXTURES="/Volumes/owner/연구자료/EV3" npm test
 | `docs/findings.md` | 문서와 다르게 확인한 것 | — |
 
 LEGO, MINDSTORMS 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없습니다. LEGO 아이콘 · 그림은 쓰지 않고 새로 그립니다.
+
+## 블록 정의 다시 만들기
+
+`src/blocks/std.gen.ts` · `mutations.gen.ts` 는 EV3 Lab 참고 자료(`ev3-blocks-registry.json` · `blocksmutation.xml`, 저장소 밖)에서
+**파일 호환에 필요한 사실 정보만**(블록 · 모드 · 파라미터 이름 · 타입 · 기본값) 뽑아 만든 것이에요. LEGO 의 한국어 문구 · 도움말 · 아이콘은 넣지 않고,
+화면 이름은 `src/blocks/ko.ts` 에 우리 말로 따로 써요.
+
+```bash
+EV3_REF="/Volumes/owner/연구자료/EV3" npm run gen
+```

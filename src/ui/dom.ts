@@ -19,3 +19,14 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   }
   return el;
 }
+
+type Kid = Node | string | null | undefined | false;
+/** 비우고 넣기 (replaceChildren 은 사파리 13 에 없음, null 은 건너뜀) */
+export function put(el: Element, ...kids: Kid[]): void {
+  el.textContent = '';
+  add(el, ...kids);
+}
+/** 뒤에 넣기 (null 은 건너뜀) */
+export function add(el: Element, ...kids: Kid[]): void {
+  for (const c of kids) if (c !== null && c !== undefined && c !== false) el.append(c);
+}

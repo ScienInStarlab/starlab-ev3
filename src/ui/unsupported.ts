@@ -10,7 +10,8 @@ const NAME: Record<Support['browser'], string> = {
 };
 
 /** 사파리 등 — 브릭 연결이 안 되는 브라우저 안내 */
-export function unsupported(s: Support): HTMLElement {
+/** @param viewOnly 브릭 연결 없이 파일만 보기 */
+export function unsupported(s: Support, viewOnly?: () => void): HTMLElement {
   const url = location.origin + location.pathname; // ?sim=safari 같은 꼬리는 빼고
   const insecure = (s.browser === 'chrome' || s.browser === 'edge') && !s.secure;
   return h(
@@ -39,6 +40,9 @@ export function unsupported(s: Support): HTMLElement {
         );
       },
     }, '주소 복사'),
+    viewOnly && !insecure
+      ? h('p', { class: 'small' }, h('a', { href: '#', onclick: (e: Event) => { e.preventDefault(); viewOnly(); } }, '브릭 연결 없이 .ev3 파일만 보기'))
+      : null,
     h('p', { class: 'small' }, '아이패드 · 휴대폰의 브라우저에서는 브릭 연결이 되지 않아요. 맥 · 윈도우 컴퓨터를 써 주세요.'),
   );
 }

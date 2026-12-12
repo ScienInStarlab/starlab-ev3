@@ -1,0 +1,197 @@
+// 화면 배치 — 파일의 부모 기준 좌표(Bounds)를 화면 절대 좌표로 바꾸고, 와이어(Joints)를 선으로 푼다.
+// 그리기(SVG)와 따로 두어 테스트할 수 있게 함.
+import type { BlockNode, CaseDiagram, CommentNode, Diagram, LoopNode, Node, Program, Rect, SwitchNode, Term, TunnelNode } from './types';
+
+export type Pt = [number, number];
+
+export interface PlacedBlock {
+  node: BlockNode;
+  abs: Rect;
+  /** 반복 · 스위치 몇 겹 안인가 */
+  depth: number;
+  /** 루프의 반복 횟수 · 끝 조건 블록이면 그 역할 */
+  role?: 'index' | 'stop';
+}
+export interface PlacedLoop {
+  node: LoopNode;
+  abs: Rect;
+  depth: number;
+}
+export interface PlacedSwitch {
+  node: SwitchNode;
+  abs: Rect;
+  depth: number;
+  /** 보이는 칸(탭형은 하나, 펼친형은 모두) */
+  cases: { c: CaseDiagram; abs: Rect }[];
+  /** 탭형에서 지금 보이는 칸 Id */
+  shown?: string;
+}
+export interface PlacedComment {
+  node: CommentNode;
+  abs: Rect;
+}
+export interface PlacedWire {
+  id: string;
+  /** 시퀀스(실행 순서) 와이어인가 */
+  seq: boolean;
+  /** 데이터 타입(시작 터미널) */
+  type: string;
+  lines: Pt[][];
+  /** 찾지 못한 끝점 수 */
+  unresolved: number;
+}
+
+export interface Layout {
+  blocks: PlacedBlock[];
+  loops: PlacedLoop[];
+  switches: PlacedSwitch[];
+  comments: PlacedComment[];
+  others: { node: Node; abs: Rect }[];
+  wires: PlacedWire[];
+  bbox: Rect;
+}
+
+export interface LayoutOptions {
+  /** 탭형 스위치마다 보여 줄 칸 Id(없으면 파일의 Selected) */
+  shownCase?: Map<SwitchNode, string>;
+}
+
+interface Anchor {
+  abs: Rect;
+  terms?: Term[];
+  /** 터널: 어느 쪽이든 상자 가운데 */
+  tunnel?: true;
+}
+type Scope = Map<string, Anchor>;
+
+function off(r: Rect, ox: number, oy: number): Rect {
+  return { x: r.x + ox, y: r.y + oy, w: r.w, h: r.h };
+}
+
+export function termPoint(a: Anchor, term: string): Pt | undefined {
+  if (a.tunnel) return [a.abs.x + a.abs.w / 2, a.abs.y + a.abs.h / 2];
+  const t = a.terms?.find((x) => x.id === term);
+  if (!t) return undefined;
+  return [a.abs.x + t.rect.x + t.rect.w * t.hot[0], a.abs.y + t.rect.y + t.rect.h * t.hot[1]];
+}
+
+export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
+  const L: Layout = { blocks: [], loops: [], switches: [], comments: [], others: [], wires: [], bbox: { x: 0, y: 0, w: 0, h: 0 } };
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const grow = (r: Rect) => {
+    if (r.w <= 0 && r.h <= 0) return;
+    minX = Math.min(minX, r.x);
+    minY = Math.min(minY, r.y);
+    maxX = Math.max(maxX, r.x + r.w);
+    maxY = Math.max(maxY, r.y + r.h);
+  };
+
+  function tunnelsInto(scope: Scope, ts: TunnelNode[], sx: number, sy: number) {
+    for (const t of ts) scope.set(t.id, { abs: off(t.rect, sx, sy), tunnel: true });
+  }
+
+  function diagram(d: Diagram, ox: number, oy: number, depth: number, inherited: Scope) {
+    const scope: Scope = new Map(inherited);
+    for (const n of d.nodes) place(n, ox, oy, depth, scope);
+    wires(d, scope);
+  }
+
+  function place(n: Node, ox: number, oy: number, depth: number, scope: Scope) {
+    const abs = off(n.rect, ox, oy);
+    if (n.kind === 'comment') {
+      L.comments.push({ node: n, abs });
+      grow(abs);
+      return;
+    }
+    scope.set(n.id, { abs, terms: n.terms });
+    if (n.kind === 'block') {
+      L.blocks.push({ node: n, abs, depth });
+      grow(abs);
+    } else if (n.kind === 'loop') {
+      L.loops.push({ node: n, abs, depth });
+      grow(abs);
+      tunnelsInto(scope, n.tunnels, abs.x, abs.y);
+      const inner: Scope = new Map();
+      tunnelsInto(inner, n.tunnels, abs.x, abs.y);
+      for (const [b, role] of [[n.index, 'index'], [n.stop, 'stop']] as const) {
+        if (!b) continue;
+        const babs = off(b.rect, abs.x, abs.y);
+        L.blocks.push({ node: b, abs: babs, depth: depth + 1, role });
+        inner.set(b.id, { abs: babs, terms: b.terms });
+      }
+      diagram(n.body, abs.x, abs.y, depth + 1, inner);
+    } else if (n.kind === 'switch') {
+      tunnelsInto(scope, n.tunnels, abs.x, abs.y);
+      const shown = n.flat ? undefined : opt.shownCase?.get(n) ?? n.selected ?? n.cases[0]?.id;
+      const ps: PlacedSwitch = { node: n, abs, depth, cases: [], shown };
+      L.switches.push(ps);
+      grow(abs);
+      for (const c of n.cases) {
+        if (!n.flat && c.id !== shown) continue;
+        const cabs = off(c.rect, abs.x, abs.y);
+        ps.cases.push({ c, abs: cabs });
+        const inner: Scope = new Map();
+        tunnelsInto(inner, n.tunnels, abs.x, abs.y);
+        diagram(c, cabs.x, cabs.y, depth + 1, inner);
+      }
+    } else if (n.kind === 'seq') {
+      // 스위치 칸 안 실행 순서 들어옴 · 나감 점 — 선만 이어 줌
+    } else {
+      L.others.push({ node: n, abs });
+      grow(abs);
+    }
+  }
+
+  function wires(d: Diagram, scope: Scope) {
+    for (const w of d.wires) {
+      const pw: PlacedWire = { id: w.id, seq: false, type: '', lines: [], unresolved: 0 };
+      const all: Pt[] = [];
+      let line: Pt[] | null = null;
+      let cur: Pt | null = null;
+      let first = true;
+      for (const j of w.joints) {
+        let p: Pt | null = null;
+        if (j.t === 'N') {
+          const a = scope.get(j.node);
+          const q = a && termPoint(a, j.term);
+          if (!q) {
+            pw.unresolved++;
+            all.push(cur ?? [0, 0]);
+            line = null;
+            continue;
+          }
+          if (first) {
+            const t = a?.terms?.find((x) => x.id === j.term);
+            pw.type = t?.type ?? '';
+            pw.seq = t?.type === 'seq' || /^Sequence/.test(j.term);
+            first = false;
+          }
+          p = q;
+        } else if (j.t === 'v' || j.t === 'h') {
+          if (!cur) continue;
+          p = j.t === 'v' ? [cur[0], cur[1] + j.d] : [cur[0] + j.d, cur[1]];
+        } else {
+          // B(i): i 번째 점에서 가지를 새로 냄
+          const s = all[j.i];
+          cur = s ?? null;
+          line = s ? [s] : null;
+          if (line) pw.lines.push(line);
+          continue;
+        }
+        all.push(p);
+        if (!line) {
+          line = [p];
+          pw.lines.push(line);
+        } else line.push(p);
+        cur = p;
+      }
+      pw.lines = pw.lines.filter((l) => l.length > 1);
+      L.wires.push(pw);
+    }
+  }
+
+  diagram(p.root, 0, 0, 0, new Map());
+  if (minX === Infinity) L.bbox = { x: 0, y: 0, w: 400, h: 200 };
+  else L.bbox = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  return L;
+}
