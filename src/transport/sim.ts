@@ -16,6 +16,10 @@ export interface SimState {
   sensors: { type: number; mode: number; value: (mode: number, t: number) => number }[];
   motors: SimMotor[];
   files: Map<string, number>;
+  /** 보낸 파일 내용 */
+  blobs?: Map<string, Uint8Array>;
+  /** 실행 중인 프로그램 경로 */
+  running?: string | null;
 }
 
 export function defaultSim(): SimState {
@@ -69,6 +73,8 @@ export function readPar(b: Uint8Array, at: number): [Par, number] {
 export function simTransport(state: SimState = defaultSim(), latencyMs = 15): Transport {
   let closed = false;
   let last = Date.now();
+  let handles = 0;
+  const dl = new Map<number, { path: string; size: number; parts: number[] }>();
   const tick = () => {
     const now = Date.now();
     for (const m of state.motors) if (m.on) m.deg += (m.speed * 10 * (now - last)) / 1000;
@@ -94,6 +100,7 @@ export function simTransport(state: SimState = defaultSim(), latencyMs = 15): Tr
     const gi = (x: Par) => (x.k === 'g' ? (x as { i: number }).i : -1);
     const dev = (n: number) => (n < 4 ? { s: state.sensors[n] } : n >= 16 && n < 20 ? { m: state.motors[n - 16] } : {});
     let ok = true;
+    let loaded = '';
     while (at < msg.length) {
       const o = msg[at++];
       if (o === op.COM_GET) {
@@ -144,8 +151,34 @@ export function simTransport(state: SimState = defaultSim(), latencyMs = 15): Tr
         p();
         const bits = c(p());
         state.motors.forEach((m, i) => { if (bits & (1 << i)) m.deg = 0; });
-      } else if (o === op.PROGRAM_STOP) p();
-      else { ok = false; break; }
+      } else if (o === op.PROGRAM_STOP) {
+        p();
+        state.running = null;
+      } else if (o === op.FILE) {
+        const s = c(p());
+        if (s === sub.LOAD_IMAGE) {
+          p();
+          const name = p();
+          p();
+          p();
+          const path = name.k === 's' ? name.s : '';
+          if (!state.files.has(path)) ok = false;
+          else loaded = path;
+        } else ok = false;
+      } else if (o === op.PROGRAM_START) {
+        p();
+        p();
+        p();
+        p();
+        if (!loaded) ok = false;
+        else state.running = loaded;
+      } else if (o === op.PROGRAM_INFO) {
+        const s = c(p());
+        if (s === sub.GET_STATUS) {
+          p();
+          g[gi(p())] = state.running ? 0x10 : 0x40;
+        } else ok = false;
+      } else { ok = false; break; }
     }
     return reply(msg, ok ? T.R_DIRECT : T.R_DIRECT_ERROR, Array.from(g));
   }
@@ -173,6 +206,25 @@ export function simTransport(state: SimState = defaultSim(), latencyMs = 15): Tr
       const text = new TextEncoder().encode(['./', '../', ...lines].join('\n') + '\n');
       const n = text.length;
       return reply(msg, T.R_SYSTEM, [cmd, 0x08, n & 0xff, (n >> 8) & 0xff, 0, 0, 0, ...text]);
+    }
+    if (cmd === SYS.BEGIN_DOWNLOAD) {
+      const size = body[0] | (body[1] << 8) | (body[2] << 16) | (body[3] << 24);
+      const path = str(body.subarray(4));
+      if (!path.startsWith('../prjs/')) return reply(msg, T.R_SYSTEM_ERROR, [cmd, 0x06, 0]);
+      const h = ++handles;
+      dl.set(h, { path, size, parts: [] });
+      return reply(msg, T.R_SYSTEM, [cmd, 0, h]);
+    }
+    if (cmd === SYS.CONTINUE_DOWNLOAD) {
+      const h = body[0];
+      const d = dl.get(h);
+      if (!d) return reply(msg, T.R_SYSTEM_ERROR, [cmd, 0x01, h]);
+      d.parts.push(...body.subarray(1));
+      if (d.parts.length < d.size) return reply(msg, T.R_SYSTEM, [cmd, 0, h]);
+      dl.delete(h);
+      state.files.set(d.path, d.size);
+      (state.blobs ??= new Map()).set(d.path, new Uint8Array(d.parts));
+      return reply(msg, T.R_SYSTEM, [cmd, 0x08, h]);
     }
     if (cmd === SYS.DELETE_FILE) {
       const path = str(body);

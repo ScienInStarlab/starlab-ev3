@@ -1,9 +1,10 @@
 // 펌웨어 소스(c_com.h)의 예시 바이트와 맞대어 시험
 import { describe, expect, it } from 'vitest';
 import { gv, lc, lc0, lc1, lc2, lc4, lcs, op, portBits, sub } from './bytecode';
-import { direct, hex, readDirect, readSystem, SYS, system } from './packet';
-import { Brick, parseList } from './brick';
-import { readPar, simTransport } from '../transport/sim';
+import { cstr, direct, hex, le32, readDirect, readSystem, SYS, system } from './packet';
+import { Brick, DL_CHUNK, parseList } from './brick';
+import { brickSafe } from './upload';
+import { defaultSim, readPar, simTransport } from '../transport/sim';
 import { Framer } from '../transport/framer';
 
 const C = 0x1234; // 메시지 카운터 — 예시의 xxxx 자리
@@ -130,5 +131,59 @@ describe('가상 브릭과 주고받기', () => {
     const b = new Brick(sim);
     await Promise.all([b.info(), b.ports(), b.motorStop('A'), b.listFiles('../prjs/')]);
     expect(max).toBe(1);
+  });
+});
+
+describe('실행하기 — 보내기 · 실행 · 멈춤', () => {
+  it('BEGIN_DOWNLOAD 메시지: 크기 4바이트 LE + 경로', () => {
+    const m = system(1, SYS.BEGIN_DOWNLOAD, [...le32(1500), ...cstr('../prjs/a/b.rbf')]);
+    expect(Array.from(m.subarray(4, 10))).toEqual([0x01, 0x92, 0xdc, 0x05, 0, 0]);
+  });
+
+  it('LOAD_IMAGE + PROGRAM_START 바이트 (펌웨어 문서 예시와 같은 꼴)', async () => {
+    const sent: Uint8Array[] = [];
+    const sim = simTransport(undefined, 0);
+    const send = sim.send.bind(sim);
+    sim.send = (m, t) => (sent.push(m), send(m, t));
+    const b = new Brick(sim);
+    await b.download('../prjs/a/b.rbf', new Uint8Array(10));
+    sent.length = 0;
+    await b.startProgram('../prjs/a/b.rbf');
+    // 00 [h: locals 8 << 10] C0 08 01 84 경로 00 40 44 03 01 40 44 00
+    const m = sent[0];
+    expect(Array.from(m.subarray(4, 7))).toEqual([0x00, 0x00, 0x20]);
+    const path = cstr('../prjs/a/b.rbf');
+    expect(Array.from(m.subarray(7))).toEqual([0xc0, 0x08, 0x01, 0x84, ...path, 0x40, 0x44, 0x03, 0x01, 0x40, 0x44, 0x00]);
+  });
+
+  it('큰 파일은 조각으로 보내고 브릭에 그대로 저장, 실행 · 상태 · 멈춤', async () => {
+    const st = defaultSim();
+    const b = new Brick(simTransport(st, 0));
+    const data = new Uint8Array(DL_CHUNK * 2 + 77).map((_, i) => i * 7);
+    const prog: number[] = [];
+    await b.download('../prjs/t/t.rbf', data, (s) => prog.push(s));
+    expect(prog[prog.length - 1]).toBe(data.length);
+    expect(prog.length).toBe(4);
+    expect(Array.from(st.blobs!.get('../prjs/t/t.rbf')!)).toEqual(Array.from(data));
+    expect(await b.programRunning()).toBe(false);
+    await b.startProgram('../prjs/t/t.rbf');
+    expect(await b.programRunning()).toBe(true);
+    await b.stopProgram();
+    expect(await b.programRunning()).toBe(false);
+  });
+
+  it('없는 파일은 실행하지 못함', async () => {
+    const b = new Brick(simTransport(undefined, 0));
+    await expect(b.startProgram('../prjs/x/none.rbf')).rejects.toThrow();
+  });
+
+  it('브릭 파일 이름', () => {
+    expect(brickSafe('Program')).toBe('Program');
+    expect(brickSafe('rescue maze')).toBe('rescue maze');
+    const k1 = brickSafe('라인트레이싱');
+    const k2 = brickSafe('라인 따라가기');
+    expect(k1).toMatch(/^program_[0-9a-f]{4}$/);
+    expect(k1).not.toBe(k2);
+    expect(brickSafe('Line따라')).toMatch(/^Line_[0-9a-f]{4}$/);
   });
 });

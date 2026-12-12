@@ -1,0 +1,472 @@
+// 시험용 가상 기계 — 우리가 만든 .rbf 를 펌웨어 규칙대로 돌려 본다(계산 · 흐름 · 내 블록 · 배열 · 글 · 스레드).
+// 모터 · 센서 · 화면 · 소리 명령은 기록만 하고(hw), 센서 값은 sensor() 로 받는다.
+import { type Image, type Ins, type Par, disasm } from './disasm';
+import { OPS, SUBS } from './opcodes.gen';
+
+export interface HwCall {
+  t: number;
+  name: string;
+  args: (number | string)[];
+}
+
+interface Frame {
+  obj: number;
+  pc: number;
+  mem: DataView;
+  /** CALL 이 끝나면 돌려줄 출력 자리 */
+  outs?: { par: Par; ty: number }[];
+  caller?: Frame;
+}
+
+interface Thread {
+  id: number;
+  frame: Frame | null;
+  done: boolean;
+  /** 기다리는 스레드 · 시각 */
+  waitObj?: number;
+  until?: number;
+}
+
+const f32 = new DataView(new ArrayBuffer(4));
+function bitsToF(i: number): number {
+  f32.setInt32(0, i, true);
+  return f32.getFloat32(0, true);
+}
+
+export class Vm {
+  img: Image;
+  G: DataView;
+  /** 오브젝트 → 명령 목록 · 위치 → 순번 */
+  private code: Ins[][] = [];
+  private index: Map<number, number>[] = [];
+  threads: Thread[] = [];
+  hw: HwCall[] = [];
+  /** 가짜 시계(ms) */
+  now = 0;
+  arrays = new Map<number, { f: boolean; v: number[] }>();
+  private nextHandle = 1;
+  steps = 0;
+  sensor: (port: number, mode: number) => number = () => 0;
+  random: (lo: number, hi: number) => number = (lo) => lo;
+  stopped = false;
+
+  constructor(rbf: Uint8Array) {
+    this.img = disasm(rbf);
+    this.G = new DataView(new ArrayBuffer(Math.max(4, this.img.globals) + 64));
+    for (const o of this.img.objs) {
+      this.code[o.index] = o.code;
+      this.index[o.index] = new Map(o.code.map((x, i) => [x.at, i]));
+    }
+  }
+
+  private frame(obj: number): Frame {
+    const o = this.img.objs[obj - 1];
+    return { obj, pc: 0, mem: new DataView(new ArrayBuffer(o.locals + 64)) };
+  }
+
+  /** 끝날 때까지(또는 limit 걸음) 돌림 */
+  run(limit = 1e6, timeLimit = 1e7): void {
+    this.threads = [{ id: 1, frame: this.frame(1), done: false }];
+    while (!this.stopped && this.steps < limit) {
+      const live = this.threads.filter((t) => !t.done);
+      if (!live.length) return;
+      let moved = false;
+      for (const t of live) {
+        if (t.until !== undefined) {
+          if (this.now < t.until) continue;
+          t.until = undefined;
+        }
+        if (t.waitObj !== undefined) {
+          const w = this.threads.find((x) => x.id === t.waitObj && !x.done);
+          if (w) continue;
+          t.waitObj = undefined;
+        }
+        // 한 번에 몇 걸음씩(펌웨어도 명령 묶음마다 스레드를 바꿈)
+        for (let i = 0; i < 50 && !t.done && t.until === undefined && t.waitObj === undefined; i++) {
+          this.step(t);
+          moved = true;
+          if (this.stopped) return;
+        }
+      }
+      if (!moved) {
+        // 모두 시간을 기다림 — 시계를 앞으로
+        const next = Math.min(...live.map((t) => t.until ?? Infinity));
+        if (!Number.isFinite(next)) throw new Error('모든 스레드가 멈췄어요(교착)');
+        this.now = next;
+      }
+      this.now += 0.01;
+      if (this.now > timeLimit) return;
+    }
+  }
+
+  // ── 값 읽기 · 쓰기 ─────────────────────────────
+
+  private mem(f: Frame, p: Par): DataView {
+    if (p.k !== 'var') throw new Error('변수가 아니에요');
+    return p.g ? this.G : f.mem;
+  }
+  private off(p: Par): number {
+    if (p.k !== 'var') throw new Error('변수가 아니에요');
+    return p.i;
+  }
+  /** 정수(b h w) */
+  int(f: Frame, p: Par, ty: string): number {
+    if (p.k === 'c') return p.v;
+    if (p.k === 's') throw new Error('글을 숫자로 읽었어요');
+    const m = this.mem(f, p);
+    if (ty === 'b') return m.getInt8(p.i);
+    if (ty === 'h') return m.getInt16(p.i, true);
+    return m.getInt32(p.i, true);
+  }
+  float(f: Frame, p: Par): number {
+    if (p.k === 'c') return bitsToF(p.v);
+    if (p.k === 's') throw new Error('글을 숫자로 읽었어요');
+    return this.mem(f, p).getFloat32(p.i, true);
+  }
+  setInt(f: Frame, p: Par, ty: string, v: number): void {
+    const m = this.mem(f, p);
+    if (ty === 'b') m.setInt8(this.off(p), v);
+    else if (ty === 'h') m.setInt16(this.off(p), v, true);
+    else m.setInt32(this.off(p), v, true);
+  }
+  setFloat(f: Frame, p: Par, v: number): void {
+    this.mem(f, p).setFloat32(this.off(p), v, true);
+  }
+  str(f: Frame, p: Par): string {
+    if (p.k === 's') return p.v;
+    if (p.k !== 'var') throw new Error('글 자리가 아니에요');
+    const m = this.mem(f, p);
+    let s = '';
+    for (let i = p.i; i < m.byteLength && m.getUint8(i); i++) s += String.fromCharCode(m.getUint8(i));
+    return s;
+  }
+  setStr(f: Frame, p: Par, s: string): void {
+    if (p.k !== 'var') throw new Error('글 자리가 아니에요');
+    const m = this.mem(f, p);
+    const b = new TextEncoder().encode(s);
+    for (let i = 0; i < b.length; i++) m.setUint8(p.i + i, b[i]);
+    m.setUint8(p.i + b.length, 0);
+  }
+  /** 전역 변수 실수(시험에서 읽기) */
+  gf(off: number): number {
+    return this.G.getFloat32(off, true);
+  }
+
+  private val(f: Frame, p: Par, ty: string): number | string {
+    if (ty === 'f') return this.float(f, p);
+    if (ty === 's' || p.k === 's') return this.str(f, p);
+    return this.int(f, p, ty);
+  }
+
+  // ── 한 걸음 ─────────────────────────────
+
+  private step(t: Thread): void {
+    const f = t.frame!;
+    const list = this.code[f.obj];
+    const ins = list[f.pc];
+    if (!ins) throw new Error(`오브젝트 ${f.obj}: 코드 밖(${f.pc})`);
+    this.steps++;
+    f.pc++;
+    const P = ins.pars;
+    const jump = () => {
+      const i = this.index[f.obj].get(ins.jump!);
+      if (i === undefined) throw new Error('점프 자리 없음');
+      f.pc = i;
+    };
+    const F = (i: number) => this.float(f, P[i]);
+    const I = (i: number, ty = 'w') => this.int(f, P[i], ty);
+    const n = ins.name;
+
+    // 계산 — 이름 끝 꼴(8 16 32 F)
+    let m = /^(ADD|SUB|MUL|DIV|AND|OR|XOR)(8|16|32|F)$/.exec(n);
+    if (m) {
+      const ty = m[2] === 'F' ? 'f' : m[2] === '8' ? 'b' : m[2] === '16' ? 'h' : 'w';
+      if (ty === 'f') {
+        const a = F(0);
+        const b = F(1);
+        const r = m[1] === 'ADD' ? a + b : m[1] === 'SUB' ? a - b : m[1] === 'MUL' ? a * b : a / b;
+        this.setFloat(f, P[2], r);
+      } else {
+        const a = I(0, ty);
+        const b = I(1, ty);
+        const r =
+          m[1] === 'ADD' ? a + b : m[1] === 'SUB' ? a - b : m[1] === 'MUL' ? a * b : m[1] === 'DIV' ? (b ? Math.trunc(a / b) : 0) : m[1] === 'AND' ? a & b : m[1] === 'OR' ? a | b : a ^ b;
+        this.setInt(f, P[2], ty, r);
+      }
+      return;
+    }
+    m = /^MOVE(8|16|32|F)_(8|16|32|F)$/.exec(n);
+    if (m) {
+      const tyOf = (x: string) => (x === 'F' ? 'f' : x === '8' ? 'b' : x === '16' ? 'h' : 'w');
+      const a = tyOf(m[1]);
+      const b = tyOf(m[2]);
+      const v = a === 'f' ? F(0) : I(0, a);
+      if (b === 'f') this.setFloat(f, P[1], v);
+      else this.setInt(f, P[1], b, Math.trunc(Number.isFinite(v) ? v : 0));
+      return;
+    }
+    m = /^(CP|JR)_(LT|GT|EQ|NEQ|LTEQ|GTEQ)(8|16|32|F)$/.exec(n);
+    if (m) {
+      const ty = m[3] === 'F' ? 'f' : m[3] === '8' ? 'b' : m[3] === '16' ? 'h' : 'w';
+      const a = ty === 'f' ? F(0) : I(0, ty);
+      const b = ty === 'f' ? F(1) : I(1, ty);
+      const c = m[2];
+      const r = c === 'LT' ? a < b : c === 'GT' ? a > b : c === 'EQ' ? a === b : c === 'NEQ' ? a !== b : c === 'LTEQ' ? a <= b : a >= b;
+      if (m[1] === 'CP') this.setInt(f, P[2], 'b', r ? 1 : 0);
+      else if (r) jump();
+      return;
+    }
+    switch (n) {
+      case 'JR':
+        jump();
+        return;
+      case 'JR_TRUE':
+        if (I(0, 'b')) jump();
+        return;
+      case 'JR_FALSE':
+        if (!I(0, 'b')) jump();
+        return;
+      case 'NOP':
+        return;
+      case 'OBJECT_END':
+        if (f.caller) throw new Error('SUBCALL 이 RETURN 없이 끝났어요');
+        t.done = true;
+        t.frame = null;
+        return;
+      case 'RETURN': {
+        const c = f.caller!;
+        // 출력 파라미터 돌려주기
+        const o = this.img.objs[f.obj - 1];
+        let off = 0;
+        let k = 0;
+        for (const ty of o.params) {
+          const d = ty & 0x0f;
+          const al = d === 1 ? 2 : d === 2 || d === 3 ? 4 : 1;
+          off = Math.ceil(off / al) * al;
+          if (ty & 0x40) {
+            const out = f.outs![k];
+            if (d === 3) this.setFloat(c, out.par, f.mem.getFloat32(off, true));
+            else if (d === 4) {
+              let s = '';
+              for (let i = off; f.mem.getUint8(i); i++) s += String.fromCharCode(f.mem.getUint8(i));
+              this.setStr(c, out.par, s);
+            } else this.setInt(c, out.par, d === 0 ? 'b' : d === 1 ? 'h' : 'w', d === 0 ? f.mem.getInt8(off) : d === 1 ? f.mem.getInt16(off, true) : f.mem.getInt32(off, true));
+          }
+          k++;
+          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? 0 : 4;
+        }
+        t.frame = c;
+        return;
+      }
+      case 'CALL': {
+        const id = I(0, 'h');
+        const cnt = I(1, 'b');
+        const o = this.img.objs[id - 1];
+        if (!o?.sub) throw new Error(`CALL ${id}: SUBCALL 이 아니에요`);
+        if (cnt !== o.params.length) throw new Error(`CALL ${id}: 파라미터 수가 달라요 (${cnt} ≠ ${o.params.length})`);
+        const nf = this.frame(id);
+        nf.caller = f;
+        nf.outs = [];
+        let off = 0;
+        o.params.forEach((ty, k) => {
+          const d = ty & 0x0f;
+          const al = d === 1 ? 2 : d === 2 || d === 3 ? 4 : 1;
+          off = Math.ceil(off / al) * al;
+          const par = P[2 + k];
+          if (ty & 0x80) {
+            if (d === 3) nf.mem.setFloat32(off, this.float(f, par), true);
+            else if (d === 4) {
+              const s = this.str(f, par);
+              for (let i = 0; i < s.length; i++) nf.mem.setUint8(off + i, s.charCodeAt(i));
+              nf.mem.setUint8(off + s.length, 0);
+            } else if (d === 0) nf.mem.setInt8(off, this.int(f, par, 'b'));
+            else if (d === 1) nf.mem.setInt16(off, this.int(f, par, 'h'), true);
+            else nf.mem.setInt32(off, this.int(f, par, 'w'), true);
+          }
+          nf.outs!.push({ par, ty });
+          // 글 파라미터 길이는 미리보기 표에 있음 — 시험 VM 은 64 로 둠
+          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? 64 : 4;
+        });
+        t.frame = nf;
+        return;
+      }
+      case 'OBJECT_START': {
+        const id = I(0, 'h');
+        this.threads.push({ id, frame: this.frame(id), done: false });
+        return;
+      }
+      case 'OBJECT_WAIT':
+        t.waitObj = I(0, 'h');
+        return;
+      case 'PROGRAM_STOP':
+        this.stopped = true;
+        return;
+      case 'TIMER_READ':
+        this.setInt(f, P[0], 'w', Math.floor(this.now));
+        return;
+      case 'TIMER_WAIT':
+        this.setInt(f, P[1], 'w', Math.floor(this.now) + I(0));
+        return;
+      case 'TIMER_READY':
+        t.until = I(0);
+        return;
+      case 'RANDOM':
+        this.setInt(f, P[2], 'h', this.random(I(0, 'h'), I(1, 'h')));
+        return;
+      case 'ARRAY_READ': {
+        const a = this.arr(I(0, 'h'));
+        const v = a.v[I(1)] ?? 0;
+        if (a.f) this.setFloat(f, P[2], v);
+        else this.setInt(f, P[2], 'b', v);
+        return;
+      }
+      case 'ARRAY_WRITE': {
+        const a = this.arr(I(0, 'h'));
+        const i = I(1);
+        a.v[i] = a.f ? F(2) : I(2, 'b');
+        for (let k = 0; k < i; k++) a.v[k] ??= 0;
+        return;
+      }
+      case 'OUTPUT_READY':
+      case 'SOUND_READY':
+        this.hw.push({ t: this.now, name: n, args: P.map((p) => this.val(f, p, 'w')) });
+        return;
+      case 'OUTPUT_GET_COUNT':
+        this.setInt(f, P[2], 'w', 0);
+        return;
+      case 'OUTPUT_READ':
+        this.setInt(f, P[2], 'b', 0);
+        this.setInt(f, P[3], 'w', 0);
+        return;
+    }
+    if (n.startsWith('MATH.')) {
+      const s = n.slice(5);
+      const deg = Math.PI / 180;
+      if (s === 'MOD' || s === 'POW') {
+        const a = F(0);
+        const b = F(1);
+        this.setFloat(f, P[2], s === 'MOD' ? a % b : Math.pow(a, b));
+        return;
+      }
+      if (s === 'TRUNC') {
+        const k = Math.pow(10, I(1, 'b'));
+        this.setFloat(f, P[2], Math.trunc(F(0) * k) / k);
+        return;
+      }
+      const x = F(0);
+      const fn: Record<string, (x: number) => number> = {
+        ABS: Math.abs,
+        SQRT: Math.sqrt,
+        FLOOR: Math.floor,
+        CEIL: Math.ceil,
+        ROUND: (v) => (v < 0 ? Math.ceil(v - 0.5) : Math.floor(v + 0.5)),
+        NEGATE: (v) => -v,
+        EXP: Math.exp,
+        LOG: Math.log10,
+        LN: Math.log,
+        SIN: (v) => Math.sin(v * deg),
+        COS: (v) => Math.cos(v * deg),
+        TAN: (v) => Math.tan(v * deg),
+        ASIN: (v) => Math.asin(v) / deg,
+        ACOS: (v) => Math.acos(v) / deg,
+        ATAN: (v) => Math.atan(v) / deg,
+      };
+      if (!fn[s]) throw new Error('모르는 MATH ' + s);
+      this.setFloat(f, P[1], fn[s](x));
+      return;
+    }
+    if (n.startsWith('ARRAY.')) {
+      const s = n.slice(6);
+      if (s === 'CREATEF' || s === 'CREATE8') {
+        const h = this.nextHandle++;
+        this.arrays.set(h, { f: s === 'CREATEF', v: new Array(I(0)).fill(0) });
+        this.setInt(f, P[1], 'h', h);
+      } else if (s === 'SIZE') this.setInt(f, P[1], 'w', this.arr(I(0, 'h')).v.length);
+      else if (s === 'RESIZE') {
+        const a = this.arr(I(0, 'h'));
+        const len = I(1);
+        while (a.v.length < len) a.v.push(0);
+        a.v.length = len;
+      } else if (s === 'COPY') {
+        const a = this.arr(I(0, 'h'));
+        this.arr(I(1, 'h')).v = [...a.v];
+      } else if (s === 'INITF' || s === 'INIT8') {
+        const a = this.arr(I(0, 'h'));
+        const at = I(1);
+        const cnt = I(2);
+        for (let k = 0; k < cnt; k++) a.v[at + k] = s === 'INITF' ? F(3 + k) : I(3 + k, 'b');
+      } else if (s === 'FILL') {
+        const a = this.arr(I(0, 'h'));
+        a.v.fill(a.f ? F(1) : I(1, 'b'));
+      } else throw new Error('모르는 ARRAY ' + s);
+      return;
+    }
+    if (n.startsWith('STRINGS.')) {
+      const s = n.slice(8);
+      if (s === 'ADD') this.setStr(f, P[2], this.str(f, P[0]) + this.str(f, P[1]));
+      else if (s === 'DUPLICATE') this.setStr(f, P[1], this.str(f, P[0]));
+      else if (s === 'COMPARE') this.setInt(f, P[2], 'b', this.str(f, P[0]) === this.str(f, P[1]) ? 1 : 0);
+      else if (s === 'STRING_TO_VALUE') this.setFloat(f, P[1], parseFloat(this.str(f, P[0]).replace(',', '.')) || 0);
+      else if (s === 'VALUE_TO_STRING') {
+        // 펌웨어: snprintf("%.*f") 뒤 0 지우기(소수 자리가 있을 때)
+        const v = F(0);
+        const dec = I(2, 'b');
+        let out = Number.isNaN(v) ? '----' : v.toFixed(dec);
+        if (dec && out.includes('.')) out = out.replace(/0+$/, '').replace(/\.$/, '');
+        this.setStr(f, P[3], out);
+      } else throw new Error('모르는 STRINGS ' + s);
+      return;
+    }
+    // 장치 명령 — 기록, 읽기는 sensor()
+    if (n === 'INPUT_DEVICE.READY_SI') {
+      const port = I(1, 'b');
+      const mode = I(3, 'b');
+      const cnt = I(4, 'b');
+      for (let k = 0; k < cnt; k++) this.setFloat(f, P[5 + k], this.sensor(port, mode + k * 100));
+      this.hw.push({ t: this.now, name: n, args: [port, mode] });
+      return;
+    }
+    if (n === 'UI_BUTTON.PRESSED' || n === 'UI_BUTTON.GET_BUMBED') {
+      this.setInt(f, P[1], 'b', 0);
+      return;
+    }
+    if (n === 'KEEP_ALIVE') {
+      this.setInt(f, P[0], 'b', 30);
+      return;
+    }
+    if (n === 'INPUT_DEVICE.GET_BUMPS') {
+      this.setFloat(f, P[2], 0);
+      return;
+    }
+    if (OPS[n.split('.')[0]] || SUBS) {
+      this.hw.push({ t: this.now, name: n, args: P.map((p) => (p.k === 's' ? p.v : this.val(f, p, guessTy(n, P.indexOf(p))))) });
+      return;
+    }
+    throw new Error('모르는 명령 ' + n);
+  }
+
+  arr(h: number): { f: boolean; v: number[] } {
+    const a = this.arrays.get(h);
+    if (!a) throw new Error(`배열 핸들 ${h} 없음`);
+    return a;
+  }
+
+  /** 시험용 — 장치 명령 이름만 */
+  hwNames(): string[] {
+    return this.hw.map((x) => x.name);
+  }
+}
+
+/** 기록용 값 꼴 짐작 */
+function guessTy(name: string, i: number): string {
+  const [o, s] = name.split('.');
+  const op = OPS[o];
+  let pars = op.pars;
+  if (s) {
+    const st = pars.find((x) => x.startsWith('S:'))!;
+    const before = pars.slice(0, pars.indexOf('S') - 1);
+    pars = [...before, ...SUBS[st.slice(2)][s].pars];
+  }
+  const k = pars[i] ?? 'w';
+  return k === 'f' ? 'f' : k === 'b' || k === 'h' || k === 'w' ? k : 'w';
+}

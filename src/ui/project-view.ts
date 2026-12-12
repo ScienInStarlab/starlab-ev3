@@ -2,9 +2,12 @@
 import { familyKo, lookupBlock } from '../blocks/registry';
 import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
+import type { Problem } from '../compiler/compile';
 import type { BlockNode } from '../model/types';
-import { diagramView, FAMILY_COLOR } from './diagram';
+import type { Support } from '../support';
+import { diagramView, type DiagramView, FAMILY_COLOR } from './diagram';
 import { add, h, put } from './dom';
+import { runPanel } from './run-panel';
 
 const VAR_TYPE: Record<string, string> = {
   X3Numeric: '숫자',
@@ -29,18 +32,48 @@ function statBox(st: SupportStats, label: string): HTMLElement {
   );
 }
 
-export function projectView(proj: Ev3Project, onClose: () => void): HTMLElement {
+export interface ProjectViewOptions {
+  support?: Support;
+  toast?(msg: string): void;
+}
+
+export function projectView(proj: Ev3Project, onClose: () => void, opts: ProjectViewOptions = {}): HTMLElement {
   const mine = myBlockNames(proj);
   const root = h('section', { class: 'proj' });
   const side = h('aside', { class: 'side' });
   const stage = h('div', { class: 'stage' });
   const detail = h('aside', { class: 'detail' });
-  const title = h('div', { class: 'stage-title' });
+  const titleText = h('div', { class: 'stage-name' });
+  const title = h('div', { class: 'stage-title' }, titleText);
   const holder = h('div', { class: 'stage-canvas' });
   stage.append(title, holder);
   root.append(side, stage, detail);
 
   let current: ProgramEntry | undefined;
+  let dv: DiagramView | null = null;
+  /** 마지막 컴파일 오류(프로그램을 바꿔 열어도 빨간 표시) */
+  let problems: Problem[] = [];
+  const markProblems = () => {
+    if (!dv || !current) return;
+    dv.mark(new Set(problems.filter((p) => p.program === current!.file && p.ref).map((p) => p.ref!)));
+  };
+  const run = runPanel({
+    proj,
+    support: opts.support,
+    toast: opts.toast ?? ((m) => alert(m)),
+    current: () => current,
+    showDetail: (...kids) => put(detail, ...kids),
+    onProblems: (ps) => {
+      problems = ps;
+      markProblems();
+    },
+    goTo: (p) => {
+      const e = proj.programs.find((x) => x.file === p.program);
+      if (e && e !== current) open(e, true);
+      if (p.ref) dv?.reveal(p.ref);
+    },
+  });
+  title.append(run.el);
   const items = new Map<ProgramEntry, HTMLElement>();
 
   // ── 왼쪽 목록
@@ -118,18 +151,21 @@ export function projectView(proj: Ev3Project, onClose: () => void): HTMLElement 
     );
   }
 
-  function open(e: ProgramEntry) {
+  /** keepDetail: 오류 목록에서 왔으면 오른쪽 칸(오류 목록)을 그대로 둠 */
+  function open(e: ProgramEntry, keepDetail = false) {
     if (current) items.get(current)?.classList.remove('on');
     current = e;
     items.get(e)?.classList.add('on');
-    put(title, h('span', { class: 'kind' }, e.myBlock ? '내 블록' : '프로그램'), h('b', {}, e.name));
+    put(titleText, h('span', { class: 'kind' }, e.myBlock ? '내 블록' : '프로그램'), h('b', {}, e.name));
+    run.refresh();
+    dv = null;
     put(holder);
     if (!e.program) {
       holder.append(h('div', { class: 'empty' }, h('p', {}, '이 프로그램을 읽지 못했어요.'), h('p', { class: 'muted' }, e.error ?? '')));
       put(detail, );
       return;
     }
-    const dv = diagramView(e.program, {
+    dv = diagramView(e.program, {
       myBlocks: mine,
       onSelect: (b) => (b ? showBlock(b) : showProgramInfo(e)),
       onOpenMyBlock: (name) => {
@@ -138,7 +174,8 @@ export function projectView(proj: Ev3Project, onClose: () => void): HTMLElement 
       },
     });
     holder.append(dv.el);
-    showProgramInfo(e);
+    markProblems();
+    if (!keepDetail) showProgramInfo(e);
   }
 
   const first = programs[0] ?? proj.programs[0];

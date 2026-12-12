@@ -44,7 +44,7 @@ async function openFile(f: File) {
   }
   try {
     const proj = await readProject(await f.arrayBuffer(), f.name);
-    show(projectView(proj, goHome), true);
+    show(projectView(proj, goHome, { support, toast }), true);
   } catch (e) {
     toast((e as Error).message || '파일을 열 수 없어요.');
   }

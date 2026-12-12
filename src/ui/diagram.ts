@@ -29,6 +29,10 @@ export interface DiagramView {
   el: HTMLElement;
   select(b: BlockNode | null): void;
   fit(): void;
+  /** 문제 있는 블록 표시(빨간 테두리) */
+  mark(blocks: ReadonlySet<BlockNode>): void;
+  /** 블록이 화면 가운데 오게 */
+  reveal(b: BlockNode): void;
 }
 
 export interface DiagramOptions {
@@ -207,6 +211,25 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     for (const b of L.blocks) nodes.append(drawBlock(b));
     svg.append(frames, wiresG, nodes);
     if (selected) select(selected);
+    for (const b of marked) blockEls.get(b)?.classList.add('blk-err');
+  }
+
+  let marked: ReadonlySet<BlockNode> = new Set();
+  function mark(bs: ReadonlySet<BlockNode>) {
+    for (const b of marked) blockEls.get(b)?.classList.remove('blk-err');
+    marked = bs;
+    for (const b of marked) blockEls.get(b)?.classList.add('blk-err');
+  }
+  function reveal(b: BlockNode) {
+    const pb = L.blocks.find((x) => x.node === b);
+    if (!pb) return;
+    const w = wrap.clientWidth || 800;
+    const hgt = wrap.clientHeight || 500;
+    k = Math.max(k, 0.8);
+    vx = pb.abs.x + pb.abs.w / 2 - w / k / 2;
+    vy = pb.abs.y + pb.abs.h / 2 - hgt / k / 2;
+    apply();
+    select(b);
   }
 
   function select(b: BlockNode | null) {
@@ -272,5 +295,5 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   render();
   new ResizeObserver(() => apply()).observe(wrap);
   requestAnimationFrame(fit);
-  return { el: wrap, select, fit };
+  return { el: wrap, select, fit, mark, reveal };
 }
