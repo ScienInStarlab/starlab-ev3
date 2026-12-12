@@ -15,10 +15,14 @@ export const STR = 64;
 /** 숫자 → 글 소수 자리(뒤 0 은 펌웨어가 지움) */
 export const NUM_DECIMALS = 2;
 
+const VT_KO: Record<VT, string> = { F: '숫자', B: '참/거짓', S: '글자', AF: '숫자 배열', AB: '참/거짓 배열' };
+
 export interface Problem {
   program: string;
   /** 블록 Id(그 프로그램 · 다이어그램 안) */
   node?: string;
+  /** 문제 블록(화면에서 표시할 때) */
+  ref?: BlockNode;
   text: string;
 }
 
@@ -70,12 +74,12 @@ export class Unit {
     return this.entry.name;
   }
 
-  err(n: { id?: string } | undefined, text: string): never {
-    this.cp.errors.push({ program: this.entry.file, node: n?.id, text });
+  err(n: BlockNode | undefined, text: string): never {
+    this.cp.errors.push({ program: this.entry.file, node: n?.id, ref: n, text });
     throw new Stop(text);
   }
-  warn(n: { id?: string } | undefined, text: string): void {
-    this.cp.warnings.push({ program: this.entry.file, node: n?.id, text });
+  warn(n: BlockNode | undefined, text: string): void {
+    this.cp.warnings.push({ program: this.entry.file, node: n?.id, ref: n, text });
   }
 
   // ── 터미널 · 값 ─────────────────────────────
@@ -206,7 +210,7 @@ export class Unit {
         return t;
       }
     }
-    return this.err(n, `값 꼴을 바꿀 수 없어요 (${from} → ${to})`);
+    return this.err(n, `${VT_KO[from]} 값을 ${VT_KO[to]} 칸에 이을 수 없어요 — 같은 꼴끼리 이어 주세요`);
   }
 
   /** 나가는 값 자리 — 와이어가 없으면 임시(스위치 조건 · 대기에서 읽을 수 있게) */
@@ -334,7 +338,7 @@ export class Unit {
     const em = BLOCKS[key] ?? (key.endsWith('_MathEquation') ? BLOCKS.MathEquation : undefined);
     if (!em) {
       if (key === 'CommentBlock') return;
-      this.err(n, info.supported ? `'${info.name}' 블록은 아직 컴파일하지 못해요 [${key}]` : `미지원 블록 — ${info.why ?? info.name}`);
+      this.err(n, info.supported ? `'${info.name}' 블록은 아직 실행 파일로 바꾸지 못해요` : `미지원 블록 — ${info.why ?? info.name}`);
     }
     if (wait) {
       if (!em.wait) this.err(n, `'${info.name}' 블록으로 기다리기는 아직 지원하지 않아요`);

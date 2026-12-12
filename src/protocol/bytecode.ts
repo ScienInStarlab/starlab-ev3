@@ -2,6 +2,7 @@
 export const op = {
   PROGRAM_STOP: 0x02,
   PROGRAM_START: 0x03,
+  PROGRAM_INFO: 0x0c,
   UI_READ: 0x81,
   SOUND: 0x94,
   INPUT_DEVICE_LIST: 0x98,
@@ -33,6 +34,8 @@ export const sub = {
   READY_SI: 29,
   // FILE
   LOAD_IMAGE: 8,
+  // PROGRAM_INFO
+  GET_STATUS: 22,
 } as const;
 
 /** 프로그램 슬롯 — 사용자 프로그램은 1 */

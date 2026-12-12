@@ -1,7 +1,8 @@
 // 브릭 하나 — 명령을 줄 세워 하나씩(응답을 받은 뒤 다음, 지시서 4장) 보내고 결과를 읽음
 import type { Transport } from '../transport/types';
 import { gv, lc, lc0, op, portBits, sub, USER_SLOT } from './bytecode';
-import { cstr, direct, le16, readDirect, readSystem, STATUS, SYS, system, type SystemReply } from './packet';
+import { Code, type Var } from '../compiler/asm';
+import { cstr, direct, le16, le32, readDirect, readSystem, STATUS, SYS, system, type SystemReply } from './packet';
 
 export const TYPE = {
   NXT_TOUCH: 1,
@@ -47,6 +48,9 @@ export const MOTOR_DEVICE = 16;
 
 const PORTS = 8;
 
+/** 파일 보내기 조각 크기 — 메시지 하나가 1024바이트를 넘지 않게 */
+export const DL_CHUNK = 960;
+
 export class Brick {
   private counter = 0;
   private chain: Promise<unknown> = Promise.resolve();
@@ -69,6 +73,15 @@ export class Brick {
   run(code: number[], globals = 0, timeoutMs?: number): Promise<Uint8Array> {
     return this.queue(async () => {
       const r = readDirect(await this.t.send(direct(this.next(), code, globals), timeoutMs));
+      if (!r.ok) throw new BrickError('브릭이 명령을 실행하지 못했어요.');
+      return r.data;
+    });
+  }
+
+  /** 다이렉트 명령 + 지역 변수(locals 바이트) */
+  private runLocal(code: number[], locals: number): Promise<Uint8Array> {
+    return this.queue(async () => {
+      const r = readDirect(await this.t.send(direct(this.next(), code, 0, locals)));
       if (!r.ok) throw new BrickError('브릭이 명령을 실행하지 못했어요.');
       return r.data;
     });
@@ -143,6 +156,47 @@ export class Brick {
   /** 실행 중인 프로그램 멈추기 + 모든 모터 멈춤 */
   stopProgram(): Promise<Uint8Array> {
     return this.run([op.PROGRAM_STOP, ...lc0(USER_SLOT), op.OUTPUT_STOP, ...lc0(0), ...lc0(15), ...lc0(0)]);
+  }
+
+  /**
+   * 파일 보내기 — 경로는 lms2012/sys 기준(예: '../prjs/이름/이름.rbf'). 폴더가 없으면 브릭이 만듦.
+   * onProgress(보낸 바이트, 전체)
+   */
+  async download(path: string, bytes: Uint8Array, onProgress?: (sent: number, total: number) => void): Promise<void> {
+    const b = await this.sys(SYS.BEGIN_DOWNLOAD, [...le32(bytes.length), ...cstr(path)]);
+    if (b.status !== 0) throw new BrickError(`파일을 보내지 못했어요 (${path}): ${STATUS[b.status] ?? b.status}`);
+    const handle = b.data[0];
+    let sent = 0;
+    onProgress?.(0, bytes.length);
+    while (sent < bytes.length) {
+      const part = bytes.subarray(sent, sent + DL_CHUNK);
+      const c = await this.sys(SYS.CONTINUE_DOWNLOAD, [handle, ...part]);
+      sent += part.length;
+      const last = sent >= bytes.length;
+      // 마지막 조각은 '파일 끝'(8) 이 정상
+      if (!(c.status === 0 || (last && c.status === 8))) throw new BrickError(`파일을 보내다 멈췄어요 (${path}): ${STATUS[c.status] ?? c.status}`);
+      onProgress?.(sent, bytes.length);
+    }
+  }
+
+  /** 브릭에 있는 .rbf 실행 — 사용자 슬롯에 올리고 시작(지역 변수 8바이트: 크기 · 시작 위치) */
+  async startProgram(path: string): Promise<void> {
+    const size: Var = { g: false, off: 0, ty: 'w', size: 4 };
+    const ip: Var = { g: false, off: 4, ty: 'w', size: 4 };
+    const c = new Code();
+    c.op('FILE.LOAD_IMAGE', USER_SLOT, { str: path }, size, ip);
+    c.op('PROGRAM_START', USER_SLOT, size, ip, 0);
+    await this.runLocal(c.finish(), 8);
+  }
+
+  /** 사용자 슬롯 프로그램 상태 — 실행 중이면 true */
+  async programRunning(): Promise<boolean> {
+    const c = new Code();
+    c.op('PROGRAM_INFO.GET_STATUS', USER_SLOT, { g: true, off: 0, ty: 'b', size: 1 });
+    const d = await this.run(c.finish(), 1);
+    // OBJSTAT: RUNNING 0x10 · WAITING 0x20 · STOPPED 0x40 · HALTED 0x80
+    const st = d[0];
+    return st === 0x10 || st === 0x20 || st === 0x80;
   }
 
   /** 폴더 안 목록 — 경로는 lms2012/sys 기준(예: '../prjs/') */

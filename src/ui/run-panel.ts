@@ -1,0 +1,209 @@
+// 실행 막대 — ▶ 실행(컴파일 → 브릭에 보내기 → 실행) · ■ 멈춤 · 상태.
+// 컴파일 오류는 오른쪽 칸에 목록으로, 누르면 그 블록으로 감.
+import { type CompileResult, compileProgram, type Problem } from '../compiler/compile';
+import type { Ev3Project, ProgramEntry } from '../ev3file/project';
+import type { Brick } from '../protocol/brick';
+import { planRun, sendAndRun } from '../protocol/upload';
+import type { Support } from '../support';
+import type { TransportKind } from '../transport/types';
+import { brick, connect, onBrick } from './connection';
+import { h } from './dom';
+
+export interface RunPanelOptions {
+  proj: Ev3Project;
+  support?: Support;
+  toast(msg: string): void;
+  /** 지금 화면의 프로그램 */
+  current(): ProgramEntry | undefined;
+  /** 오른쪽 칸에 내용 보이기 */
+  showDetail(...kids: (Node | null)[]): void;
+  /** 오류 블록으로 가기(그 프로그램을 열고 블록을 가운데로) */
+  goTo(p: Problem): void;
+  /** 오류가 바뀜(화면의 빨간 표시) */
+  onProblems(ps: Problem[]): void;
+}
+
+export interface RunPanel {
+  el: HTMLElement;
+  /** 프로그램을 바꿔 열 때 */
+  refresh(): void;
+  dispose(): void;
+}
+
+export function runPanel(o: RunPanelOptions): RunPanel {
+  const runBtn = h('button', { type: 'button', class: 'btn btn-sm btn-run', title: '컴파일해서 브릭에서 실행' }, '▶ 실행');
+  const stopBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-stop', title: '브릭 프로그램 멈춤', disabled: true }, '■ 멈춤');
+  const status = h('span', { class: 'run-status', role: 'status' });
+  const el = h('div', { class: 'runbar' }, runBtn, stopBtn, status);
+  let busy = false;
+  let poll: number | undefined;
+  let gen = 0;
+
+  const say = (t: string, kind: '' | 'ok' | 'err' | 'busy' = '') => {
+    status.textContent = t;
+    status.className = 'run-status' + (kind ? ' ' + kind : '');
+  };
+
+  function refresh() {
+    const e = o.current();
+    const can = !!e?.program && !e.myBlock;
+    runBtn.disabled = busy || !can;
+    runBtn.title = e?.myBlock ? '내 블록은 프로그램 안에서 실행돼요' : '컴파일해서 브릭에서 실행';
+    stopBtn.disabled = !brick();
+  }
+
+  function stopPoll() {
+    if (poll !== undefined) clearInterval(poll);
+    poll = undefined;
+  }
+
+  /** 실행이 끝났는지 1초마다 봄 */
+  function watch(b: Brick) {
+    stopPoll();
+    const my = ++gen;
+    poll = window.setInterval(async () => {
+      if (!el.isConnected) return dispose();
+      if (my !== gen || brick() !== b) return stopPoll();
+      try {
+        if (!(await b.programRunning())) {
+          stopPoll();
+          if (my === gen) say('프로그램이 끝났어요', 'ok');
+        }
+      } catch {
+        stopPoll();
+      }
+    }, 1000);
+  }
+
+  function showErrors(res: CompileResult, e: ProgramEntry) {
+    const list = h('ul', { class: 'errs' },
+      ...res.errors.map((p) =>
+        h('li', {},
+          h('button', { type: 'button', class: 'err-item', onclick: () => o.goTo(p) },
+            p.program !== e.file ? h('span', { class: 'err-where' }, `내 블록 ${p.program.replace(/\.ev3p$/i, '')}`) : null,
+            h('span', {}, p.text),
+          ),
+        ),
+      ),
+    );
+    o.showDetail(
+      h('h2', {}, '실행할 수 없어요'),
+      h('p', { class: 'muted' }, `고칠 곳 ${res.errors.length}개 — 누르면 그 블록으로 가요. 빨간 점선 블록이 문제예요.`),
+      list,
+    );
+  }
+
+  /** 브릭이 없으면 그 자리에서 연결 */
+  function askConnect(): Promise<Brick | null> {
+    return new Promise((resolve) => {
+      const s = o.support;
+      const go = async (kind: TransportKind, btn: HTMLButtonElement) => {
+        btn.disabled = true;
+        const label = btn.textContent;
+        btn.textContent = '연결하는 중…';
+        try {
+          resolve(await connect(kind));
+        } catch (err) {
+          const msg = (err as Error).message || '연결하지 못했어요.';
+          if ((err as Error).name !== 'NotFoundError' && !/고르지 않았/.test(msg)) o.toast(msg);
+          btn.disabled = false;
+          btn.textContent = label;
+        }
+      };
+      const usb = h('button', { type: 'button', class: 'btn btn-sm' }, 'USB 로 연결');
+      const bt = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, '블루투스로 연결');
+      usb.addEventListener('click', () => go('usb', usb));
+      bt.addEventListener('click', () => go('bt', bt));
+      const cancel = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, '그만두기');
+      cancel.addEventListener('click', () => {
+        resolve(null);
+        o.showDetail(h('p', { class: 'muted' }, '실행을 그만뒀어요.'));
+      });
+      o.showDetail(
+        h('h2', {}, '브릭을 연결해 주세요'),
+        h('p', { class: 'muted' }, '컴파일은 끝났어요. 브릭을 켜고 연결하면 바로 보내서 실행해요.'),
+        h('div', { class: 'conn-row' }, s?.hid !== false ? usb : null, s?.serial !== false ? bt : null),
+        cancel,
+      );
+    });
+  }
+
+  runBtn.addEventListener('click', async () => {
+    const e = o.current();
+    if (!e?.program || busy) return;
+    busy = true;
+    refresh();
+    try {
+      say('컴파일하는 중…', 'busy');
+      const res = compileProgram(o.proj, e.file);
+      o.onProblems(res.errors);
+      if (!res.rbf) {
+        say(`고칠 곳 ${res.errors.length}개`, 'err');
+        showErrors(res, e);
+        return;
+      }
+      let b = brick();
+      if (!b) {
+        say('브릭 연결을 기다려요', 'busy');
+        b = await askConnect();
+        if (!b) {
+          say('');
+          return;
+        }
+      }
+      const plan = planRun(o.proj, e, res.rbf, res.files);
+      if (plan.missing.length) o.toast(`프로젝트에 없는 파일이 있어요: ${plan.missing.join(', ')} — 그 소리 · 그림은 나오지 않아요.`);
+      await sendAndRun(b, plan, (st) => {
+        if (st.k === 'stop') say('브릭 준비 중…', 'busy');
+        else if (st.k === 'send') say(`보내는 중 ${Math.round((st.sent / Math.max(1, st.total)) * 100)}%`, 'busy');
+        else say('실행 시작…', 'busy');
+      });
+      say(`실행 중 · ${plan.rbfPath.replace('../prjs/', '')}`, 'ok');
+      o.showDetail(
+        h('h2', {}, '실행 중이에요'),
+        h('p', { class: 'muted' }, `브릭의 ${plan.rbfPath.replace('../prjs/', '')} 에 저장했어요. 다음엔 브릭 메뉴에서도 실행할 수 있어요.`),
+        res.warnings.length ? h('ul', { class: 'errs warn-list' }, ...res.warnings.map((w) => h('li', {}, w.text))) : null,
+        h('p', { class: 'hint' }, '멈추려면 ■ 멈춤, 또는 브릭의 뒤로 버튼.'),
+      );
+      watch(b);
+    } catch (err) {
+      say('실행하지 못했어요', 'err');
+      o.toast((err as Error).message || '실행하지 못했어요.');
+    } finally {
+      busy = false;
+      refresh();
+    }
+  });
+
+  stopBtn.addEventListener('click', async () => {
+    const b = brick();
+    if (!b) return;
+    gen++;
+    stopPoll();
+    try {
+      await b.stopProgram();
+      say('멈췄어요');
+    } catch (err) {
+      o.toast((err as Error).message || '멈추지 못했어요.');
+    }
+  });
+
+  const off = onBrick((b) => {
+    if (!el.isConnected) return dispose();
+    if (!b) {
+      stopPoll();
+      if (status.classList.contains('ok') || status.classList.contains('busy')) say('브릭 연결이 끊겼어요', 'err');
+    }
+    refresh();
+  });
+
+  function dispose() {
+    off();
+    stopPoll();
+    gen++;
+  }
+
+  refresh();
+  return { el, refresh, dispose };
+}
+
