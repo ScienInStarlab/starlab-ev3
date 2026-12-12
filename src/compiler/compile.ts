@@ -538,6 +538,11 @@ export class Compiler {
   private my = new Map<string, MyBlockDef>();
   private compiling = new Set<string>();
   private threads: number[] = [];
+  /** 블루투스 메시지 상자(제목 → 번호 · 꼴) — 프로그램 시작 때 엶 */
+  private boxes = new Map<string, { no: number; vt: VT }>();
+  private boxBuf: Var | null = null;
+  /** 파일(이름 → 핸들 · 지금 연 방식 0 닫힘 · 1 읽기 · 2 쓰기) */
+  private fileH = new Map<string, { h: Var; mode: Var }>();
 
   /** 루프 인터럽트 블록이 끊는 루프 이름들 */
   readonly toggled = new Set<string>();
@@ -578,6 +583,45 @@ export class Compiler {
       m.set(s.id, v);
     }
     return v;
+  }
+
+  /** 메시지 상자 번호 — 제목마다 하나, 처음 쓸 때 프로그램 시작 코드에 닫고 · 엶(이미 열려 있으면 열기가 실패해서) */
+  mailbox(u: Unit, n: BlockNode, title: string, vt: VT): number {
+    const b = this.boxes.get(title);
+    if (b) {
+      if (b.vt !== vt) u.err(n, `메시지 제목 '${title}' 을 다른 꼴(숫자 · 글자 · 참/거짓)로도 받고 있어요 — 제목을 나눠 주세요`);
+      return b.no;
+    }
+    if (this.boxes.size >= 30) u.err(n, '메시지 제목은 30 개까지예요');
+    const no = this.boxes.size;
+    this.boxes.set(title, { no, vt });
+    this.init.op('MAILBOX_CLOSE', no);
+    this.init.op('MAILBOX_OPEN', no, { str: title }, vt === 'F' ? 3 : vt === 'B' ? 0 : 4, 0, 0);
+    return no;
+  }
+
+  /** 받은 글을 담는 자리(펌웨어가 250 바이트까지 씀) */
+  mailBuf(): Var {
+    if (!this.boxBuf) this.boxBuf = this.G.alloc('s', 252);
+    return this.boxBuf;
+  }
+
+  /** 파일 핸들 자리 — 이름(상수)마다 */
+  file(name: string): { h: Var; mode: Var } {
+    let f = this.fileH.get(name);
+    if (!f) {
+      f = { h: this.G.alloc('h'), mode: this.G.alloc('b') };
+      this.init.op('MOVE8_8', 0, f.mode);
+      this.fileH.set(name, f);
+    }
+    return f;
+  }
+
+  private fileCur: Var | null = null;
+  /** 와이어로 받은 이름의 파일 — 지금 연 이름 */
+  fileName(): Var {
+    if (!this.fileCur) this.fileCur = this.G.alloc('s', STR);
+    return this.fileCur;
   }
 
   /** 배열 상수 — 프로그램 시작 때 값을 넣은 배열 */
@@ -756,6 +800,13 @@ export class Compiler {
     }
     // 다른 스레드가 끝날 때까지 기다림(EV3 Lab 은 모든 시퀀스가 끝나야 프로그램이 끝남)
     for (const id of this.threads) body.op('OBJECT_WAIT', id);
+    // 열어 둔 파일 닫기(쓴 내용이 남게)
+    for (const [, f] of this.fileH) {
+      const skip = body.label();
+      body.op('JR_EQ8', f.mode, 0, { lab: skip });
+      body.op('FILE.CLOSE', f.h);
+      body.mark(skip);
+    }
     body.op('OBJECT_END');
 
     // 시작 코드(타이머 · 배열 만들기)를 메인 앞에 붙임

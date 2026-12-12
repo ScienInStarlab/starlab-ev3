@@ -3,7 +3,7 @@
 import type { BlockNode } from '../model/types';
 import { type Arg, type Var, isVar } from './asm';
 import { type Expr, ExprError, parseExpr } from './expr';
-import type { Unit } from './compile';
+import { STR as STR_LEN, type Unit } from './compile';
 
 export interface Emitter {
   /** 보통 실행(시퀀스 안 블록) */
@@ -677,6 +677,250 @@ function constant(vt: 'F' | 'B' | 'S' | 'AF' | 'AB'): Emitter {
 
 // ── 표 ─────────────────────────────
 
+// ── 바뀜 대기(Change) — 기다리기 시작할 때 값을 기억하고, 정한 만큼 바뀌면 끝 ─────────────
+/** 방향: 0 늘어남 · 1 줄어듦 · 2 어느 쪽이든 (EV3 Lab 기본 2) */
+function changeWait(read: (u: Unit, n: BlockNode) => Var, amountName: string | null, outName: string, fixedDir?: number): Emitter {
+  return {
+    emit() {},
+    wait(u, n) {
+      const c = u.c;
+      const start = u.tmp('F');
+      c.op('MOVEF_F', read(u, n), start);
+      const amt = amountName ? u.inF(n, amountName) : 0;
+      const dir: Arg = fixedDir !== undefined ? fixedDir : u.wired(n, 'Direction') ? u.inF(n, 'Direction') : u.constNum(n, 'Direction');
+      const d = u.tmp('F');
+      waitFor(u, () => {
+        const v = read(u, n);
+        const o = u.outIf(n, outName, 'F');
+        if (o) c.op('MOVEF_F', v, o);
+        c.op('SUBF', v, start, d);
+        const r = u.tmp('B');
+        if (!amountName) {
+          // 값이 달라지면(색 · 버튼)
+          c.op('CP_NEQF', v, start, r);
+          return r;
+        }
+        const up = c.label();
+        const down = c.label();
+        const done = c.label();
+        if (typeof dir === 'number') {
+          if (dir === 0) c.op('JR', { lab: up });
+          else if (dir === 1) c.op('JR', { lab: down });
+        } else {
+          c.op('JR_EQF', dir, 0, { lab: up });
+          c.op('JR_EQF', dir, 1, { lab: down });
+        }
+        // 어느 쪽이든 — |차이| ≥ 양
+        const a = u.tmp('F');
+        c.op('MATH.ABS', d, a);
+        c.op('CP_GTEQF', a, amt, r);
+        c.op('JR', { lab: done });
+        c.mark(up);
+        c.op('CP_GTEQF', d, amt, r);
+        c.op('JR', { lab: done });
+        c.mark(down);
+        const neg = u.tmp('F');
+        c.op('MATH.NEGATE', d, neg);
+        c.op('CP_GTEQF', neg, amt, r);
+        c.mark(done);
+        return r;
+      });
+      const res = u.outIf(n, 'Result', 'B');
+      if (res) c.op('MOVE8_8', 1, res);
+    },
+  };
+}
+
+// ── 블루투스 메시지(펌웨어 MAILBOX_*) ─────────────
+const MB_TYPE: Record<'F' | 'B' | 'S', number> = { F: 3, B: 0, S: 4 };
+function boxNo(u: Unit, n: BlockNode, vt: 'F' | 'B' | 'S'): number {
+  if (u.wired(n, 'Message Title')) u.err(n, '메시지 제목에 와이어를 이은 받기는 아직 지원하지 않아요 — 제목을 직접 적어 주세요');
+  return u.cp.mailbox(u, n, u.constStr(n, 'Message Title'), vt);
+}
+/** 상자의 지금 값 읽기 */
+function boxRead(u: Unit, n: BlockNode, vt: 'F' | 'B' | 'S'): Var {
+  const no = boxNo(u, n, vt);
+  const c = u.c;
+  if (vt === 'S') {
+    const buf = u.cp.mailBuf();
+    c.op('MAILBOX_READ', no, 250, buf);
+    // 우리 글 칸(64 바이트)보다 긴 글은 자름
+    c.op('MOVE8_8', 0, { g: buf.g, off: buf.off + STR_LEN - 1, ty: 'b', size: 1 } as Var);
+    const t = u.tmp('S');
+    c.op('STRINGS.DUPLICATE', buf, t);
+    return t;
+  }
+  const t = u.tmp(vt);
+  c.op('MAILBOX_READ', no, vt === 'F' ? 4 : 1, t);
+  return t;
+}
+/** 새 메시지가 왔는가(읽으면 '안 옴'으로 돌아감) */
+function boxNew(u: Unit, n: BlockNode, vt: 'F' | 'B' | 'S'): Var {
+  const busy = u.tmp('B');
+  const r = u.tmp('B');
+  u.c.op('MAILBOX_TEST', boxNo(u, n, vt), busy);
+  u.c.op('CP_EQ8', busy, 0, r);
+  return r;
+}
+function sendBlock(vt: 'F' | 'B' | 'S'): Emitter {
+  return {
+    emit(u, n) {
+      const brick = u.inS(n, 'Receiving Brick Name');
+      const title = u.inS(n, 'Message Title');
+      const v = vt === 'F' ? u.inF(n, 'SentMessage') : vt === 'B' ? u.inB(n, 'SentMessage') : u.inS(n, 'SentMessage');
+      u.c.op('MAILBOX_WRITE', brick, 2, title, MB_TYPE[vt], vt === 'F' ? cf(v) : v);
+    },
+  };
+}
+function receiveBlock(vt: 'F' | 'B' | 'S'): Emitter {
+  const value = (u: Unit, n: BlockNode): Var => {
+    const v = boxRead(u, n, vt);
+    const o = u.out(n, 'ReceivedMessage', vt);
+    u.move(v, o, vt);
+    return o;
+  };
+  return { emit: (u, n) => void value(u, n), value: vt === 'F' ? value : undefined };
+}
+/** 메시지 비교 — 값 · 결과(스위치 · 루프 끝 · 대기) */
+function messageCompare(vt: 'F' | 'B' | 'S'): Emitter {
+  const cond = (u: Unit, n: BlockNode): Var => {
+    const v = boxRead(u, n, vt);
+    const o = u.outIf(n, 'ReceivedMessage', vt);
+    if (o) u.move(v, o, vt);
+    if (vt === 'F') return compare(u, n, v, u.inF(n, 'Threshold'));
+    const r = u.out(n, 'Result', 'B');
+    if (vt === 'B') {
+      u.c.op('MOVE8_8', v, r);
+      return r;
+    }
+    u.c.op('STRINGS.COMPARE', v, u.inS(n, 'ComparisonText'), r);
+    // Comparison2: 0 같음 · 1 다름
+    if (u.wired(n, 'Comparison2') || u.constNum(n, 'Comparison2') === 1) {
+      const how = u.inF(n, 'Comparison2');
+      const keep = u.c.label();
+      if (typeof how !== 'number') u.c.op('JR_EQF', how, 0, { lab: keep });
+      u.c.op('CP_EQ8', r, 0, r);
+      u.c.mark(keep);
+    }
+    return r;
+  };
+  return { emit: (u, n) => void cond(u, n), cond, wait: (u, n) => waitFor(u, () => cond(u, n)) };
+}
+/** 새 메시지(Update) — 기다리기는 새 메시지가 올 때까지, 조건은 '새로 왔음' */
+function messageUpdate(vt: 'F' | 'B' | 'S'): Emitter {
+  const cond = (u: Unit, n: BlockNode): Var => {
+    const r = u.out(n, 'Result', 'B');
+    u.c.op('MOVE8_8', boxNew(u, n, vt), r);
+    const v = boxRead(u, n, vt);
+    const o = u.outIf(n, 'ReceivedMessage', vt);
+    if (o) u.move(v, o, vt);
+    return r;
+  };
+  return {
+    emit: (u, n) => void cond(u, n),
+    cond,
+    wait(u, n) {
+      waitFor(u, () => boxNew(u, n, vt));
+      const v = boxRead(u, n, vt);
+      const o = u.outIf(n, 'ReceivedMessage', vt);
+      if (o) u.move(v, o, vt);
+      const r = u.outIf(n, 'Result', 'B');
+      if (r) u.c.op('MOVE8_8', 1, r);
+    },
+  };
+}
+/** 메시지 값 바뀜(Change) */
+function messageChange(vt: 'F' | 'B' | 'S'): Emitter {
+  if (vt === 'F') return changeWait((u, n) => boxRead(u, n, 'F'), 'Change', 'ReceivedMessage');
+  return {
+    emit() {},
+    wait(u, n) {
+      const c = u.c;
+      const start = u.tmp(vt);
+      u.move(boxRead(u, n, vt), start, vt);
+      waitFor(u, () => {
+        const v = boxRead(u, n, vt);
+        const r = u.tmp('B');
+        if (vt === 'S') {
+          c.op('STRINGS.COMPARE', v, start, r);
+          c.op('CP_EQ8', r, 0, r);
+        } else c.op('CP_NEQ8', v, start, r);
+        const o = u.outIf(n, 'ReceivedMessage', vt);
+        if (o) u.move(v, o, vt);
+        return r;
+      });
+      const res = u.outIf(n, 'Result', 'B');
+      if (res) c.op('MOVE8_8', 1, res);
+    },
+  };
+}
+
+// ── 파일(펌웨어 FILE.*) — 프로그램 폴더 안, 확장자가 없으면 .rtf(EV3 Lab 과 같게) ─────────────
+const FILE_DEL = 6; // 줄바꿈(LF)으로 값을 나눔
+interface FileRef {
+  /** 이름 인자(상수 글 또는 실행 중 만든 글) */
+  name: Arg;
+  h: Var;
+  mode: Var;
+  /** 와이어로 받은 이름 — 지금 연 파일 이름 자리 */
+  cur?: Var;
+}
+function fileOf(u: Unit, n: BlockNode): FileRef {
+  if (u.wired(n, 'FileName')) {
+    // 실행 중에 정해지는 이름 — 핸들 하나를 같이 쓰고, 이름이 바뀌면 닫고 다시 엶
+    const f = u.cp.file('\u0000wired');
+    const full = u.tmp('S');
+    u.c.op('STRINGS.ADD', u.inS(n, 'FileName'), { str: '.rtf' }, full);
+    return { name: full, h: f.h, mode: f.mode, cur: u.cp.fileName() };
+  }
+  let name = u.constStr(n, 'FileName').trim() || 'abc';
+  if (!/\.[A-Za-z0-9]{1,4}$/.test(name)) name += '.rtf';
+  return { name: { str: name }, ...u.cp.file(name) };
+}
+/** 같은 파일인가(와이어 이름) → 결과 B */
+function sameFile(u: Unit, f: FileRef): Var | null {
+  if (!f.cur) return null;
+  const r = u.tmp('B');
+  u.c.op('STRINGS.COMPARE', f.name, f.cur, r);
+  return r;
+}
+/** 원하는 방식(1 읽기 · 2 쓰기)으로 열려 있게 — 다른 방식 · 다른 이름이면 닫고 다시 엶 */
+function fileEnsure(u: Unit, n: BlockNode, want: 1 | 2): Var {
+  const f = fileOf(u, n);
+  const c = u.c;
+  const ok = c.label();
+  const open = c.label();
+  const reopen = c.label();
+  const same = sameFile(u, f);
+  if (same) c.op('JR_FALSE', same, { lab: reopen });
+  c.op('JR_EQ8', f.mode, want, { lab: ok });
+  c.mark(reopen);
+  c.op('JR_EQ8', f.mode, 0, { lab: open });
+  c.op('FILE.CLOSE', f.h);
+  c.mark(open);
+  if (want === 1) c.op('FILE.OPEN_READ', f.name, f.h, u.tmp('W'));
+  else c.op('FILE.OPEN_APPEND', f.name, f.h);
+  c.op('MOVE8_8', want, f.mode);
+  if (f.cur) c.op('STRINGS.DUPLICATE', f.name, f.cur);
+  c.mark(ok);
+  return f.h;
+}
+function fileClose(u: Unit, n: BlockNode): FileRef {
+  const f = fileOf(u, n);
+  const c = u.c;
+  const skip = c.label();
+  c.op('JR_EQ8', f.mode, 0, { lab: skip });
+  const same = sameFile(u, f);
+  if (same) c.op('JR_FALSE', same, { lab: skip });
+  c.op('FILE.CLOSE', f.h);
+  c.op('MOVE8_8', 0, f.mode);
+  c.mark(skip);
+  return f;
+}
+
+// ── 블루투스 연결(펌웨어 COM_SET) ─────────────
+const HW_BT = 2;
+
 export const BLOCKS: Record<string, Emitter> = {
   StartBlockTest: { emit() {} },
 
@@ -1054,6 +1298,91 @@ export const BLOCKS: Record<string, Emitter> = {
         u.c.op('MOVE8_F', b, o);
         u.c.op('MULF', o, 60000, o);
       }
+    },
+  },
+
+  // ── 2순위: 바뀜 대기
+  DeltaWaitGyroAngle: changeWait(siRead(0), 'Change', 'Angle'),
+  DeltaWaitGyroRate: changeWait(siRead(1), 'Change', 'Rate'),
+  RotationDegreesChange: changeWait(readDegrees, 'Amount', 'Degrees'),
+  RotationRotationsChange: changeWait(readRotations, 'AmountRotations', 'Rotations'),
+  MotorSpeedChange: changeWait(readSpeed, 'Amount', 'Speed'),
+  ColorReflectedIntensityChange: changeWait(siRead(0), 'Amount', 'Value'),
+  ColorAmbientIntensityChange: changeWait(siRead(1), 'Amount', 'Value'),
+  ColorChange: changeWait(siRead(2), null, 'Color'),
+  IRProximityChange: changeWait(siRead(0), 'Amount', 'Proximity'),
+  DeltaWaitDistanceCM: changeWait(siRead(0), 'Change', 'Distance'),
+  DeltaWaitDistanceInches: changeWait(siRead(1), 'Change', 'DistanceInches'),
+  TimerChange: changeWait(readTimer, 'Amount', 'Timer Value', 0),
+  ButtonChange: changeWait((u) => buttonValue(u), null, 'Value'),
+  TouchChange: {
+    emit() {},
+    wait(u, n) {
+      const c = u.c;
+      const start = u.tmp('F');
+      c.op('MOVEF_F', touchState(u, n), start);
+      waitFor(u, () => {
+        const v = touchState(u, n);
+        const r = u.tmp('B');
+        c.op('CP_NEQF', v, start, r);
+        const o = u.outIf(n, 'State', 'B');
+        if (o) c.op('CP_NEQF', v, 0, o);
+        return r;
+      });
+      const res = u.outIf(n, 'Result', 'B');
+      if (res) c.op('MOVE8_8', 1, res);
+    },
+  },
+
+  // ── 2순위: 블루투스 메시지
+  SendMessage: sendBlock('S'),
+  SendMessageNumeric: sendBlock('F'),
+  SendMessageBoolean: sendBlock('B'),
+  ReceiveMessage: receiveBlock('S'),
+  ReceiveMessageNumeric: receiveBlock('F'),
+  ReceiveMessageBoolean: receiveBlock('B'),
+  MessageCompareText: messageCompare('S'),
+  MessageCompareNumeric: messageCompare('F'),
+  MessageCompareBoolean: messageCompare('B'),
+  MessageUpdateText: messageUpdate('S'),
+  MessageUpdateNumeric: messageUpdate('F'),
+  MessageUpdateBoolean: messageUpdate('B'),
+  MessageChangeValueText: messageChange('S'),
+  MessageChangeValueNumeric: messageChange('F'),
+  MessageChangeValueBoolean: messageChange('B'),
+
+  // ── 2순위: 블루투스 연결
+  BluetoothMessagingOn: { emit: (u) => u.c.op('COM_SET.SET_ON_OFF', HW_BT, 1) },
+  BluetoothMessagingOff: { emit: (u) => u.c.op('COM_SET.SET_ON_OFF', HW_BT, 0) },
+  BluetoothMessagingInitiate: { emit: (u, n) => u.c.op('COM_SET.SET_CONNECTION', HW_BT, u.inS(n, 'Connect To'), 1) },
+  BluetoothMessagingClose: { emit: (u, n) => u.c.op('COM_SET.SET_CONNECTION', HW_BT, u.inS(n, 'Connect To'), 0) },
+
+  // ── 2순위: 파일
+  FileWriteText: {
+    emit(u, n) {
+      const h = fileEnsure(u, n, 2);
+      u.c.op('FILE.WRITE_TEXT', h, FILE_DEL, u.inS(n, 'TextIn'));
+    },
+  },
+  FileReadText: {
+    emit(u, n) {
+      const h = fileEnsure(u, n, 1);
+      const o = u.out(n, 'Text', 'S');
+      u.c.op('FILE.READ_TEXT', h, FILE_DEL, STR_LEN - 1, o);
+    },
+  },
+  FileReadNumeric: {
+    emit(u, n) {
+      const h = fileEnsure(u, n, 1);
+      const o = u.out(n, 'Numeric', 'F');
+      u.c.op('FILE.READ_VALUE', h, FILE_DEL, o);
+    },
+  },
+  FileClose: { emit: (u, n) => fileClose(u, n) },
+  FileDelete: {
+    emit(u, n) {
+      const f = fileClose(u, n);
+      u.c.op('FILE.REMOVE', f.name);
     },
   },
 };
