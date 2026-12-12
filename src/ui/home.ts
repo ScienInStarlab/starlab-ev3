@@ -12,12 +12,13 @@ interface Action {
 
 export interface HomeActions {
   openFile(): void;
+  connect(): void;
 }
 
 const actions = (a: HomeActions): Action[] => [
   { icon: '📂', title: '파일 열기', desc: '.ev3 프로젝트를 열어 프로그램을 봐요', run: a.openFile },
   { icon: '✚', title: '새 프로젝트', desc: '빈 프로젝트를 만들어요', stage: '4단계에서 열려요' },
-  { icon: '🔌', title: '브릭 연결', desc: 'USB 또는 블루투스로 EV3 를 연결해요', stage: '2단계에서 열려요' },
+  { icon: '🔌', title: '브릭 연결', desc: 'USB 또는 블루투스로 EV3 를 연결해요', run: a.connect },
 ];
 
 /** 첫 화면 — 큰 단추 세 개 + 이 브라우저 점검 결과 */
