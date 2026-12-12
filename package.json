@@ -1,0 +1,24 @@
+{
+  "name": "starlab-ev3",
+  "version": "0.0.1",
+  "private": true,
+  "description": "STARLAB EV3 웹앱 — .ev3 프로젝트를 크롬에서 열고 실행하고 수정",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "jsdom": "^31.2.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

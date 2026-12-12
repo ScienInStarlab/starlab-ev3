@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.DS_Store
+*.local
+# 테스트용 수업 · 대회 파일은 올리지 않음 (EV3_FIXTURES 경로로만)
+fixtures/
+*.ev3
+*.ev3p
+*.rbf

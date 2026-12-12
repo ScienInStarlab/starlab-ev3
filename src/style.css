@@ -1,0 +1,106 @@
+/* EV3 Lab 분류 색 — 동작 초록 · 흐름 주황 · 센서 노랑 · 데이터 빨강 · 고급 파랑 · 내 블록 하늘 */
+:root {
+  --c-action: #3fae49;
+  --c-flow: #f39a1e;
+  --c-sensor: #f5d10f;
+  --c-data: #e5413a;
+  --c-advanced: #2a6fbb;
+  --c-myblock: #39b5e0;
+
+  --bg: #f4f6f8;
+  --panel: #ffffff;
+  --ink: #1f2937;
+  --muted: #6b7280;
+  --line: #e5e7eb;
+  --brand: #16a34a;
+  --radius: 14px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; }
+#app { min-height: 100vh; display: flex; flex-direction: column; }
+main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 32px 20px; }
+
+/* 머리줄 — flex gap 대신 margin (구형 사파리 안내 화면도 같은 CSS) */
+.top {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 20px; background: #111827; color: #fff;
+}
+.brand { display: flex; align-items: center; font-weight: 700; }
+.brand > * + * { margin-left: 8px; }
+.logo {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: 8px; background: var(--brand); font-size: 18px;
+}
+.brand-en { letter-spacing: 0.08em; }
+.brand-dot { color: #9ca3af; }
+.brand-ko { font-weight: 500; }
+.app-name { font-size: 14px; color: #d1d5db; }
+
+/* 첫 화면 큰 단추 세 개 */
+.actions { display: flex; flex-wrap: wrap; margin: -10px; }
+.action {
+  flex: 1 1 260px; margin: 10px; min-height: 200px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 24px; border: 2px solid var(--line); border-radius: var(--radius);
+  background: var(--panel); color: var(--ink); font: inherit; cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.action:hover:not(:disabled) { border-color: var(--brand); transform: translateY(-2px); }
+.action:disabled { cursor: not-allowed; opacity: 0.75; }
+.action > * + * { margin-top: 8px; }
+.action-icon { font-size: 44px; line-height: 1; }
+.action-title { font-size: 22px; font-weight: 700; }
+.action-desc { font-size: 14px; color: var(--muted); text-align: center; }
+.action-soon {
+  font-size: 12px; color: #92400e; background: #fef3c7;
+  padding: 3px 10px; border-radius: 999px;
+}
+
+/* 브라우저 점검 */
+.checks {
+  margin-top: 28px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 18px 22px;
+}
+.checks h2 { margin: 0 0 10px; font-size: 16px; }
+.checks ul { list-style: none; margin: 0; padding: 0; }
+.checks li { display: flex; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.checks li:first-child { border-top: 0; }
+.checks .mark {
+  width: 24px; height: 24px; border-radius: 50%; margin-right: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; color: #fff; flex: none;
+}
+.checks .ok .mark { background: var(--c-action); }
+.checks .no .mark { background: var(--c-data); }
+.checks .opt .mark { background: #9ca3af; }
+.checks .label { flex: 1; }
+.checks .note { color: var(--muted); font-size: 14px; margin-left: 12px; text-align: right; }
+
+/* 지원 안 되는 브라우저 안내 */
+.notice {
+  max-width: 620px; margin: 24px auto; background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 32px;
+  text-align: center;
+}
+.notice-icon { font-size: 44px; color: var(--c-flow); }
+.notice h1 { font-size: 22px; margin: 12px 0; }
+.notice p { line-height: 1.6; color: #374151; }
+.steps { text-align: left; margin: 20px auto; max-width: 440px; line-height: 1.9; }
+.url { display: inline-block; word-break: break-all; background: #f3f4f6; padding: 4px 8px; border-radius: 6px; }
+.small { font-size: 13px; color: var(--muted); }
+
+.btn {
+  height: 40px; padding: 0 18px; border: 0; border-radius: 10px;
+  background: var(--brand); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+}
+
+footer { padding: 14px 20px; font-size: 12px; color: var(--muted); text-align: center; }
+
+@media (max-width: 560px) {
+  .brand-ko, .brand-dot { display: none; }
+  .checks .note { display: none; }
+}
