@@ -1,5 +1,7 @@
 # STARLAB EV3 웹앱
 
+만든 사람: Sungho, Hong in KOREA
+
 LEGO MINDSTORMS EV3 Lab 앱이 새 macOS 에서 돌지 않아, 기존 `.ev3` 프로젝트를 **크롬 · 엣지에서 열고, 보고, 실행하고, 수정**하려고 만드는 웹앱입니다.
 
 - 서버 없음 — 정적 파일만, GitHub Pages 로 배포 (`main` 에 올리면 자동)

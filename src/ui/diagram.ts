@@ -4,7 +4,10 @@ import { paramViews } from '../blocks/format';
 import { layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
 import type { BlockNode, LoopNode, Node, Program, SwitchNode, Term } from '../model/types';
 import type { ParamView } from '../blocks/format';
-import { reachable, type Where } from '../ev3file/edit';
+import { prevOf, reachable, type Where } from '../ev3file/edit';
+
+/** 놓을 자리 — before: 앞이 비어 있는 블록 바로 앞에 붙임 */
+type DropAt = (Where | { before: Node }) & { front?: Node };
 import { h } from './dom';
 import { iconPaths } from './icons';
 import { isPortName } from './param-edit';
@@ -234,12 +237,21 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       e.stopPropagation();
       const sx = e.clientX, sy = e.clientY;
       let moved = false;
-      let target: Where | null = null;
+      let target: DropAt | null = null;
       let mark: Element | null = null;
-      const setMark = (w: Where | null) => {
-        mark?.classList.remove('drop-after');
+      const setMark = (w: DropAt | null) => {
+        mark?.classList.remove('drop-after', 'drop-before');
         mark = null;
         target = w;
+        const front = w ? ('before' in w ? w.before : w.front) : undefined;
+        if (front) {
+          mark = (front.kind === 'block' ? blockEls.get(front) : frameEls.get(front as LoopNode)) ?? null;
+          mark?.classList.add('drop-before');
+          hintEl.textContent = '놓으면 이 블록 앞에 붙여요';
+          hintEl.style.display = '';
+          return;
+        }
+        if (w && 'before' in w) return;
         if (w && 'after' in w && w.after.kind === 'block') mark = blockEls.get(w.after) ?? null;
         else if (w && 'after' in w && (w.after.kind === 'loop' || w.after.kind === 'switch')) mark = frameEls.get(w.after) ?? null;
         else if (w && 'loopStart' in w) mark = frameEls.get(w.loopStart) ?? null;
@@ -254,7 +266,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         moved = true;
         g.setAttribute('transform', `translate(${base[0] + dx} ${base[1] + dy})`);
         g.classList.add('dragging-blk');
-        if (opt.onRelocate) setMark(whereAt(ev.clientX, ev.clientY, node));
+        if (opt.onRelocate) setMark(dropAt(ev.clientX, ev.clientY, node));
       };
       const up = (ev: PointerEvent) => {
         window.removeEventListener('pointermove', mv);
@@ -265,7 +277,10 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const stop = (x: Event) => x.stopPropagation();
         g.addEventListener('click', stop, { capture: true, once: true });
         setTimeout(() => g.removeEventListener('click', stop, { capture: true }), 0);
-        if (w && opt.onRelocate) opt.onRelocate(node, w);
+        if (w && opt.onRelocate) {
+          if ('before' in w) opt.onRelocate(w.before, { after: node });
+          else opt.onRelocate(node, w);
+        }
         else opt.onMove!(node, Math.round((ev.clientX - sx) / k), Math.round((ev.clientY - sy) / k));
       };
       window.addEventListener('pointermove', mv);
@@ -285,17 +300,36 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const loose = !reach.has(owner ? owner.id : b.id);
     const g = s('g', { class: 'blk' + (info.supported ? '' : ' blk-no') + (loose ? ' blk-loose' : ''), transform: `translate(${x} ${y})` });
     // 실행 순서 들어오는 곳 — 왼쪽 회색 반원 돌기(앞 블록의 홈에 끼움)
-    if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) g.append(s('path', { class: 'seq-plug', d: 'M2 34 A8 8 0 0 0 2 50 Z' }));
+    let leftZone: SVGElement | null = null;
+    let plug: SVGElement | null = null;
+    if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) {
+      plug = s('path', { class: 'seq-plug', d: 'M0 34 A8 8 0 0 1 0 50 Z' });
+      // 두 번 누르면 앞 블록에 딱 붙음
+      const pw = opt.onSnapNext && pb.role === undefined ? prevOf(p, b) : null;
+      if (pw && 'after' in pw) {
+        const zone = s('rect', { class: 'seq-zone', x: -10, y: 26, width: 22, height: 32, fill: 'transparent' });
+        zone.append(s('title', {}, '두 번 누르면 앞 블록에 붙어요'));
+        zone.addEventListener('click', (e) => e.stopPropagation());
+        zone.addEventListener('pointerdown', (e) => e.stopPropagation());
+        zone.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          opt.onSnapNext!(pw.after);
+        });
+        leftZone = zone;
+      }
+    }
     // 몸통(밝은 회색) + 위 색 띠(무리 색) — EV3 Lab 모양, 그림은 직접 그린 것
     const top = 15;
     g.append(
       s('rect', { class: 'blk-body', width: w, height: hh, rx: 4, fill: 'url(#blkbg)' }),
       s('path', { class: 'blk-band', d: `M0 ${top}V4a4 4 0 0 1 4-4H${w - 4}a4 4 0 0 1 4 4V${top}Z`, fill: color }),
     );
+    // 들어오는 곳 — 왼쪽 반원 홈(오른쪽으로 둥근, 앞 블록의 돌기가 끼는 곳)
+    if (plug) g.append(plug);
     // 나가는 곳 — 오른쪽 반원 홈, 두 번 누르면 이어진 다음 블록을 딱 붙임
     const seqOut = b.terms.find((t) => t.id === 'SequenceOut');
     if (seqOut && seqOut.rect.w > 0) {
-      g.append(s('path', { class: 'seq-tab', d: `M${w} 34 A8 8 0 0 0 ${w} 50 Z` }));
+      g.append(s('path', { class: 'seq-tab', d: `M${w} 34 A8 8 0 0 1 ${w} 50 Z` }));
       if (opt.onSnapNext) {
         // 작게 보여도 누르기 쉽게 — 둘레의 보이지 않는 넓은 칸
         const zone = s('rect', { class: 'seq-zone', x: w - 12, y: 26, width: 24, height: 32, fill: 'transparent' });
@@ -392,6 +426,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     blockEls.set(b, g);
     // 루프 조건 · 반복 횟수 블록은 루프에 붙어 있어 옮기지 않음
     if (pb.role !== 'index' && pb.role !== 'stop') draggable(g, b, [x, y]);
+    if (leftZone) g.append(leftZone); // 몸통 위에 두어야 눌림
     return g;
   }
 
@@ -423,7 +458,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const t = n.terms.find((x) => x.id === 'SequenceOut');
     if (!t) return;
     const cy = t.rect.y + t.rect.h / 2;
-    g.append(s('path', { class: 'seq-tab', d: `M${w} ${cy - 8} A8 8 0 0 0 ${w} ${cy + 8} Z` }));
+    g.append(s('path', { class: 'seq-tab', d: `M${w} ${cy - 8} A8 8 0 0 1 ${w} ${cy + 8} Z` }));
     if (!opt.onSnapNext) return;
     const zone = s('rect', { class: 'seq-zone', x: w - 12, y: cy - 16, width: 24, height: 32, fill: 'transparent' });
     zone.append(s('title', {}, '두 번 누르면 이어진 다음 블록을 붙여요'));
@@ -568,7 +603,13 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     select(b);
   }
 
+  /** 밖에서 부르는 자리(팔레트) — 앞이 빈 블록 앞에 붙이기는 없음 */
   function whereAt(cx: number, cy: number, skip?: Node): Where | null {
+    const w = dropAt(cx, cy, skip);
+    return !w || 'before' in w ? null : w;
+  }
+
+  function dropAt(cx: number, cy: number, skip?: Node): DropAt | null {
     const r = wrap.getBoundingClientRect();
     const gx = vx + (cx - r.left) / k;
     const gy = vy + (cy - r.top) / k;
@@ -576,6 +617,12 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const skipAbs = skip ? (L.blocks.find((b) => b.node === skip)?.abs ?? L.loops.find((l) => l.node === skip)?.abs ?? L.switches.find((x) => x.node === skip)?.abs) : undefined;
     const within = (a: { x: number; y: number; w: number; h: number }) => !!skipAbs && a.x >= skipAbs.x - 1 && a.y >= skipAbs.y - 1 && a.x + a.w <= skipAbs.x + skipAbs.w + 1 && a.y + a.h <= skipAbs.y + skipAbs.h + 1;
     const inside = (a: { x: number; y: number; w: number; h: number }) => !within(a) && gx >= a.x && gx <= a.x + a.w && gy >= a.y && gy <= a.y + a.h;
+    // 반복 왼쪽 괄호(횟수 블록 왼쪽 끝 포함) = 반복 앞에 붙임 — 깊은 반복 먼저
+    const lf = L.loops.filter((l) => l.node !== skip && inside(l.abs) && gx <= l.abs.x + 12).sort((a, b) => b.depth - a.depth)[0];
+    if (lf) {
+      const f = frontOf(lf.node, skip);
+      if (f) return f;
+    }
     // 블록 위 — 깊은 것 먼저
     const bs = L.blocks.filter((b) => b.node !== skip && inside(b.abs)).sort((a, b) => b.depth - a.depth);
     if (bs.length) {
@@ -589,18 +636,34 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const lp = L.loops.find((l) => l.node.stop === pb.node);
         return lp && lp.node !== skip ? { after: lp.node } : null;
       }
+      // 왼쪽 끝 = 이 블록 앞에 붙임
+      if (gx < pb.abs.x + Math.min(30, pb.abs.w * 0.35)) {
+        const f = frontOf(pb.node, skip);
+        if (f) return f;
+      }
       return { after: pb.node };
     }
     // 반복 · 스위치 오른쪽 괄호 = 끝나는 곳 → 그 뒤에 붙임
-    const cs: { d: number; w: Where }[] = [];
+    const cs: { d: number; w: DropAt }[] = [];
     const rightEdge = (a: { x: number; w: number }) => gx >= a.x + a.w - 16;
     for (const l of L.loops) if (l.node !== skip && inside(l.abs) && rightEdge(l.abs)) cs.push({ d: l.depth + 0.9, w: { after: l.node } });
+
     for (const sw of L.switches) if (sw.node !== skip && inside(sw.abs) && rightEdge(sw.abs)) cs.push({ d: sw.depth + 0.9, w: { after: sw.node } });
     // 스위치 칸 · 루프 안 빈 곳 — 깊은 구조 먼저
     for (const sw of L.switches) for (const c of sw.cases) if (inside(c.abs)) cs.push({ d: sw.depth + 0.5, w: { caseStart: sw.node, caseId: c.c.id } });
     for (const l of L.loops) if (inside(l.abs)) cs.push({ d: l.depth, w: { loopStart: l.node } });
     cs.sort((a, b) => b.d - a.d);
     return cs[0]?.w ?? null;
+  }
+
+  /** n 앞에 놓을 자리 — 앞 블록이 있으면 그 뒤, 없으면 n 바로 앞에 붙임 */
+  function frontOf(n: Node, skip?: Node): DropAt | null {
+    const pw = prevOf(p, n);
+    if (pw) {
+      if ('after' in pw && pw.after === skip) return null; // 이미 그 앞
+      return { ...pw, front: n };
+    }
+    return skip && skip !== n ? { before: n } : null;
   }
 
   function select(b: BlockNode | null) {

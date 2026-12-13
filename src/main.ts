@@ -21,7 +21,7 @@ document.documentElement.dataset.support = support.ok ? 'ok' : 'no';
 
 const main = document.createElement('main');
 const foot = document.createElement('footer');
-foot.textContent = `버전 ${__APP_VERSION__} · LEGO, MINDSTORMS 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요.`;
+foot.textContent = `버전 ${__APP_VERSION__} · 만든 사람 Sungho, Hong in KOREA · LEGO, MINDSTORMS 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요.`;
 app.textContent = '';
 app.append(header(), main, foot); // replaceChildren 은 사파리 13 에 없음
 

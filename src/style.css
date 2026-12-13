@@ -439,7 +439,7 @@ html.in-project #app { height: 100vh; }
 .pp.idle .pp-grid { opacity: .6; }
 
 /* 끌어서 순서 옮기기 */
-.drop-after > :first-child { filter: drop-shadow(6px 0 0 #2563eb); }
+.drop-after > .blk-body, .frame.drop-after > :first-child { filter: drop-shadow(6px 0 0 #2563eb); }
 .drop-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #1e3a8a; color: #fff; font-size: 12.5px; padding: 5px 12px; border-radius: 999px; pointer-events: none; z-index: 5; }
 .seq-zone { cursor: pointer; }
 .seq-zone:hover { fill: rgba(37, 99, 235, .15); }
@@ -448,3 +448,4 @@ html.in-project #app { height: 100vh; }
 .blk-loose { opacity: .5; }
 .cut-btn { position: absolute; z-index: 6; background: #fff; border: 1px solid #2563eb; color: #1e3a8a; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 .bracket { fill: var(--c-flow); stroke: #c2730c; stroke-width: 1; pointer-events: none; }
+.drop-before > .blk-body, .frame.drop-before > :first-child { filter: drop-shadow(-6px 0 0 #2563eb); }

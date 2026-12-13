@@ -1,5 +1,6 @@
 {
   "name": "starlab-ev3",
+  "author": "Sungho, Hong in KOREA",
   "version": "0.0.1",
   "private": true,
   "description": "STARLAB EV3 웹앱 — .ev3 프로젝트를 크롬에서 열고 실행하고 수정",
