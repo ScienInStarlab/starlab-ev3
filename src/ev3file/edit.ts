@@ -173,6 +173,15 @@ export class TextEdit {
     this.add(s, s, lines.map((l) => nl + ind + l).join(''));
   }
 
+  /** 요소 바로 뒤(다음 줄, 같은 들여쓰기)에 XML 줄들을 넣음 */
+  after(el: Element, lines: string[]) {
+    const at = this.start(el);
+    const end = elemEnd(this.xml, at);
+    const nl = this.xml.includes('\r\n') ? '\r\n' : '\n';
+    const ind = this.indentOf(el);
+    this.add(end, end, lines.map((l) => nl + ind + l).join(''));
+  }
+
   result(): string {
     let out = this.xml;
     // 지우는 범위 안의 조각은 버림
@@ -1046,7 +1055,8 @@ export function modeChoices(p: Program, b: BlockNode): StdBlockDef[] {
   const place = sw.places.get(b);
   const s = place?.diagram.nodes.find((x) => x.kind === 'switch' && x.pairedId === b.id) as SwitchNode | undefined;
   const dt = s?.dataType ?? 'Boolean';
-  return all.filter((d) => (d.group === 'CaseSelector' || d.interface === 'Compare' || d.interface === 'Selector') && switchType(d) === dt);
+  void dt; // 꼴이 달라도 됨 — 바꾸면 칸 이름을 새 꼴로 바꿔 줌(convertSwitch)
+  return all.filter((d) => d.group === 'CaseSelector' || d.interface === 'Compare' || d.interface === 'Selector');
 }
 
 /** 블록을 같은 자리의 다른 모드로 — 이름이 같은 값 · 와이어는 이어받고, 폭이 바뀌면 뒤를 밀거나 당김 */
@@ -1097,6 +1107,12 @@ export function changeMode(proj: Ev3Project, entry: ProgramEntry, b: BlockNode, 
     } else pe.ed.setAttr(pe.el(w), 'Joints', rawJoints(pe, d, rest));
   }
   pe.ed.replace(pe.el(b), r.lines);
+  // 스위치 조건의 꼴(참/거짓 · 숫자 · 글자)이 바뀌면 칸 이름들도 새 꼴로
+  if (b.tag === 'PairedConfigurableMethodCall') {
+    const sw = d.nodes.find((x) => x.kind === 'switch' && x.pairedId === b.id) as SwitchNode | undefined;
+    const old = lookupBlock(b.target).def;
+    if (sw && (switchType(def) !== sw.dataType || selKind(def.vix) !== (old ? selKind(old.vix) : ''))) convertSwitch(pe, sw, def.vix);
+  }
   const dw = r.w - b.rect.w;
   const moved = new Set<string>([b.id]);
   if (dw) {
@@ -1443,4 +1459,226 @@ export function prevOf(p: Program, n: Node): Where | null {
   if (!sn) return null;
   if (sn.kind === 'seq') return at.sw ? { caseStart: at.sw, caseId: (at.d as CaseDiagram).id } : null;
   return { after: sn };
+}
+
+
+// ───────────────────────── 스위치 칸(케이스) ─────────────────────────
+
+/** 조건 블록이 내는 값의 종류 — 칸 이름 고르기가 달라짐 */
+export type SelKind = 'bool' | 'color' | 'button' | 'ir' | 'num' | 'text';
+
+export function selKind(vix: string): SelKind {
+  if (/^ColorValue/.test(vix)) return 'color';
+  if (/^ButtonValue/.test(vix)) return 'button';
+  if (/^IRRemote/.test(vix)) return 'ir';
+  if (/CaseSelector_Numeric/.test(vix)) return 'num';
+  if (/CaseSelector_String/.test(vix)) return 'text';
+  const d = allStdBlocks().find((x) => x.vix === vix);
+  if (d && d.interface === 'Selector') return 'num';
+  return 'bool';
+}
+
+const COLOR_NAMES = ['색 없음', '검정', '파랑', '초록', '노랑', '빨강', '흰색', '갈색'];
+const BUTTON_NAMES = ['안 누름', '왼쪽', '가운데', '오른쪽', '위', '아래'];
+
+/** 고를 수 있는 칸 값(정해진 것만 되는 조건), 숫자 · 글자는 null(직접 넣음) */
+export function caseValues(kind: SelKind): { v: string; label: string }[] | null {
+  if (kind === 'bool') return [{ v: 'True', label: '✓ 참' }, { v: 'False', label: '✗ 거짓' }];
+  if (kind === 'color') return [1, 2, 3, 4, 5, 6, 7, 0].map((i) => ({ v: String(i), label: COLOR_NAMES[i] }));
+  if (kind === 'button') return [1, 2, 3, 4, 5, 0].map((i) => ({ v: String(i), label: BUTTON_NAMES[i] }));
+  if (kind === 'ir') return Array.from({ length: 12 }, (_, i) => ({ v: String(i), label: i ? `버튼 ${i}` : '안 누름' }));
+  return null;
+}
+
+/** 스위치의 조건 블록 종류 */
+export function switchKind(p: Program, sw: SwitchNode): SelKind {
+  const m = new ProgramMap(p);
+  const d = m.places.get(sw)?.diagram;
+  const sel = d?.nodes.find((x) => x.id === sw.pairedId && x.kind === 'block') as BlockNode | undefined;
+  if (sel) return selKind(sel.target);
+  return sw.dataType === 'Boolean' ? 'bool' : sw.dataType === 'String' ? 'text' : 'num';
+}
+
+/** 칸 이름(화면에 보이는 말) */
+export function casePatternLabel(kind: SelKind, pattern: string): string {
+  const vs = caseValues(kind);
+  const hit = vs?.find((x) => x.v === pattern);
+  if (hit) return hit.label;
+  if (kind === 'text') return `"${pattern}"`;
+  return pattern;
+}
+
+/** 새 칸에 줄 값 — 아직 안 쓴 것 */
+function nextPattern(kind: SelKind, used: string[]): string {
+  const vs = caseValues(kind);
+  if (vs) {
+    const v = vs.find((x) => !used.includes(x.v));
+    if (!v) throw new EditError('더 만들 수 있는 칸이 없어요 — 고를 수 있는 값을 다 썼어요');
+    return v.v;
+  }
+  if (kind === 'text') {
+    for (let i = 0; ; i++) {
+      const t = String.fromCharCode(97 + (i % 26)) + (i >= 26 ? String(Math.floor(i / 26)) : '');
+      if (!used.includes(t)) return t;
+    }
+  }
+  let n = 0;
+  while (used.includes(String(n))) n++;
+  return String(n);
+}
+
+function switchCtx(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode) {
+  const pe = new ProgramEdit(proj, entry);
+  const kind = entry.program ? switchKind(entry.program, sw) : 'bool';
+  return { pe, kind, swEl: pe.el(sw) };
+}
+
+/** 칸 값 바꾸기 */
+export function setCasePattern(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode, caseId: string, pattern: string): void {
+  const { pe, kind } = switchCtx(proj, entry, sw);
+  const v = pattern.trim();
+  if (!v && kind !== 'text') throw new EditError('칸 값을 넣어 주세요');
+  if (kind === 'num' && !/^-?\d+$/.test(v)) throw new EditError('숫자 칸은 정수만 돼요');
+  const c = sw.cases.find((x) => x.id === caseId);
+  if (!c) throw new EditError('칸을 찾지 못했어요');
+  if (sw.cases.some((x) => x !== c && x.pattern === v)) throw new EditError('같은 값의 칸이 이미 있어요');
+  pe.ed.setAttr(pe.el(c), 'Pattern', v);
+  pe.commit();
+}
+
+/** 기본 칸(어느 칸에도 안 맞을 때 가는 칸) 정하기 */
+export function setDefaultCase(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode, caseId: string): void {
+  const { pe, swEl } = switchCtx(proj, entry, sw);
+  if (!sw.cases.some((x) => x.id === caseId)) throw new EditError('칸을 찾지 못했어요');
+  pe.ed.setAttr(swEl, 'Default', caseId);
+  pe.commit();
+}
+
+/** 칸 하나 더 — 펼친형은 아래에 줄을 더하고 스위치가 그만큼 길어짐. 새 칸 Id 를 돌려줌 */
+export function addCase(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode): string {
+  const { pe, kind, swEl } = switchCtx(proj, entry, sw);
+  if (kind === 'bool') throw new EditError('참/거짓 스위치는 칸이 두 개로 정해져 있어요 — 조건을 숫자 · 색 같은 측정으로 바꾸면 칸을 더할 수 있어요');
+  if (!sw.cases.length) throw new EditError('칸을 찾지 못했어요');
+  const pat = nextPattern(kind, sw.cases.map((c) => c.pattern));
+  const tag = swEl.localName;
+  const id = pe.map.newId('d');
+  const w = pe.map.newId('w');
+  const first = sw.cases[0];
+  const last = sw.cases[sw.cases.length - 1];
+  const ch = sw.flat ? 150 : first.rect.h;
+  const r = sw.flat ? { x: first.rect.x, y: last.rect.y + last.rect.h + 7, w: first.rect.w, h: ch } : { ...first.rect };
+  const lines = [
+    `<${tag}.Case Id="${id}" Bounds="${r.x} ${r.y} ${r.w} ${r.h}" Pattern="${escAttr(pat)}">`,
+    `    <SequenceNode Id="Output" Bounds="0 ${Math.round(ch / 2) - 9} 18 18">`,
+    '        ' + termLine('SequenceTerminal', 'Output', SEQ_T, '0 0 18 18', w, '1 0.5'),
+    '    </SequenceNode>',
+    `    <SequenceNode Id="Input" Bounds="${r.w - 19} ${Math.round(ch / 2) - 9} 18 18">`,
+    '        ' + termLine('SequenceTerminal', 'Input', SEQ_T, '0 0 18 18', w, '0 0.5'),
+    '    </SequenceNode>',
+    '    ' + wireLine(w, 'Output:SequenceTerminal', 'Input:SequenceTerminal'),
+    `</${tag}.Case>`,
+  ];
+  pe.ed.after(pe.el(last), lines);
+  // 안쪽을 지나는 터널에도 새 칸 자리를 하나 더함
+  for (const t of sw.tunnels) {
+    const te = pe.el(t);
+    const v = te.getAttribute('Terminals');
+    if (v !== null) pe.ed.setAttr(te, 'Terminals', v + ', ' + id);
+  }
+  if (sw.flat) growDown(pe, sw, ch + 7);
+  else pe.ed.setAttr(swEl, 'Selected', id);
+  pe.commit();
+  return id;
+}
+
+/** 칸 지우기 — 안의 블록도 함께. 칸은 두 개 아래로는 안 줄어듦 */
+export function removeCase(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode, caseId: string): void {
+  const { pe, kind, swEl } = switchCtx(proj, entry, sw);
+  if (kind === 'bool') throw new EditError('참/거짓 스위치는 칸을 지울 수 없어요');
+  if (sw.cases.length <= 2) throw new EditError('칸은 두 개보다 줄일 수 없어요');
+  const c = sw.cases.find((x) => x.id === caseId);
+  if (!c) throw new EditError('칸을 찾지 못했어요');
+  const rest = sw.cases.filter((x) => x !== c);
+  pe.ed.remove(pe.el(c));
+  for (const t of sw.tunnels) {
+    const te = pe.el(t);
+    const v = te.getAttribute('Terminals');
+    if (v === null) continue;
+    const parts = v.split(',').map((x) => x.trim()).filter((x) => x && x.split('=')[0] !== caseId);
+    pe.ed.setAttr(te, 'Terminals', parts.join(', '));
+  }
+  if (sw.defaultCase === caseId) pe.ed.setAttr(swEl, 'Default', rest[0].id);
+  if (!sw.flat && (swEl.getAttribute('Selected') === caseId)) pe.ed.setAttr(swEl, 'Selected', sw.defaultCase && sw.defaultCase !== caseId ? sw.defaultCase : rest[0].id);
+  if (sw.flat) {
+    // 아래 칸들을 올리고 스위치를 줄임
+    const gap = c.rect.h + 7;
+    for (const x of rest) if (x.rect.y > c.rect.y) { const xr = pe.cur(x); pe.setBounds(x, { ...xr, y: xr.y - gap }); }
+    const sr = pe.cur(sw);
+    pe.setBounds(sw, { ...sr, h: Math.max(60, sr.h - gap) });
+  }
+  pe.commit();
+}
+
+/** 구조를 dy 만큼 아래로 길게 — 감싼 반복 · 칸이 모자라면 그것도 */
+function growDown(pe: ProgramEdit, s: LoopNode | SwitchNode, dy: number) {
+  const r = pe.cur(s);
+  pe.setBounds(s, { ...r, h: r.h + dy });
+  const place = pe.map.places.get(s);
+  if (!place) return;
+  fitDown(pe, place.diagram, r.y + r.h + dy);
+}
+
+/** 다이어그램 d 를 담은 반복 · 스위치 칸이 bottom(d 좌표)까지 담도록 늘림 */
+function fitDown(pe: ProgramEdit, d: Diagram, bottom: number) {
+  const owner = pe.map.diagramOwner.get(d);
+  if (!owner) return;
+  if (owner.kind === 'loop') {
+    const lr = pe.cur(owner);
+    const need = bottom + 12 - lr.h;
+    if (need > 0) growDown(pe, owner, need);
+    return;
+  }
+  const c = owner.cases.find((x) => x === d);
+  if (!c) return;
+  const cr = pe.cur(c);
+  const need = bottom + 8 - cr.h;
+  if (need <= 0) return;
+  if (owner.flat) {
+    pe.setBounds(c, { ...cr, h: cr.h + need });
+    for (const x of owner.cases) if (x !== c && x.rect.y > c.rect.y) { const xr = pe.cur(x); pe.setBounds(x, { ...xr, y: xr.y + need }); }
+  } else for (const x of owner.cases) { const xr = pe.cur(x); pe.setBounds(x, { ...xr, h: xr.h + need }); }
+  growDown(pe, owner, need);
+}
+
+/** 조건 블록 꼴이 바뀐 스위치 — DataType 과 칸 이름들을 새 꼴로(참/거짓이면 칸 두 개) */
+function convertSwitch(pe: ProgramEdit, sw: SwitchNode, vix: string) {
+  const kind = selKind(vix);
+  const def = allStdBlocks().find((x) => x.vix === vix);
+  const dt = def ? switchType(def) : 'Boolean';
+  const swEl = pe.el(sw);
+  pe.ed.setAttr(swEl, 'DataType', dt);
+  let cases = sw.cases;
+  if (kind === 'bool' && cases.length > 2) {
+    const extra = cases.slice(2);
+    if (extra.some((c) => c.nodes.some((n) => n.kind !== 'seq'))) throw new EditError('참/거짓으로 바꾸면 칸이 두 개만 남아요 — 셋째 칸부터 안의 블록을 먼저 지워 주세요');
+    for (const c of extra) pe.ed.remove(pe.el(c));
+    for (const t of sw.tunnels) {
+      const te = pe.el(t);
+      const v = te.getAttribute('Terminals');
+      if (v !== null) pe.ed.setAttr(te, 'Terminals', v.split(',').map((x) => x.trim()).filter((x) => x && !extra.some((c) => c.id === x.split('=')[0])).join(', '));
+    }
+    if (sw.flat) {
+      const gone = extra.reduce((a, c) => a + c.rect.h + 7, 0);
+      const sr = pe.cur(sw);
+      pe.setBounds(sw, { ...sr, h: Math.max(60, sr.h - gone) });
+    }
+    cases = cases.slice(0, 2);
+    if (sw.defaultCase && !cases.some((c) => c.id === sw.defaultCase)) pe.ed.setAttr(swEl, 'Default', cases[0].id);
+  }
+  const used: string[] = [];
+  for (const c of cases) {
+    const p = nextPattern(kind, used);
+    used.push(p);
+    pe.ed.setAttr(pe.el(c), 'Pattern', p);
+  }
 }

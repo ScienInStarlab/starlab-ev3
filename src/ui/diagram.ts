@@ -4,7 +4,7 @@ import { paramViews } from '../blocks/format';
 import { layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
 import type { BlockNode, LoopNode, Node, Program, SwitchNode, Term } from '../model/types';
 import type { ParamView } from '../blocks/format';
-import { prevOf, reachable, type Where } from '../ev3file/edit';
+import { casePatternLabel, prevOf, reachable, switchKind, type Where } from '../ev3file/edit';
 
 /** 놓을 자리 — before: 앞이 비어 있는 블록 바로 앞에 붙임 */
 type DropAt = (Where | { before: Node }) & { front?: Node };
@@ -110,6 +110,8 @@ export interface DiagramOptions {
   onOpenMyBlock(name: string): void;
   /** 루프 · 스위치 틀을 눌렀을 때 */
   onSelectStruct?(n: LoopNode | SwitchNode): void;
+  /** 스위치 칸 앞 동그라미를 눌러 기본 칸으로 */
+  onDefaultCase?(sw: SwitchNode, caseId: string): void;
   /** 고치기 — 블록 · 틀을 끌어 옮기면(그림 단위) */
   onMove?(n: Node, dx: number, dy: number): void;
   /** 여러 개 함께 옮기기 · 지우기(빈 곳을 끌어 고른 것) */
@@ -133,10 +135,9 @@ export interface ViewState {
   k: number;
 }
 
-export function caseLabel(sw: SwitchNode, pattern: string): string {
-  if (sw.dataType === 'Boolean') return pattern === 'True' ? '✓ 참' : pattern === 'False' ? '✗ 거짓' : pattern;
-  if (sw.dataType === 'String') return `"${pattern}"`;
-  return pattern;
+export function caseLabel(sw: SwitchNode, pattern: string, p?: Program): string {
+  const kind = p ? switchKind(p, sw) : sw.dataType === 'Boolean' ? 'bool' : sw.dataType === 'String' ? 'text' : 'num';
+  return casePatternLabel(kind, pattern);
 }
 
 function clip(text: string, max: number): string {
@@ -254,9 +255,45 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       });
     });
   }
+  /** 반복 · 스위치를 끌 때 함께 움직일 것 — 틀, 안의 블록 · 틀, 짝 조건 블록, 안의 와이어 · 이음쇠 */
+  function followers(n: Node): Element[] {
+    const el = elOf(n);
+    if (n.kind !== 'loop' && n.kind !== 'switch') return el ? [el] : [];
+    const a = n.kind === 'loop' ? L.loops.find((l) => l.node === n)?.abs : L.switches.find((x) => x.node === n)?.abs;
+    if (!a) return el ? [el] : [];
+    let x0 = a.x, y0 = a.y;
+    const x1 = a.x + a.w, y1 = a.y + a.h;
+    const out = new Set<Element>();
+    if (el) out.add(el);
+    if (n.kind === 'switch') {
+      const pb = L.blocks.find((b) => b.node.id === n.pairedId && b.node.tag === 'PairedConfigurableMethodCall');
+      if (pb) {
+        const pe = blockEls.get(pb.node);
+        if (pe) out.add(pe);
+        x0 = Math.min(x0, pb.abs.x);
+        y0 = Math.min(y0, pb.abs.y);
+      }
+    }
+    // 위쪽 이름표 · 칸 탭(틀 위로 20 쯤)도 같이
+    const inside = (r: { x: number; y: number; w: number; h: number }) => r.x >= x0 - 1 && r.y >= y0 - 22 && r.x + r.w <= x1 + 1 && r.y + r.h <= y1 + 1;
+    for (const b of L.blocks) if (inside(b.abs)) { const e2 = blockEls.get(b.node); if (e2) out.add(e2); }
+    for (const l of L.loops) if (inside(l.abs)) { const e2 = frameEls.get(l.node); if (e2) out.add(e2); }
+    for (const x of L.switches) if (inside(x.abs)) { const e2 = frameEls.get(x.node); if (e2) out.add(e2); }
+    for (const w of svg.querySelectorAll('.wires > *, .joints > *, .frames > *')) {
+      if (out.has(w)) continue;
+      try {
+        const bb = (w as SVGGraphicsElement).getBBox();
+        // getBBox 는 자기 transform 을 빼고 잼 — translate 만큼 더함
+        const m = /translate\(\s*([-\d.e]+)[\s,]+([-\d.e]+)\s*\)/.exec(w.getAttribute('transform') ?? '');
+        const ox = m ? Number(m[1]) : 0, oy = m ? Number(m[2]) : 0;
+        if (inside({ x: bb.x + ox, y: bb.y + oy, w: bb.width, h: bb.height })) out.add(w);
+      } catch { /* 안 그려진 것 */ }
+    }
+    return [...out];
+  }
   function dragMany(e: PointerEvent) {
     const sx = e.clientX, sy = e.clientY;
-    const els = [...multi].map((n) => elOf(n)).filter(Boolean) as SVGGElement[];
+    const els = [...new Set(multiTop().flatMap((n) => followers(n)).concat([...multi].map((n) => elOf(n)).filter(Boolean) as Element[]))];
     const base = els.map((el) => el.getAttribute('transform') ?? '');
     let moved = false;
     const mv = (ev: PointerEvent) => {
@@ -288,7 +325,8 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       // 블록 · 반복 · 스위치는 위쪽 띠를 잡아야 옮겨짐(다른 곳은 고르기 · 여러 개 고르기)
       const r0 = wrap.getBoundingClientRect();
       const ly = vy + (e.clientY - r0.top) / k - (grabY ?? base[1]);
-      if (ly < -12 || ly > grabH) return;
+      // 작게 볼 때도 잡기 쉽게 — 화면에서 적어도 10px
+      if (ly < -Math.max(12, 6 / k) || ly > Math.max(grabH, 10 / k)) return;
       e.stopPropagation();
       // 여러 개 고른 것 중 하나면 함께 옮김
       if (multi.size > 1 && multi.has(node)) return dragMany(e);
@@ -317,13 +355,23 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         hintEl.textContent = w ? (('after' in w) ? '놓으면 이 블록 뒤로 옮겨요' : '놓으면 이 안의 맨 앞으로 옮겨요') : '';
         hintEl.style.display = w ? '' : 'none';
       };
+      // 반복 · 스위치는 안의 것까지 한 덩어리로 따라옴
+      const crowd = node.kind === 'loop' || node.kind === 'switch' ? followers(node) : [];
+      const crowdBase = crowd.map((el) => el.getAttribute('transform') ?? '');
       const mv = (ev: PointerEvent) => {
         const dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
         if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
         moved = true;
-        const mg = moveEl?.() ?? g;
-        mg.setAttribute('transform', `translate(${base[0] + dx} ${base[1] + dy})`);
-        mg.classList.add('dragging-blk');
+        if (crowd.length) {
+          crowd.forEach((el, i) => {
+            el.setAttribute('transform', `translate(${dx} ${dy}) ${crowdBase[i]}`);
+            el.classList.add('dragging-blk');
+          });
+        } else {
+          const mg = moveEl?.() ?? g;
+          mg.setAttribute('transform', `translate(${base[0] + dx} ${base[1] + dy})`);
+          mg.classList.add('dragging-blk');
+        }
         if (opt.onRelocate) setMark(dropAt(ev.clientX, ev.clientY, node));
       };
       const up = (ev: PointerEvent) => {
@@ -549,26 +597,46 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const sw = ps.node;
     const fg = s('g', { class: 'frame' + (reach.has(sw.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'sw', x: 0, y: 0, width: w, height: hh, rx: 8 }), ...brackets(w, hh));
     structTab(fg, sw, w);
-    fg.append(s('rect', { class: 'frame-grab', x: 10, y: 0, width: Math.max(0, w - 20), height: 12 }));
+    fg.append(s('rect', { class: 'frame-grab', x: 10, y: -8, width: Math.max(0, w - 20), height: 20 }));
     frameClick(fg, sw);
     draggable(fg, sw, [x, y], 12);
     layer.append(fg);
+    const kind = switchKind(p, sw);
+    /** 기본 칸 동그라미(EV3 Lab 처럼 점 찍힌 칸이 기본) */
+    const radio = (cx: number, cy: number, caseId: string) => {
+      const on = caseId === sw.defaultCase;
+      const g = s('g', { class: 'sw-radio' + (on ? ' on' : '') },
+        s('circle', { cx, cy, r: 5.5 }),
+        ...(on ? [s('circle', { class: 'dot', cx, cy, r: 2.6 })] : []),
+        s('title', {}, on ? '기본 칸 — 어느 칸에도 맞지 않으면 여기로 가요' : '눌러서 기본 칸으로'),
+      );
+      g.addEventListener('pointerdown', (e) => e.stopPropagation());
+      g.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!on) opt.onDefaultCase?.(sw, caseId);
+      });
+      return g;
+    };
     for (const c of ps.cases) {
       layer.append(s('rect', { class: 'sw-case', x: c.abs.x, y: c.abs.y, width: c.abs.w, height: c.abs.h, rx: 4 }));
-      if (sw.flat) layer.append(s('text', { class: 'sw-pat', x: c.abs.x + 4, y: c.abs.y + 12 }, caseLabel(sw, c.c.pattern) + (c.c.id === sw.defaultCase ? ' (기본)' : '')));
+      if (sw.flat) {
+        layer.append(radio(c.abs.x + 9, c.abs.y + 9, c.c.id));
+        layer.append(s('text', { class: 'sw-pat', x: c.abs.x + 18, y: c.abs.y + 13 }, casePatternLabel(kind, c.c.pattern)));
+      }
     }
     if (!sw.flat && sw.cases.length) {
       // 탭: 누르면 그 칸을 보여 줌
       let tx = x + 8;
       for (const c of sw.cases) {
-        const label = caseLabel(sw, c.pattern) + (c.id === sw.defaultCase ? ' ·기본' : '');
-        const tw = Math.max(34, label.length * 8 + 14);
+        const label = casePatternLabel(kind, c.pattern);
+        const tw = Math.max(44, label.length * 8 + 26);
         const on = c.id === ps.shown;
         const tab = s('g', { class: 'sw-tab' + (on ? ' on' : ''), transform: `translate(${tx} ${y - 16})` },
           s('rect', { width: tw, height: 18, rx: 5 }),
-          s('text', { x: tw / 2, y: 13 }, label),
+          s('text', { x: tw / 2 + 6, y: 13 }, label),
           s('title', {}, '이 칸 보기'),
         );
+        tab.append(radio(9, 9, c.id));
         tab.addEventListener('click', (e) => {
           e.stopPropagation();
           shownCase.set(sw, c.id);
@@ -590,7 +658,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     svg.textContent = '';
     // 블록 몸통 — 위가 밝은 회색 그러데이션
     svg.append(s('defs', {}, s('linearGradient', { id: 'blkbg', x1: 0, y1: 0, x2: 0, y2: 1 }, s('stop', { offset: 0, 'stop-color': '#f7f7f7' }), s('stop', { offset: 1, 'stop-color': '#d9d9d9' }))));
-    const frames = s('g');
+    const frames = s('g', { class: 'frames' });
     const wiresG = s('g', { class: 'wires' });
     const nodes = s('g');
     // 바깥 구조부터(깊이 순) — 안쪽이 위에 그려지게
@@ -600,7 +668,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const g = s('g', { class: 'frame' + (reach.has(l.node.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }), ...brackets(w, hh));
         if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
         structTab(g, l.node, w);
-        g.append(s('rect', { class: 'frame-grab', x: 10, y: 0, width: Math.max(0, w - 20), height: 12 }));
+        g.append(s('rect', { class: 'frame-grab', x: 10, y: -8, width: Math.max(0, w - 20), height: 20 }));
         frameClick(g, l.node);
         draggable(g, l.node, [x, y], 12);
         frames.append(g);
@@ -810,12 +878,28 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const y0 = gy(Math.min(e.clientY, b.y)), y1 = gy(Math.max(e.clientY, b.y));
       const hit = (a: { x: number; y: number; w: number; h: number }) => a.x < x1 && a.x + a.w > x0 && a.y < y1 && a.y + a.h > y0;
       const all = (a: { x: number; y: number; w: number; h: number }) => a.x >= x0 && a.x + a.w <= x1 && a.y >= y0 && a.y + a.h <= y1;
-      const ns: Node[] = [
-        ...L.blocks.filter((pb) => !pb.role && pb.node.tag !== 'StartBlock' && hit(pb.abs)).map((pb) => pb.node as Node),
-        // 반복 · 스위치는 통째로 네모 안에 들어야
-        ...L.loops.filter((l) => all(l.abs)).map((l) => l.node as Node),
-        ...L.switches.filter((x) => all(x.abs)).map((x) => x.node as Node),
-      ];
+      // 네모가 그 반복 · 스위치 안쪽에만 있으면(안의 블록만 고르려는 것) 틀은 고르지 않음
+      const within = (a: { x: number; y: number; w: number; h: number }) => x0 >= a.x && x1 <= a.x + a.w && y0 >= a.y && y1 <= a.y + a.h;
+      void all;
+      const set = new Set<Node>();
+      for (const pb of L.blocks) {
+        if (pb.node.tag === 'StartBlock' || !hit(pb.abs)) continue;
+        if (pb.role) {
+          // 반복의 횟수 · 끝 조건 블록에 닿으면 그 반복
+          const lp = L.loops.find((l) => l.node.index === pb.node || l.node.stop === pb.node);
+          if (lp) set.add(lp.node);
+          continue;
+        }
+        if (pb.node.tag === 'PairedConfigurableMethodCall') {
+          const sw = L.switches.find((x) => x.node.pairedId === pb.node.id);
+          if (sw) { set.add(sw.node); continue; }
+        }
+        set.add(pb.node);
+      }
+      // 반복 · 스위치는 조금만 걸쳐도
+      for (const l of L.loops) if (hit(l.abs) && !within(l.abs)) set.add(l.node);
+      for (const x of L.switches) if (hit(x.abs) && !within(x.abs)) set.add(x.node);
+      const ns = [...set];
       select(null);
       selectStruct(null);
       opt.onSelect(null);

@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar } from './palette';
 import { caseLabel } from './diagram';
@@ -202,6 +202,10 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       if (n && n.kind === 'block') {
         dv?.select(n);
         showBlock(n);
+        setPicked(n);
+      } else if (n && (n.kind === 'loop' || n.kind === 'switch')) {
+        dv?.selectStruct(n);
+        showStruct(n);
         setPicked(n);
       }
     }
@@ -412,6 +416,10 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         setPicked(n);
         showStruct(n);
       },
+      onDefaultCase: (sw, caseId) => {
+        const keep = sw.id;
+        edit(() => setDefaultCase(proj, current!, sw, caseId), () => redraw(keep));
+      },
       onMove: (n, dx, dy) => edit(() => moveNode(proj, current!, n, dx, dy)),
       onMoveMany: (ns, dx, dy) => many(ns.map((n) => n.id), (n) => moveNode(proj, current!, n, dx, dy)),
       onDeleteMany: (ns) => many(ns.filter((n) => !(n.kind === 'block' && n.tag === 'StartBlock')).map((n) => n.id), (n) => deleteNode(proj, current!, n)),
@@ -456,17 +464,73 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   }
 
   function showStruct(n: LoopNode | SwitchNode) {
-    const isLoop = n.kind === 'loop';
+    if (n.kind === 'switch') return showSwitch(n);
     put(detail,
       h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, '흐름')),
-      h('h2', {}, isLoop ? `반복${n.kind === 'loop' && n.interrupt ? ' ' + n.interrupt : ''}` : '조건 분기 (스위치)'),
-      h('p', { class: 'muted' }, isLoop ? '끝 조건은 루프 오른쪽 끝 블록을 눌러 바꿔요.' : '조건은 스위치 왼쪽 블록을 눌러 바꿔요.'),
+      h('h2', {}, `반복${n.interrupt ? ' ' + n.interrupt : ''}`),
+      h('p', { class: 'muted' }, '끝 조건은 루프 오른쪽 끝 블록을 눌러 바꿔요.'),
       h('h3', {}, '안에 블록 넣기'),
-      isLoop
-        ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => insert({ loopStart: n as LoopNode }, '루프 안 맨 앞에 넣을 블록') }, '＋ 루프 안 맨 앞에')
-        : h('div', { class: 'case-adds' }, ...(n as SwitchNode).cases.map((c) =>
-            h('button', { type: 'button', class: 'btn btn-sm', onclick: () => insert({ caseStart: n as SwitchNode, caseId: c.id }, `'${caseLabel(n as SwitchNode, c.pattern)}' 칸 맨 앞에 넣을 블록`) }, `＋ '${caseLabel(n as SwitchNode, c.pattern)}' 칸에`))),
-      h('p', { class: 'hint' }, '틀을 끌면 옮겨져요 · 위의 ＋ 블록 넣기는 이 틀 뒤에 넣어요 · 🗑 삭제는 안의 블록까지 지워요'),
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => insert({ loopStart: n }, '루프 안 맨 앞에 넣을 블록') }, '＋ 루프 안 맨 앞에'),
+      h('p', { class: 'hint' }, '위 테두리나 왼쪽 횟수 블록의 띠를 끌면 옮겨져요 · 🗑 삭제는 안의 블록까지 지워요'),
+    );
+  }
+
+  /** 스위치 — 칸마다 기본(동그라미) · 값 · 블록 넣기 · 지우기, 칸 더하기 */
+  function showSwitch(sw: SwitchNode) {
+    if (!current?.program) return;
+    const kind = switchKind(current.program, sw);
+    const vals = caseValues(kind);
+    const keep = sw.id;
+    const canEdit = kind !== 'bool';
+    const rows = sw.cases.map((c) => {
+      const radio = h('input', { type: 'radio', name: 'sw-def', title: '기본 칸 — 어느 칸에도 맞지 않으면 여기로 가요' }) as HTMLInputElement;
+      radio.checked = c.id === sw.defaultCase;
+      radio.addEventListener('change', () => edit(() => setDefaultCase(proj, current!, sw, c.id), () => redraw(keep)));
+      let val: HTMLElement;
+      if (vals) {
+        const sel = h('select', { class: 'input input-sm' }) as HTMLSelectElement;
+        sel.disabled = kind === 'bool';
+        const known = vals.some((v) => v.v === c.pattern);
+        for (const v of known ? vals : [{ v: c.pattern, label: c.pattern }, ...vals]) {
+          const usedElse = sw.cases.some((x) => x !== c && x.pattern === v.v);
+          const o = h('option', { value: v.v }, v.label + (usedElse ? ' (다른 칸)' : '')) as HTMLOptionElement;
+          if (usedElse) o.disabled = true;
+          sel.append(o);
+        }
+        sel.value = c.pattern;
+        sel.addEventListener('change', () => edit(() => setCasePattern(proj, current!, sw, c.id, sel.value), () => redraw(keep)));
+        val = sel;
+      } else {
+        const inp = h('input', { class: 'input input-sm', value: c.pattern, inputmode: kind === 'num' ? 'numeric' : 'text', title: kind === 'num' ? '이 숫자가 나오면 이 칸으로' : '이 글자가 나오면 이 칸으로' }) as HTMLInputElement;
+        inp.addEventListener('change', () => edit(() => setCasePattern(proj, current!, sw, c.id, inp.value), () => redraw(keep)));
+        val = inp;
+      }
+      const label = caseLabel(sw, c.pattern, current!.program!);
+      const filled = c.nodes.some((x) => x.kind !== 'seq');
+      const del = canEdit && sw.cases.length > 2
+        ? h('button', { type: 'button', class: 'btn btn-sm', title: '이 칸 지우기', onclick: () => {
+            if (filled && !confirm(`'${label}' 칸 안의 블록도 함께 지워져요. 지울까요?`)) return;
+            edit(() => removeCase(proj, current!, sw, c.id), () => redraw(keep));
+          } }, '🗑')
+        : null;
+      return h('div', { class: 'case-row' },
+        h('label', { class: 'case-def' }, radio),
+        val,
+        h('button', { type: 'button', class: 'btn btn-sm', title: '이 칸 맨 앞에 블록 넣기', onclick: () => insert({ caseStart: sw, caseId: c.id }, `'${label}' 칸 맨 앞에 넣을 블록`) }, '＋ 블록'),
+        ...(del ? [del] : []),
+      );
+    });
+    put(detail,
+      h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, '흐름')),
+      h('h2', {}, '조건 분기 (스위치)'),
+      h('p', { class: 'muted' }, '무엇을 재서 나눌지는 스위치 왼쪽 블록의 모드 칸을 눌러 바꿔요 — 예: 컬러 센서 › 색을 고르면 색마다 칸이 생겨요.'),
+      h('h3', {}, '칸'),
+      h('p', { class: 'hint' }, '● 동그라미를 찍은 칸이 기본 칸 — 어느 칸에도 맞지 않으면 그 칸을 실행해요.'),
+      h('div', { class: 'case-list' }, ...rows),
+      canEdit
+        ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => edit(() => addCase(proj, current!, sw), () => redraw(keep)) }, '＋ 칸 더하기')
+        : h('p', { class: 'hint' }, '참/거짓 스위치는 칸이 두 개예요. 칸을 더하려면 조건을 색 · 숫자 같은 측정으로 바꿔 주세요.'),
+      h('p', { class: 'hint' }, '위 테두리를 끌면 옮겨져요 · 🗑 삭제는 안의 블록까지 지워요'),
     );
   }
 
