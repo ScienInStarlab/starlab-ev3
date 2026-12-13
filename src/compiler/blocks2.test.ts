@@ -139,3 +139,26 @@ describe('매뉴얼 대조로 고친 것', () => {
     expect(ops.some((x) => /GET_RAW/.test(x))).toBe(true);
   });
 });
+
+describe('빠졌던 센서 모드', () => {
+  const vixes = [
+    'IRRemoteCompare', 'IRRemoteChange', 'IRSeeker', 'IRSeekerDataloggingHeading', 'IRSeekerDataloggingProximity',
+    'IRTrackerCompareHeading', 'IRTrackerCompareProximity', 'IRTrackerChangeHeading', 'IRTrackerChangeProximity',
+    'DistanceListen', 'DistanceListenCompare', 'AdvDistanceCM', 'AdvDistanceInches',
+    'ColorCalibrateMin', 'ColorCalibrateMax', 'ColorCalibrateDefault',
+    'TemperatureValueCelsius', 'TemperatureValueFahrenheit', 'TemperatureCompareCelsius', 'TemperatureCompareFahrenheit',
+    'TemperatureChangeCelsius', 'TemperatureChangeFahrenheit',
+    'EnergyMeterInVoltage', 'EnergyMeterInCurrent', 'EnergyMeterInWattage', 'EnergyMeterOutVoltage', 'EnergyMeterOutCurrent',
+    'EnergyMeterOutWattage', 'EnergyMeterJoule', 'EnergyMeterCompareInVoltage', 'EnergyMeterCompareInCurrent',
+    'EnergyMeterCompareInWatt', 'EnergyMeterCompareOutVoltage', 'EnergyMeterCompareOutCurrent', 'EnergyMeterCompareOutWatt',
+    'EnergyMeterCompareJoule', 'EnergyMeterChangeInVoltage', 'EnergyMeterChangeInCurrent', 'EnergyMeterChangeInWatt',
+    'EnergyMeterChangeOutVoltage', 'EnergyMeterChangeOutCurrent', 'EnergyMeterChangeOutWatt', 'EnergyMeterChangeJoule',
+    'VolumeValue', 'VolumeValuedBa', 'VolumeCompare', 'VolumeCompareDBA', 'DeltaWaitVolume', 'DeltaWaitVolumedBa',
+    'SoundCalibrateMin', 'SoundCalibrateMax', 'SoundCalibrateDefault',
+  ];
+  it.each(vixes)('%s 컴파일', (v) => {
+    const { proj, e } = build([[{ kind: 'block', vix: v + '.vix' }]]);
+    const r = compileProgram(proj, e.file);
+    expect(r.errors.map((x) => x.text)).toEqual([]);
+  });
+});

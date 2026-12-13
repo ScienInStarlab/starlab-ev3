@@ -66,14 +66,14 @@ function cf(a: Arg): Arg {
 
 const CMP = ['CP_EQF', 'CP_NEQF', 'CP_GTF', 'CP_GTEQF', 'CP_LTF', 'CP_LTEQF'];
 /** EV3 Lab 비교 방식(0 = · 1 ≠ · 2 > · 3 ≥ · 4 < · 5 ≤) */
-function compare(u: Unit, n: BlockNode, x: Arg, thr: Arg): Var {
+function compare(u: Unit, n: BlockNode, x: Arg, thr: Arg, cmpName = 'Comparison'): Var {
   const r = u.out(n, 'Result', 'B');
-  if (!u.wired(n, 'Comparison')) {
-    u.c.op(CMP[u.constNum(n, 'Comparison')] ?? 'CP_EQF', x, thr, r);
+  if (!u.wired(n, cmpName)) {
+    u.c.op(CMP[u.constNum(n, cmpName)] ?? 'CP_EQF', x, thr, r);
     return r;
   }
   // 와이어로 받은 비교 방식 — 실행 중에 고름
-  const how = u.inF(n, 'Comparison');
+  const how = u.inF(n, cmpName);
   const c = u.c;
   const end = c.label();
   const labs = CMP.map(() => c.label());
@@ -147,12 +147,12 @@ function measure(mode: number, outName: string, scale = 1): Emitter {
 }
 
 /** 비교 블록(값 · 기준값) */
-function compareBlock(read: (u: Unit, n: BlockNode) => Var, thrName: string, outName: string): Emitter {
+function compareBlock(read: (u: Unit, n: BlockNode) => Var, thrName: string, outName: string, cmpName = 'Comparison'): Emitter {
   const cond = (u: Unit, n: BlockNode): Var => {
     const v = read(u, n);
     const o = u.out(n, outName, 'F');
     u.c.op('MOVEF_F', v, o);
-    return compare(u, n, o, u.inF(n, thrName));
+    return compare(u, n, o, u.inF(n, thrName), cmpName);
   };
   return { emit: (u, n) => void cond(u, n), cond, wait: (u, n) => waitFor(u, () => cond(u, n)) };
 }
@@ -696,6 +696,83 @@ function constant(vt: 'F' | 'B' | 'S' | 'AF' | 'AB'): Emitter {
   };
 }
 
+// ── 적외선 비컨(SEEK 모드 1: 채널마다 방향 · 거리 두 값) · 리모컨(REMOTE 모드 2: 채널마다 버튼) ─────────────
+function irCh(u: Unit, n: BlockNode): number {
+  if (!u.term(n, 'Channel')) return 1;
+  return Math.max(1, Math.min(4, u.constNum(n, 'Channel') || 1));
+}
+/** 비컨 — 매뉴얼: 못 찾으면 거리 100 · 방향 0 · 감지 거짓(펌웨어는 거리 −128) */
+function irSeek(u: Unit, n: BlockNode): { h: Var; d: Var; ok: Var } {
+  const ch = irCh(u, n);
+  const vs = readSI(u, n, 1, 8);
+  const h = u.tmp('F');
+  const d = u.tmp('F');
+  const ok = u.tmp('B');
+  const c = u.c;
+  c.op('MOVEF_F', vs[(ch - 1) * 2], h);
+  c.op('MOVEF_F', vs[(ch - 1) * 2 + 1], d);
+  c.op('CP_GTEQF', d, 0, ok);
+  const fine = c.label();
+  c.op('JR_TRUE', ok, { lab: fine });
+  c.op('MOVEF_F', 100, d);
+  c.op('MOVEF_F', 0, h);
+  c.mark(fine);
+  return { h, d, ok };
+}
+const irHeading = (u: Unit, n: BlockNode): Var => irSeek(u, n).h;
+const irDist = (u: Unit, n: BlockNode): Var => irSeek(u, n).d;
+function irButton(u: Unit, n: BlockNode): Var {
+  const vs = readSI(u, n, 2, 4);
+  return vs[irCh(u, n) - 1];
+}
+
+// ── 보정(펌웨어 INPUT_DEVICE.CAL_* — 센서 종류 · 모드마다, 포트와 상관없음) ─────────────
+function calibrate(type: number, mode: number, how: 'min' | 'max' | 'reset', inName?: string): Emitter {
+  return {
+    emit(u, n) {
+      if (how === 'reset') {
+        u.c.op('INPUT_DEVICE.CAL_DEFAULT', type, mode);
+        return;
+      }
+      const v = toW(u, u.inF(n, inName!));
+      u.c.op(how === 'min' ? 'INPUT_DEVICE.CAL_MIN' : 'INPUT_DEVICE.CAL_MAX', type, mode, v);
+    },
+  };
+}
+
+/** 참/거짓 측정(값 ≠ 0) — 초음파 듣기 */
+function boolMeasure(mode: number, outName: string): Emitter {
+  const cond = (u: Unit, n: BlockNode): Var => {
+    const [v] = readSI(u, n, mode);
+    const o = u.out(n, outName, 'B');
+    u.c.op('CP_NEQF', v, 0, o);
+    return o;
+  };
+  return { emit: (u, n) => void cond(u, n), cond, wait: (u, n) => waitFor(u, () => cond(u, n)) };
+}
+/** 초음파 고급 — 측정 방식 0 한 번(Ping, 펌웨어 SI 모드) · 1 계속 */
+function usAdvanced(cont: number, ping: number, outName: string): Emitter {
+  const value = (u: Unit, n: BlockNode): Var => {
+    const once = u.wired(n, 'Measuring Mode') ? null : u.constNum(n, 'Measuring Mode') === 0;
+    const o = u.out(n, outName, 'F');
+    if (once !== null) {
+      u.c.op('MOVEF_F', readSI(u, n, once ? ping : cont)[0], o);
+      return o;
+    }
+    const c = u.c;
+    const a = c.label();
+    const end = c.label();
+    c.op('JR_NEQF', u.inF(n, 'Measuring Mode'), 0, { lab: a });
+    c.op('MOVEF_F', readSI(u, n, ping)[0], o);
+    c.op('JR', { lab: end });
+    c.mark(a);
+    c.op('MOVEF_F', readSI(u, n, cont)[0], o);
+    c.mark(end);
+    return o;
+  };
+  return { emit: (u, n) => void value(u, n), value };
+}
+
 // ── 표 ─────────────────────────────
 
 // ── 바뀜 대기(Change) — 기다리기 시작할 때 값을 기억하고, 정한 만큼 바뀌면 끝 ─────────────
@@ -1029,14 +1106,97 @@ export const BLOCKS: Record<string, Emitter> = {
   IRProximityCompare: compareBlock(siRead(0), 'Threshold', 'Proximity'),
   IRRemote: (() => {
     const value = (u: Unit, n: BlockNode): Var => {
-      const ch = Math.max(1, Math.min(4, u.constNum(n, 'Channel')));
-      const vs = readSI(u, n, 2, 4);
       const o = u.out(n, 'Button', 'F');
-      u.c.op('MOVEF_F', vs[ch - 1], o);
+      u.c.op('MOVEF_F', irButton(u, n), o);
       return o;
     };
     return { emit: (u: Unit, n: BlockNode) => void value(u, n), value };
   })(),
+  IRRemoteCompare: {
+    emit(u, n) {
+      BLOCKS.IRRemoteCompare.cond!(u, n);
+    },
+    cond(u, n) {
+      const v = irButton(u, n);
+      const o = u.outIf(n, 'Button', 'F');
+      if (o) u.c.op('MOVEF_F', v, o);
+      return inSet(u, n, v, 'Set of remote button IDs');
+    },
+    wait(u, n) {
+      waitFor(u, () => BLOCKS.IRRemoteCompare.cond!(u, n));
+    },
+  },
+  IRRemoteChange: changeWait(irButton, null, 'Button'),
+  IRSeeker: {
+    emit(u, n) {
+      const { h, d, ok } = irSeek(u, n);
+      const oh = u.outIf(n, 'Heading', 'F');
+      const od = u.outIf(n, 'Proximity', 'F');
+      const ov = u.outIf(n, 'Valid', 'B');
+      if (oh) u.c.op('MOVEF_F', h, oh);
+      if (od) u.c.op('MOVEF_F', d, od);
+      if (ov) u.c.op('MOVE8_8', ok, ov);
+    },
+  },
+  IRSeekerDataloggingHeading: rotMeasure(irHeading, 'Heading'),
+  IRSeekerDataloggingProximity: rotMeasure(irDist, 'Proximity'),
+  IRTrackerCompareHeading: compareBlock(irHeading, 'HeadingThreshold', 'Heading'),
+  IRTrackerCompareProximity: compareBlock(irDist, 'Threshold', 'Proximity'),
+  IRTrackerChangeHeading: changeWait(irHeading, 'HeadingAmount', 'Heading'),
+  IRTrackerChangeProximity: changeWait(irDist, 'Amount', 'Proximity'),
+
+  // 초음파 듣기 · 고급(펌웨어 모드 0 cm · 1 inch · 2 듣기 · 3 cm 한 번 · 4 inch 한 번)
+  DistanceListen: boolMeasure(2, 'Heard'),
+  DistanceListenCompare: boolMeasure(2, 'Heard'),
+  AdvDistanceCM: usAdvanced(0, 3, 'Distance'),
+  AdvDistanceInches: usAdvanced(1, 4, 'DistanceInches'),
+
+  // 컬러 센서 보정(종류 29, 반사광 모드 0)
+  ColorCalibrateMin: calibrate(29, 0, 'min', 'CalibrateValueMin'),
+  ColorCalibrateMax: calibrate(29, 0, 'max', 'CalibrateValueMax'),
+  ColorCalibrateDefault: calibrate(29, 0, 'reset'),
+
+  // NXT 온도 센서(종류 6 — 모드 0 °C · 1 °F)
+  TemperatureValueCelsius: measure(0, 'Celsius'),
+  TemperatureValueFahrenheit: measure(1, 'Fahrenheit'),
+  TemperatureCompareCelsius: compareBlock(siRead(0), 'ThresholdC', 'Celsius'),
+  TemperatureCompareFahrenheit: compareBlock(siRead(1), 'ThresholdF', 'Fahrenheit'),
+  TemperatureChangeCelsius: changeWait(siRead(0), 'AmountC', 'Celsius'),
+  TemperatureChangeFahrenheit: changeWait(siRead(1), 'Amount', 'Fahrenheit'),
+
+  // 에너지 미터(종류 99 — 모드 0 들어오는 V · 1 들어오는 A · 2 나가는 V · 3 나가는 A · 4 J · 5 들어오는 W · 6 나가는 W)
+  EnergyMeterInVoltage: measure(0, 'Volts'),
+  EnergyMeterInCurrent: measure(1, 'Current'),
+  EnergyMeterInWattage: measure(5, 'Watts'),
+  EnergyMeterOutVoltage: measure(2, 'Volts'),
+  EnergyMeterOutCurrent: measure(3, 'Current'),
+  EnergyMeterOutWattage: measure(6, 'Watts'),
+  EnergyMeterJoule: measure(4, 'Joule'),
+  EnergyMeterCompareInVoltage: compareBlock(siRead(0), 'ThresholdVolt', 'Volts'),
+  EnergyMeterCompareInCurrent: compareBlock(siRead(1), 'ThresholdCurr', 'Current'),
+  EnergyMeterCompareInWatt: compareBlock(siRead(5), 'ThresholdWatt', 'Watts'),
+  EnergyMeterCompareOutVoltage: compareBlock(siRead(2), 'ThresholdVolt', 'Volts', 'ComparisonOut'),
+  EnergyMeterCompareOutCurrent: compareBlock(siRead(3), 'ThresholdCurr', 'Current', 'ComparisonOut'),
+  EnergyMeterCompareOutWatt: compareBlock(siRead(6), 'ThresholdWatt', 'Watts', 'ComparisonOut'),
+  EnergyMeterCompareJoule: compareBlock(siRead(4), 'ThresholdJoule', 'Joule'),
+  EnergyMeterChangeInVoltage: changeWait(siRead(0), 'AmountVolt', 'Volts'),
+  EnergyMeterChangeInCurrent: changeWait(siRead(1), 'AmountCurr', 'Current'),
+  EnergyMeterChangeInWatt: changeWait(siRead(5), 'AmountWatt', 'Watts'),
+  EnergyMeterChangeOutVoltage: changeWait(siRead(2), 'AmountVolt', 'Volts'),
+  EnergyMeterChangeOutCurrent: changeWait(siRead(3), 'AmountCurr', 'Current'),
+  EnergyMeterChangeOutWatt: changeWait(siRead(6), 'AmountWatt', 'Watts'),
+  EnergyMeterChangeJoule: changeWait(siRead(4), 'Amount', 'Joule'),
+
+  // NXT 소리 센서(종류 3 — 모드 0 dB · 1 dBA)
+  VolumeValue: measure(0, 'Value'),
+  VolumeValuedBa: measure(1, 'ValuedBa'),
+  VolumeCompare: compareBlock(siRead(0), 'Threshold Value', 'Value'),
+  VolumeCompareDBA: compareBlock(siRead(1), 'Threshold Value', 'ValuedBa'),
+  DeltaWaitVolume: changeWait(siRead(0), 'Change', 'Value'),
+  DeltaWaitVolumedBa: changeWait(siRead(1), 'Change', 'ValuedBa'),
+  SoundCalibrateMin: calibrate(3, 0, 'min', 'CalibrateValueMin'),
+  SoundCalibrateMax: calibrate(3, 0, 'max', 'CalibrateValueMax'),
+  SoundCalibrateDefault: calibrate(3, 0, 'reset'),
 
   // 터치(0 뗌 · 1 누름 · 2 눌렀다 뗌)
   TouchValue: {
