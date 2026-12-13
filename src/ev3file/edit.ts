@@ -963,7 +963,9 @@ const NUM = /^(Single|Int32|Double|Int16|Int8|UInt8|UInt16|UInt32)$/;
 export function typesFit(from: string, to: string): boolean {
   if (from === to) return true;
   if (NUM.test(from) && NUM.test(to)) return true;
-  // 숫자 · 참거짓 · 글자 → 글자 칸(EV3 Lab 이 바꿔 줌)
+  // EV3 Lab 규칙 — 논리(삼각형)는 숫자(0 · 1) · 글자 칸에, 숫자(반원)는 글자 칸에 넣을 수 있음,
+  // 글자(네모)는 다른 칸에 못 넣음
+  if (from === 'Boolean' && NUM.test(to)) return true;
   if (to === 'String' && (NUM.test(from) || from === 'Boolean')) return true;
   return false;
 }
