@@ -432,3 +432,7 @@ html.in-project #app { height: 100vh; }
 .pp-m { font-size: 9.5px; color: #6b7280; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .pp-note { font-size: 11.5px; color: var(--muted); margin: 8px 0 0; }
 .pp.idle .pp-grid { opacity: .6; }
+
+/* 끌어서 순서 옮기기 */
+.drop-after > :first-child { filter: drop-shadow(6px 0 0 #2563eb); }
+.drop-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #1e3a8a; color: #fff; font-size: 12.5px; padding: 5px 12px; border-radius: 999px; pointer-events: none; z-index: 5; }

@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { changeMode, modeChoices, connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { changeMode, modeChoices, connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, relocate, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar } from './palette';
 import { caseLabel } from './diagram';
@@ -392,6 +392,9 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         showStruct(n);
       },
       onMove: (n, dx, dy) => edit(() => moveNode(proj, current!, n, dx, dy)),
+      onRelocate: (n, where) => edit(() => {
+        if (!relocate(proj, current!, n, where)) throw new EditError('이미 그 자리예요');
+      }),
       onSlot: (b, what, at) => slot(b, what, at),
       onOpenMyBlock: (name) => {
         const t = proj.programs.find((x) => x.myBlock && x.name === name);

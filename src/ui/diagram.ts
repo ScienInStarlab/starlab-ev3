@@ -98,7 +98,7 @@ export interface DiagramView {
   /** 루프 · 스위치 고름 표시 */
   selectStruct(n: LoopNode | SwitchNode | null): void;
   /** 화면 점(clientX, clientY)에 놓으면 넣을 자리 */
-  whereAt(cx: number, cy: number): Where | null;
+  whereAt(cx: number, cy: number, skip?: Node): Where | null;
 }
 
 export interface DiagramOptions {
@@ -109,6 +109,8 @@ export interface DiagramOptions {
   onSelectStruct?(n: LoopNode | SwitchNode): void;
   /** 고치기 — 블록 · 틀을 끌어 옮기면(그림 단위) */
   onMove?(n: Node, dx: number, dy: number): void;
+  /** 끌어서 다른 블록 위에 놓음 — 그 블록 뒤로 실행 순서를 옮김 */
+  onRelocate?(n: Node, where: Where): void;
   /** 블록 안 칸(값 · 포트 · 모드)을 눌렀을 때 — at 은 그 칸의 화면 자리 */
   onSlot?(b: BlockNode, what: SlotHit, at: DOMRect): void;
   /** 처음 보기 자리(다시 그릴 때 그대로) */
@@ -147,6 +149,10 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   let L: Layout;
   let selected: BlockNode | null = null;
   const blockEls = new Map<BlockNode, SVGGElement>();
+  const hintEl = document.createElement('div');
+  hintEl.className = 'drop-hint';
+  hintEl.style.display = 'none';
+  wrap.append(hintEl);
   // 보기: 화면 왼쪽 위 = 그림 좌표 (vx, vy), 배율 k
   let vx = 0, vy = 0, k = 1;
 
@@ -189,21 +195,39 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       e.stopPropagation();
       const sx = e.clientX, sy = e.clientY;
       let moved = false;
+      let target: Where | null = null;
+      let mark: Element | null = null;
+      const setMark = (w: Where | null) => {
+        mark?.classList.remove('drop-after');
+        mark = null;
+        target = w;
+        if (w && 'after' in w && w.after.kind === 'block') mark = blockEls.get(w.after) ?? null;
+        else if (w && 'after' in w && (w.after.kind === 'loop' || w.after.kind === 'switch')) mark = frameEls.get(w.after) ?? null;
+        else if (w && 'loopStart' in w) mark = frameEls.get(w.loopStart) ?? null;
+        else if (w && 'caseStart' in w) mark = frameEls.get(w.caseStart) ?? null;
+        mark?.classList.add('drop-after');
+        hintEl.textContent = w ? (('after' in w) ? '놓으면 이 블록 뒤로 옮겨요' : '놓으면 이 안의 맨 앞으로 옮겨요') : '';
+        hintEl.style.display = w ? '' : 'none';
+      };
       const mv = (ev: PointerEvent) => {
         const dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
         if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
         moved = true;
         g.setAttribute('transform', `translate(${base[0] + dx} ${base[1] + dy})`);
         g.classList.add('dragging-blk');
+        if (opt.onRelocate) setMark(whereAt(ev.clientX, ev.clientY, node));
       };
       const up = (ev: PointerEvent) => {
         window.removeEventListener('pointermove', mv);
         window.removeEventListener('pointerup', up);
+        const w = target;
+        setMark(null);
         if (!moved) return;
         const stop = (x: Event) => x.stopPropagation();
         g.addEventListener('click', stop, { capture: true, once: true });
         setTimeout(() => g.removeEventListener('click', stop, { capture: true }), 0);
-        opt.onMove!(node, Math.round((ev.clientX - sx) / k), Math.round((ev.clientY - sy) / k));
+        if (w && opt.onRelocate) opt.onRelocate(node, w);
+        else opt.onMove!(node, Math.round((ev.clientX - sx) / k), Math.round((ev.clientY - sy) / k));
       };
       window.addEventListener('pointermove', mv);
       window.addEventListener('pointerup', up);
@@ -437,13 +461,16 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     select(b);
   }
 
-  function whereAt(cx: number, cy: number): Where | null {
+  function whereAt(cx: number, cy: number, skip?: Node): Where | null {
     const r = wrap.getBoundingClientRect();
     const gx = vx + (cx - r.left) / k;
     const gy = vy + (cy - r.top) / k;
-    const inside = (a: { x: number; y: number; w: number; h: number }) => gx >= a.x && gx <= a.x + a.w && gy >= a.y && gy <= a.y + a.h;
+    // 끌고 있는 것(과 그 안)은 빼고
+    const skipAbs = skip ? (L.blocks.find((b) => b.node === skip)?.abs ?? L.loops.find((l) => l.node === skip)?.abs ?? L.switches.find((x) => x.node === skip)?.abs) : undefined;
+    const within = (a: { x: number; y: number; w: number; h: number }) => !!skipAbs && a.x >= skipAbs.x - 1 && a.y >= skipAbs.y - 1 && a.x + a.w <= skipAbs.x + skipAbs.w + 1 && a.y + a.h <= skipAbs.y + skipAbs.h + 1;
+    const inside = (a: { x: number; y: number; w: number; h: number }) => !within(a) && gx >= a.x && gx <= a.x + a.w && gy >= a.y && gy <= a.y + a.h;
     // 블록 위 — 깊은 것 먼저
-    const bs = L.blocks.filter((b) => inside(b.abs)).sort((a, b) => b.depth - a.depth);
+    const bs = L.blocks.filter((b) => b.node !== skip && inside(b.abs)).sort((a, b) => b.depth - a.depth);
     if (bs.length) {
       const pb = bs[0];
       if (pb.role === 'index') {

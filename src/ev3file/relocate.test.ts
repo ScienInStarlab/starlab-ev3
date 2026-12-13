@@ -1,0 +1,132 @@
+// 실행 순서 옮기기 — 같은 칸 앞뒤 · 루프 안팎, 다시 읽히고 와이어가 모두 이어지고 컴파일됨
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { compileProgram } from '../compiler/compile';
+import { layoutProgram } from '../model/layout';
+import type { Diagram, LoopNode, Node } from '../model/types';
+import { insertAfter, lastInChain, relocate } from './edit';
+import { buildProject, readProject, type Ev3Project, type ProgramEntry } from './project';
+import { newProject } from './template';
+
+const DIR = process.env.EV3_FIXTURES;
+
+function ok(proj: Ev3Project, e: ProgramEntry, why: string) {
+  const again = buildProject(proj.files, proj.fileName).programs.find((x) => x.file === e.file)!;
+  expect(again.error, why).toBeUndefined();
+  for (const w of layoutProgram(again.program!).wires) expect(w.unresolved, `${why} ${w.id}`).toBe(0);
+}
+
+/** 칸 안 블록 · 구조를 실행 순서(SequenceOut 와이어)대로 */
+function order(d: Diagram): Node[] {
+  const out: Node[] = [];
+  const ep = (w: { joints: { t: string }[] }) => w.joints.filter((j) => j.t === 'N') as unknown as { node: string; term: string }[];
+  const nextOf = (n: Node): Node | undefined => {
+    const id = n.kind === 'switch' ? n.id : n.id;
+    const w = d.wires.find((x) => ep(x)[0]?.node === id && /SequenceOut|SequenceTerminal/.test(ep(x)[0].term));
+    const to = w && ep(w)[1];
+    let m = to && d.nodes.find((x) => x.id === to.node);
+    if (m && m.kind === 'block' && m.tag === 'PairedConfigurableMethodCall') m = d.nodes.find((x) => x.kind === 'switch' && x.pairedId === m!.id);
+    return m;
+  };
+  let n = d.nodes.find((x) => (x.kind === 'block' && x.tag === 'StartBlock') || (x.kind === 'seq' && x.id === 'Input'));
+  const seen = new Set<Node>();
+  while (n && !seen.has(n)) {
+    seen.add(n);
+    if (n.kind !== 'seq') out.push(n);
+    n = nextOf(n);
+  }
+  return out;
+}
+const tgt = (n: Node) => (n.kind === 'block' ? (n.tag === 'StartBlock' ? 'StartBlock.vix' : n.target) : n.kind);
+
+describe('실행 순서 옮기기', () => {
+  it('앞으로 · 뒤로 · 루프 안 · 루프 밖', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    for (const vix of ['MoveUnlimited.vix', 'TimeCompare.vix', 'MediumMotorStop.vix']) {
+      insertAfter(proj, e, lastInChain(e.program!)!, vix === 'TimeCompare.vix' ? { kind: 'wait', vix } : { kind: 'block', vix });
+    }
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopNever.vix' });
+    ok(proj, e, '처음');
+    const root = () => e.program!.root;
+    const names = () => order(root()).map(tgt);
+    expect(names()).toEqual(['StartBlock.vix', 'MoveUnlimited.vix', 'TimeCompare.vix', 'MediumMotorStop.vix', 'loop']);
+
+    // 셋째를 시작 블록 바로 뒤로
+    const stopM = root().nodes.find((n) => tgt(n) === 'MediumMotorStop.vix')!;
+    const start = root().nodes.find((n) => tgt(n) === 'StartBlock.vix')!;
+    expect(relocate(proj, e, stopM, { after: start })).toBe(true);
+    ok(proj, e, '앞으로');
+    expect(names()).toEqual(['StartBlock.vix', 'MediumMotorStop.vix', 'MoveUnlimited.vix', 'TimeCompare.vix', 'loop']);
+    // 블록이 겹치지 않고 왼쪽에서 오른쪽으로
+    const xs = order(root()).map((n) => n.rect.x);
+    for (let i = 1; i < xs.length; i++) expect(xs[i], `x ${i}`).toBeGreaterThan(xs[i - 1]);
+
+    // 첫 블록을 대기 뒤로 (자기 바로 뒤의 뒤)
+    const mv = root().nodes.find((n) => tgt(n) === 'MoveUnlimited.vix')!;
+    const wait = root().nodes.find((n) => tgt(n) === 'TimeCompare.vix')!;
+    expect(relocate(proj, e, mv, { after: wait })).toBe(true);
+    ok(proj, e, '뒤로');
+    expect(names()).toEqual(['StartBlock.vix', 'MediumMotorStop.vix', 'TimeCompare.vix', 'MoveUnlimited.vix', 'loop']);
+
+    // 같은 자리 = 바뀐 것 없음
+    const w2 = root().nodes.find((n) => tgt(n) === 'TimeCompare.vix')!;
+    const mv2 = root().nodes.find((n) => tgt(n) === 'MoveUnlimited.vix')!;
+    expect(relocate(proj, e, mv2, { after: w2 })).toBe(false);
+
+    // 루프 안으로
+    const lp = root().nodes.find((n) => n.kind === 'loop') as LoopNode;
+    const lw = lp.rect.w;
+    expect(relocate(proj, e, mv2, { loopStart: lp })).toBe(true);
+    ok(proj, e, '루프 안');
+    const lp2 = root().nodes.find((n) => n.kind === 'loop') as LoopNode;
+    expect(names()).toEqual(['StartBlock.vix', 'MediumMotorStop.vix', 'TimeCompare.vix', 'loop']);
+    expect(lp2.body.nodes.map(tgt)).toContain('MoveUnlimited.vix');
+    expect(lp2.rect.w).toBeGreaterThan(lw);
+
+    // 루프 밖, 루프 뒤로
+    const inner = lp2.body.nodes.find((n) => tgt(n) === 'MoveUnlimited.vix')!;
+    expect(relocate(proj, e, inner, { after: lp2 })).toBe(true);
+    ok(proj, e, '루프 밖');
+    expect(names()).toEqual(['StartBlock.vix', 'MediumMotorStop.vix', 'TimeCompare.vix', 'loop', 'MoveUnlimited.vix']);
+    const lp3 = root().nodes.find((n) => n.kind === 'loop') as LoopNode;
+    expect(lp3.rect.w).toBe(lw);
+
+    // 루프를 통째로 앞으로
+    expect(relocate(proj, e, lp3, { after: root().nodes.find((n) => tgt(n) === 'StartBlock.vix')! })).toBe(true);
+    ok(proj, e, '루프 앞으로');
+    expect(names()).toEqual(['StartBlock.vix', 'loop', 'MediumMotorStop.vix', 'TimeCompare.vix', 'MoveUnlimited.vix']);
+    expect(compileProgram(proj, e.file).errors, '컴파일').toEqual([]);
+  });
+
+  it.skipIf(!DIR)('실제 프로젝트: 블록마다 맨 앞으로 옮겨도 다시 읽히고 컴파일됨', async () => {
+    const files = readdirSync(DIR!).filter((f) => f.endsWith('.ev3')).slice(0, 4);
+    let n = 0;
+    for (const f of files) {
+      const base = await readProject(readFileSync(join(DIR!, f)), f);
+      for (const e0 of base.programs.filter((x) => x.program)) {
+        const errs0 = compileProgram(base, e0.file).errors.length;
+        const ids = e0.program!.root.nodes.filter((x) => x.kind === 'block' && x.tag !== 'StartBlock' && x.tag !== 'PairedConfigurableMethodCall').map((x) => x.id).slice(0, 6);
+        for (const id of ids) {
+          const proj = await readProject(readFileSync(join(DIR!, f)), f);
+          const e = proj.programs.find((x) => x.file === e0.file)!;
+          const node = e.program!.root.nodes.find((x) => x.id === id)!;
+          const start = e.program!.root.nodes.find((x) => x.kind === 'block' && x.tag === 'StartBlock');
+          if (!start) continue;
+          let changed: boolean;
+          try {
+            changed = relocate(proj, e, node, { after: start });
+          } catch {
+            continue; // 옮길 수 없는 것
+          }
+          if (!changed) continue;
+          ok(proj, e, `${f} ${e.file} ${id}`);
+          expect(compileProgram(proj, e.file).errors.length, `${f} ${e.file} ${id} 컴파일`).toBe(errs0);
+          n++;
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(5);
+  }, 120000);
+});
