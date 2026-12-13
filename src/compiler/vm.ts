@@ -49,6 +49,22 @@ export class Vm {
   sensor: (port: number, mode: number) => number = () => 0;
   random: (lo: number, hi: number) => number = (lo) => lo;
   stopped = false;
+  /** 메시지 상자(번호 → 이름 · 꼴 · 값 · 받은 수 · 읽은 수) */
+  boxes = new Map<number, { name: string; type: number; v: number | string; w: number; r: number }>();
+  /** 보낸 메시지(시험에서 확인) */
+  sent: { brick: string; name: string; v: number | string }[] = [];
+  /** 파일(이름 → 내용) · 열린 핸들 */
+  files = new Map<string, string>();
+  private fh = new Map<number, { name: string; pos: number; write: boolean }>();
+  private nextFh = 1;
+
+  /** 다른 브릭에서 메시지가 온 것처럼 */
+  deliver(name: string, v: number | string): void {
+    for (const b of this.boxes.values()) if (b.name === name) {
+      b.v = v;
+      b.w++;
+    }
+  }
 
   constructor(rbf: Uint8Array) {
     this.img = disasm(rbf);
@@ -65,8 +81,9 @@ export class Vm {
   }
 
   /** 끝날 때까지(또는 limit 걸음) 돌림 */
-  run(limit = 1e6, timeLimit = 1e7): void {
-    this.threads = [{ id: 1, frame: this.frame(1), done: false }];
+  run(limit = 1e6, timeLimit = 1e7, keep = false): void {
+    if (!keep || !this.threads.length) this.threads = [{ id: 1, frame: this.frame(1), done: false }];
+    limit += keep ? this.steps : 0;
     while (!this.stopped && this.steps < limit) {
       const live = this.threads.filter((t) => !t.done);
       if (!live.length) return;
@@ -417,6 +434,75 @@ export class Vm {
       } else throw new Error('모르는 STRINGS ' + s);
       return;
     }
+    // 메시지 상자
+    if (n === 'MAILBOX_OPEN') {
+      const no = I(0, 'b');
+      if (this.boxes.has(no)) throw new Error(`메시지 상자 ${no} 를 두 번 열었어요(펌웨어는 실패)`);
+      this.boxes.set(no, { name: this.str(f, P[1]), type: I(2, 'b'), v: I(2, 'b') === 4 ? '' : 0, w: 0, r: 0 });
+      return;
+    }
+    if (n === 'MAILBOX_CLOSE') {
+      this.boxes.delete(I(0, 'b'));
+      return;
+    }
+    if (n === 'MAILBOX_WRITE') {
+      const type = I(3, 'b');
+      const v = type === 4 ? this.str(f, P[5]) : type === 3 ? F(5) : I(5, 'b');
+      this.sent.push({ brick: this.str(f, P[0]), name: this.str(f, P[2]), v });
+      return;
+    }
+    if (n === 'MAILBOX_READ') {
+      const b = this.boxes.get(I(0, 'b'));
+      if (!b) return;
+      const out = P[3];
+      if (b.type === 4) this.setStr(f, out, String(b.v));
+      else if (b.type === 3) this.setFloat(f, out, Number(b.v));
+      else this.setInt(f, out, 'b', Number(b.v));
+      if (b.r !== b.w) b.r++;
+      return;
+    }
+    if (n === 'MAILBOX_TEST') {
+      const b = this.boxes.get(I(0, 'b'));
+      this.setInt(f, P[1], 'b', !b || b.w === b.r ? 1 : 0);
+      return;
+    }
+    // 파일 — 줄마다 값(구분 글자는 무시하고 줄바꿈)
+    if (n === 'FILE.OPEN_APPEND' || n === 'FILE.OPEN_WRITE' || n === 'FILE.OPEN_READ') {
+      const name = this.str(f, P[0]);
+      const h = this.nextFh++;
+      if (n === 'FILE.OPEN_WRITE') this.files.set(name, '');
+      if (n !== 'FILE.OPEN_READ' && !this.files.has(name)) this.files.set(name, '');
+      this.fh.set(h, { name, pos: 0, write: n !== 'FILE.OPEN_READ' });
+      this.setInt(f, P[1], 'h', h);
+      if (n === 'FILE.OPEN_READ') this.setInt(f, P[2], 'w', (this.files.get(name) ?? '').length);
+      return;
+    }
+    if (n === 'FILE.WRITE_TEXT') {
+      const h = this.fh.get(I(0, 'h'));
+      if (!h?.write) throw new Error('쓰기로 열지 않은 파일에 썼어요');
+      this.files.set(h.name, (this.files.get(h.name) ?? '') + this.str(f, P[2]) + '\n');
+      return;
+    }
+    if (n === 'FILE.READ_TEXT' || n === 'FILE.READ_VALUE') {
+      const h = this.fh.get(I(0, 'h'));
+      if (!h || h.write) throw new Error('읽기로 열지 않은 파일을 읽었어요');
+      const all = this.files.get(h.name) ?? '';
+      const end = all.indexOf('\n', h.pos);
+      const line = all.slice(h.pos, end < 0 ? all.length : end);
+      h.pos = end < 0 ? all.length : end + 1;
+      if (n === 'FILE.READ_TEXT') this.setStr(f, P[3], line.slice(0, I(2, 'h')));
+      else this.setFloat(f, P[2], parseFloat(line) || 0);
+      return;
+    }
+    if (n === 'FILE.CLOSE') {
+      this.fh.delete(I(0, 'h'));
+      return;
+    }
+    if (n === 'FILE.REMOVE') {
+      this.files.delete(this.str(f, P[0]));
+      return;
+    }
+
     // 장치 명령 — 기록, 읽기는 sensor()
     if (n === 'INPUT_DEVICE.READY_SI') {
       const port = I(1, 'b');

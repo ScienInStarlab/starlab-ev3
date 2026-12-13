@@ -89,7 +89,7 @@ function terms(el: Element, target: string, ctx: Ctx): Term[] {
       const t = kid(c, 'Terminal');
       if (!t) continue;
       const v = c.getAttribute('ConfiguredValue');
-      out.push(term(t, true, v === null ? undefined : v, target, ctx));
+      out.push(keep(term(t, true, v === null ? undefined : v, target, ctx), c));
     }
   }
   return out;
@@ -174,7 +174,7 @@ function loop(el: Element, ctx: Ctx): LoopNode {
     } else if (n.endsWith('Tunnel')) l.tunnels.push(tunnel(c));
     else if (n !== 'Terminal') rest.push(c);
   }
-  l.body = diagram(l.body.id, rest, ctx);
+  l.body = keep(diagram(l.body.id, rest, ctx), el);
   return keep(l, el);
 }
 
@@ -218,7 +218,7 @@ export function parseProgram(file: string, text: string): Program {
   const p: Program = {
     file,
     name: file.replace(/\.ev3p$/i, ''),
-    root: diagram(root.getAttribute('Name') || '__RootDiagram__', kids(root), ctx),
+    root: keep(diagram(root.getAttribute('Name') || '__RootDiagram__', kids(root), ctx), root),
   };
   if (ctx.version) p.version = ctx.version;
   return keep(p, doc.documentElement);

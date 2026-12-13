@@ -334,3 +334,31 @@ html.in-project #app { height: 100vh; }
 .log summary { cursor: pointer; color: var(--muted); }
 .log ol { list-style: none; margin: 8px 0 0; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; max-height: 260px; overflow-y: auto; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .log li.bad { color: #b91c1c; }
+
+/* 4단계 — 값 고치기 · 저장 */
+.proj-btns { display: flex; align-items: center; justify-content: space-between; }
+.btn-save { opacity: .6; }
+.btn-save.on { opacity: 1; background: #2563eb; border-color: #2563eb; color: #fff; }
+.ptable .pe { width: 100%; min-width: 0; }
+
+/* 4-2 고치기 */
+.editbar { display: flex; align-items: center; margin-left: 12px; }
+.editbar .btn { margin-left: 6px; }
+.editbar .btn[disabled] { opacity: .45; cursor: default; }
+.wire-pick { display: block; margin-top: 4px; max-width: 100%; font-size: 12px; }
+.case-adds .btn { margin: 0 6px 6px 0; }
+.add-prog { margin: 4px 12px 8px; }
+.blk.movable, .frame { cursor: grab; }
+.dragging-blk { opacity: .75; cursor: grabbing; }
+.frame.sel > rect:first-child { stroke: #2563eb; stroke-width: 3; }
+.pal-back { position: fixed; inset: 0; background: rgba(15, 23, 42, .35); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; }
+.pal { background: #fff; border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.25); width: 720px; max-width: 100%; max-height: 84vh; display: flex; flex-direction: column; padding: 14px 16px; }
+.pal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.pal > .input { margin-bottom: 8px; }
+.pal-list { overflow: auto; }
+.pal-fam { font-size: 14px; margin: 12px 0 6px; padding-left: 8px; border-left: 4px solid; }
+.pal-group { display: flex; align-items: flex-start; padding: 4px 0; border-bottom: 1px solid #f1f5f9; }
+.pal-gname { width: 110px; flex: none; font-size: 13px; color: #475569; padding-top: 5px; }
+.pal-btns { display: flex; flex-wrap: wrap; }
+.pal-item { margin: 0 6px 6px 0; border: 1px solid #e2e8f0; border-left: 4px solid; border-radius: 6px; background: #f8fafc; padding: 4px 8px; font-size: 13px; cursor: pointer; }
+.pal-item:hover { background: #eef2ff; }

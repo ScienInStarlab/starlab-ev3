@@ -1,0 +1,128 @@
+// 새 프로젝트 · 새 프로그램 — EV3 Lab 파일과 같은 꼴(파일 형식 사실 정보)로 직접 만든다.
+// LEGO 가 만든 활동 파일(Activity.x3a · 서명 포함)은 넣지 않는다 → docs/findings.md
+import { buildProject, type Ev3Project, type ProgramEntry } from './project';
+import { escAttr } from './save';
+import { escapeName } from './edit';
+
+const BOM = '﻿';
+const SEQ_T = 'NationalInstruments:SourceModel:DataTypes:X3SequenceWireDataType';
+const enc = new TextEncoder();
+const dec = new TextDecoder('utf-8');
+
+export function programXml(): string {
+  return `${BOM}<?xml version="1.0" encoding="utf-8"?>
+<SourceFile Version="1.0.2.10" xmlns="http://www.ni.com/SourceModel.xsd">
+    <Namespace Name="Project">
+        <VirtualInstrument IsTopLevel="false" IsReentrant="false" Version="1.0.2.0" OverridingModelDefinitionType="X3VIDocument" xmlns="http://www.ni.com/VirtualInstrument.xsd">
+            <FrontPanel>
+                <fpruntime:FrontPanelCanvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:fpruntime="clr-namespace:NationalInstruments.LabVIEW.FrontPanelRuntime;assembly=NationalInstruments.LabVIEW.FrontPanelRuntime" xmlns:Model="clr-namespace:NationalInstruments.SourceModel.Designer;assembly=NationalInstruments.SourceModel" x:Name="FrontPanel" Model:DesignerSurfaceProperties.CanSnapToObjects="True" Model:DesignerSurfaceProperties.SnapToObjects="True" Model:DesignerSurfaceProperties.ShowSnaplines="True" Model:DesignerSurfaceProperties.ShowControlAdorners="True" Width="640" Height="480" />
+            </FrontPanel>
+            <BlockDiagram Name="__RootDiagram__">
+                <StartBlock Id="n1" Bounds="0 0 70 91" Target="X3\\.Lib:StartBlockTest">
+                    <ConfigurableMethodTerminal>
+                        <Terminal Id="Result" Direction="Output" DataType="Boolean" Hotspot="0.5 1" Bounds="0 0 0 0" />
+                    </ConfigurableMethodTerminal>
+                    <Terminal Id="SequenceOut" Direction="Output" DataType="${SEQ_T}" Hotspot="1 0.5" Bounds="52 33 18 18" />
+                </StartBlock>
+            </BlockDiagram>
+        </VirtualInstrument>
+    </Namespace>
+</SourceFile>`;
+}
+
+function progRef(file: string): string {
+  return `<SourceFileReference StoragePath="${escAttr(file)}" RelativeStoragePath="${escAttr(file)}" OverridingDocumentTypeIdentifier="X3VIDocument" DocumentTypeIdentifier="NationalInstruments.LabVIEW.VI.Modeling.VirtualInstrument" Name="${escAttr(escapeName(file))}" Bindings="Envoy,DefinitionReference,SourceFileReference,X3VIDocument" />`;
+}
+
+const EXT = (name: string) => `<DefinitionReference DocumentTypeIdentifier="NationalInstruments.ExternalFileSupport.Modeling.ExternalFileType" Name="${name}" Bindings="Envoy,DefinitionReference,EmbeddedReference,ProjectItemDragDropDefaultService" />`;
+const EXT_NS = (name: string) => `    <Namespace Name="${name}">
+        <ExternalFile xmlns="http://www.ni.com/ExternalFile.xsd">
+            <RelativeStoragePath>${name}</RelativeStoragePath>
+            <StoragePath></StoragePath>
+        </ExternalFile>
+    </Namespace>`;
+const LOADER = (name: string, raw: string) => `    <Namespace Name="${name}">
+        <LoaderDefinition xmlns="http://www.ni.com/LoaderDefinition.xsd">
+            <Type>FolderLoaderDefinition</Type>
+            <Name>${raw}</Name>
+            <Location />
+        </LoaderDefinition>
+    </Namespace>`;
+
+export function projectXml(programs: string[]): string {
+  return `${BOM}<?xml version="1.0" encoding="utf-8"?>
+<SourceFile Version="1.0.2.10" xmlns="http://www.ni.com/SourceModel.xsd">
+    <Namespace Name="Default">
+        <Project xmlns="http://www.ni.com/Project.xsd">
+            <Target DocumentTypeIdentifier="VIVMTarget" Name="VI\\ Virtual\\ Machine">
+                <ProjectReference ReferenceName="NationalInstruments.VI.VirtualMachine.Runtime, Version=0.0.0.0" ReferencePath="" />
+                <ProjectReference ReferenceName="NationalInstruments.LabVIEW.CoreRuntime, Version=0.0.0.0" ReferencePath="" />
+${programs.map((p) => '                ' + progRef(p)).join('\n')}
+                <DefinitionReference DocumentTypeIdentifier="NationalInstruments.X3.App.X3FolderLoaderDefinition" Name="vi\\.lib_" Bindings="Envoy,DefinitionReference,EmbeddedReference" />
+                ${EXT('___ProjectTitle')}
+                ${EXT('___CopyrightYear')}
+                <DefinitionReference DocumentTypeIdentifier="NationalInstruments.X3.App.X3FolderLoaderDefinition" Name="vi\\.lib_PBR" Bindings="Envoy,DefinitionReference,EmbeddedReference" />
+            </Target>
+            <ProjectSettings>
+                <NamedGlobalData xmlns="http://www.ni.com/X3NamedGlobalData.xsd" />
+                <DaisyChainMode On="False" xmlns="http://www.ni.com/X3ProjectPropertiesModel.xsd" />
+            </ProjectSettings>
+        </Project>
+    </Namespace>
+    <Namespace Name="VI\\ Virtual\\ Machine">
+        <VIVMTarget xmlns="http://www.ni.com/VIVMTarget.xsd" />
+    </Namespace>
+${LOADER('vi\\.lib_', 'vi.lib_')}
+${EXT_NS('___ProjectTitle')}
+${EXT_NS('___CopyrightYear')}
+${LOADER('vi\\.lib_PBR', 'vi.lib_PBR')}
+</SourceFile>`;
+}
+
+/** 빈 프로젝트 — 시작 블록 하나 있는 Program */
+export function newProject(title = '새 프로젝트'): Ev3Project {
+  const files = new Map<string, Uint8Array>();
+  files.set('Project.lvprojx', enc.encode(projectXml(['Program.ev3p'])));
+  files.set('Program.ev3p', enc.encode(programXml()));
+  files.set('___ProjectTitle', enc.encode(title));
+  files.set('___CopyrightYear', enc.encode(String(new Date().getFullYear())));
+  const p = buildProject(files, `${title}.ev3`);
+  p.title = title;
+  p.dirty = true;
+  return p;
+}
+
+/** 프로젝트에 새 프로그램 넣기 — Project.lvprojx 목록에도 */
+export function addProgram(proj: Ev3Project, name: string): ProgramEntry {
+  const clean = name.trim().replace(/[\\/:*?"<>|]/g, '_');
+  if (!clean) throw new Error('프로그램 이름을 넣어 주세요');
+  const file = clean + '.ev3p';
+  if (proj.files.has(file)) throw new Error('같은 이름의 프로그램이 있어요');
+  proj.files.set(file, enc.encode(programXml()));
+  const lv = proj.files.get('Project.lvprojx');
+  if (lv) {
+    const t = dec.decode(lv);
+    // 마지막 프로그램 참조 뒤, 없으면 </Target> 앞
+    const refs = [...t.matchAll(/^([ \t]*)<SourceFileReference [^>]*\.ev3p"[^>]*\/>/gm)];
+    let out: string;
+    if (refs.length) {
+      const last = refs[refs.length - 1];
+      const at = last.index! + last[0].length;
+      const nl = t.includes('\r\n') ? '\r\n' : '\n';
+      out = t.slice(0, at) + nl + last[1] + progRef(file) + t.slice(at);
+    } else {
+      const at = t.indexOf('</Target>');
+      if (at < 0) throw new Error('Project.lvprojx 를 고칠 수 없어요');
+      let s = at;
+      while (s > 0 && /[ \t]/.test(t[s - 1])) s--;
+      const ind = t.slice(s, at) + '    ';
+      out = t.slice(0, s) + ind + progRef(file) + '\n' + t.slice(s);
+    }
+    proj.files.set('Project.lvprojx', enc.encode(out));
+  }
+  // 파일 순서: 새 프로그램은 맨 뒤 — 다시 읽음
+  const re = buildProject(proj.files, proj.fileName);
+  proj.programs = re.programs;
+  proj.dirty = true;
+  return proj.programs.find((e) => e.file === file)!;
+}

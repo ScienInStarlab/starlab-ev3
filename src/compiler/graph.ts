@@ -64,8 +64,12 @@ export class Graph {
     this.typeSlots(root);
   }
 
+  /** 다이어그램마다 고유 번호 — 파일 안에 같은 Id 의 칸이 둘 있을 수 있음(EV3 Lab 복사 붙여넣기) */
+  private dno = new Map<Diagram, number>();
   private key(d: Diagram, w: string): string {
-    return d.id + '\u0001' + w;
+    let k = this.dno.get(d);
+    if (k === undefined) this.dno.set(d, (k = this.dno.size));
+    return k + '\u0001' + w;
   }
   private find(k: string): string {
     let p = this.parent.get(k) ?? k;
@@ -113,7 +117,7 @@ export class Graph {
         const keys: string[] = [];
         for (const l of t.links) {
           // side = 구조 Id(바깥 다이어그램) 또는 안쪽 다이어그램 Id
-          const dd = l.side === n.id ? d : this.diagById.get(l.side);
+          const dd = l.side === n.id ? d : n.kind === 'loop' ? (n.body.id === l.side ? n.body : this.diagById.get(l.side)) : n.cases.find((c) => c.id === l.side);
           if (dd && l.wire) keys.push(this.key(dd, l.wire));
         }
         for (let i = 1; i < keys.length; i++) this.union(keys[0], keys[i]);

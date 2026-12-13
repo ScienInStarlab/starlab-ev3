@@ -12,12 +12,13 @@ interface Action {
 
 export interface HomeActions {
   openFile(): void;
+  newProject(): void;
   connect(): void;
 }
 
 const actions = (a: HomeActions): Action[] => [
-  { icon: '📂', title: '파일 열기', desc: '.ev3 프로젝트를 열어 프로그램을 봐요', run: a.openFile },
-  { icon: '✚', title: '새 프로젝트', desc: '빈 프로젝트를 만들어요', stage: '4단계에서 열려요' },
+  { icon: '📂', title: '파일 열기', desc: '.ev3 프로젝트를 열어 보고 · 고치고 · 실행해요', run: a.openFile },
+  { icon: '✚', title: '새 프로젝트', desc: '빈 프로젝트를 만들어 블록을 넣어요', run: a.newProject },
   { icon: '🔌', title: '브릭 연결', desc: 'USB 또는 블루투스로 EV3 를 연결해요', run: a.connect },
 ];
 

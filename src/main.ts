@@ -1,5 +1,6 @@
 import './style.css';
-import { readProject } from './ev3file/project';
+import { readProject, type Ev3Project } from './ev3file/project';
+import { newProject } from './ev3file/template';
 import { detectSupport } from './support';
 import { h } from './ui/dom';
 import { header } from './ui/header';
@@ -43,15 +44,19 @@ async function openFile(f: File) {
     return;
   }
   try {
-    const proj = await readProject(await f.arrayBuffer(), f.name);
-    show(projectView(proj, goHome, { support, toast }), true);
+    showProject(await readProject(await f.arrayBuffer(), f.name));
   } catch (e) {
     toast((e as Error).message || '파일을 열 수 없어요.');
   }
 }
 
+function showProject(proj: Ev3Project, start?: string) {
+  show(projectView(proj, goHome, { support, toast, start, reopen: (s) => showProject(proj, s) }), true);
+}
+
 const actions = {
   openFile: () => pickFile(openFile),
+  newProject: () => showProject(newProject('새 프로젝트')),
   connect: () => show(brickView({ support, onBack: goHome, toast })),
 };
 
@@ -66,3 +71,17 @@ if (/[?&]sim=brick\b/.test(location.search)) {
   connect('sim').catch((e) => toast((e as Error).message));
 }
 else goHome();
+
+// 오프라인 캐시(배포판에서만 — 개발 서버에서는 고친 것이 바로 보이게)
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js?v=${encodeURIComponent(__APP_VERSION__)}`)
+      .then(async (reg) => {
+        await navigator.serviceWorker.ready;
+        const urls = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin));
+        (reg.active ?? navigator.serviceWorker.controller)?.postMessage({ cache: [location.href.split('#')[0].split('?')[0], ...urls] });
+      })
+      .catch(() => {});
+  });
+}

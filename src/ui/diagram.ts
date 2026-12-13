@@ -2,7 +2,7 @@
 import { lookupBlock, type Family } from '../blocks/registry';
 import { paramViews } from '../blocks/format';
 import { layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
-import type { BlockNode, Program, SwitchNode } from '../model/types';
+import type { BlockNode, LoopNode, Node, Program, SwitchNode } from '../model/types';
 import { h } from './dom';
 import { s } from './svg';
 
@@ -33,15 +33,32 @@ export interface DiagramView {
   mark(blocks: ReadonlySet<BlockNode>): void;
   /** 블록이 화면 가운데 오게 */
   reveal(b: BlockNode): void;
+  /** 모델이 바뀐 뒤 다시 그림(보는 자리 · 고른 블록 그대로) */
+  refresh(): void;
+  view(): ViewState;
+  /** 루프 · 스위치 고름 표시 */
+  selectStruct(n: LoopNode | SwitchNode | null): void;
 }
 
 export interface DiagramOptions {
   myBlocks: ReadonlySet<string>;
   onSelect(b: BlockNode | null): void;
   onOpenMyBlock(name: string): void;
+  /** 루프 · 스위치 틀을 눌렀을 때 */
+  onSelectStruct?(n: LoopNode | SwitchNode): void;
+  /** 고치기 — 블록 · 틀을 끌어 옮기면(그림 단위) */
+  onMove?(n: Node, dx: number, dy: number): void;
+  /** 처음 보기 자리(다시 그릴 때 그대로) */
+  view?: { vx: number; vy: number; k: number };
 }
 
-function caseLabel(sw: SwitchNode, pattern: string): string {
+export interface ViewState {
+  vx: number;
+  vy: number;
+  k: number;
+}
+
+export function caseLabel(sw: SwitchNode, pattern: string): string {
   if (sw.dataType === 'Boolean') return pattern === 'True' ? '✓ 참' : pattern === 'False' ? '✗ 거짓' : pattern;
   if (sw.dataType === 'String') return `"${pattern}"`;
   return pattern;
@@ -100,6 +117,36 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     apply();
   }
 
+  /** 끌어 옮기기 — 화면에서는 바로 따라오고, 놓으면 onMove */
+  function draggable(g: SVGGElement, node: Node, base: [number, number]) {
+    if (!opt.onMove) return;
+    g.classList.add('movable');
+    g.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      const sx = e.clientX, sy = e.clientY;
+      let moved = false;
+      const mv = (ev: PointerEvent) => {
+        const dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
+        if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
+        moved = true;
+        g.setAttribute('transform', `translate(${base[0] + dx} ${base[1] + dy})`);
+        g.classList.add('dragging-blk');
+      };
+      const up = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', mv);
+        window.removeEventListener('pointerup', up);
+        if (!moved) return;
+        const stop = (x: Event) => x.stopPropagation();
+        g.addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => g.removeEventListener('click', stop, { capture: true }), 0);
+        opt.onMove!(node, Math.round((ev.clientX - sx) / k), Math.round((ev.clientY - sy) / k));
+      };
+      window.addEventListener('pointermove', mv);
+      window.addEventListener('pointerup', up);
+    });
+  }
+
   function drawBlock(pb: PlacedBlock): SVGGElement {
     const b = pb.node;
     const info = lookupBlock(b.target, opt.myBlocks);
@@ -139,13 +186,29 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       opt.onOpenMyBlock(info.myBlock!);
     });
     blockEls.set(b, g);
+    // 루프 조건 · 반복 횟수 블록은 루프에 붙어 있어 옮기지 않음
+    if (pb.role !== 'index' && pb.role !== 'stop') draggable(g, b, [x, y]);
     return g;
+  }
+
+  function frameClick(g: SVGGElement, n: LoopNode | SwitchNode) {
+    frameEls.set(n, g);
+    g.addEventListener('click', (e) => {
+      if (e.target !== g.firstChild) return;
+      e.stopPropagation();
+      select(null);
+      selectStruct(n);
+      opt.onSelectStruct?.(n);
+    });
   }
 
   function drawSwitch(ps: PlacedSwitch, layer: SVGGElement) {
     const { x, y, w, h: hh } = ps.abs;
     const sw = ps.node;
-    layer.append(s('rect', { class: 'sw', x, y, width: w, height: hh, rx: 8 }));
+    const fg = s('g', { class: 'frame', transform: `translate(${x} ${y})` }, s('rect', { class: 'sw', x: 0, y: 0, width: w, height: hh, rx: 8 }));
+    frameClick(fg, sw);
+    draggable(fg, sw, [x, y]);
+    layer.append(fg);
     for (const c of ps.cases) {
       layer.append(s('rect', { class: 'sw-case', x: c.abs.x, y: c.abs.y, width: c.abs.w, height: c.abs.h, rx: 4 }));
       if (sw.flat) layer.append(s('text', { class: 'sw-pat', x: c.abs.x + 4, y: c.abs.y + 12 }, caseLabel(sw, c.c.pattern) + (c.c.id === sw.defaultCase ? ' (기본)' : '')));
@@ -176,6 +239,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   function render() {
     L = layoutProgram(p, { shownCase });
     blockEls.clear();
+    frameEls.clear();
     svg.textContent = '';
     const frames = s('g');
     const wiresG = s('g', { class: 'wires' });
@@ -184,8 +248,11 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const structs = [
       ...L.loops.map((l) => ({ d: l.depth, f: () => {
         const { x, y, w, h: hh } = l.abs;
-        frames.append(s('rect', { class: 'loop', x, y, width: w, height: hh, rx: 10 }));
-        if (l.node.interrupt) frames.append(s('text', { class: 'loop-name', x: x + 10, y: y - 4 }, `반복 ${l.node.interrupt}`));
+        const g = s('g', { class: 'frame', transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }));
+        if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
+        frameClick(g, l.node);
+        draggable(g, l.node, [x, y]);
+        frames.append(g);
       } })),
       ...L.switches.map((sw) => ({ d: sw.depth, f: () => drawSwitch(sw, frames) })),
     ].sort((a, b) => a.d - b.d);
@@ -212,9 +279,17 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     svg.append(frames, wiresG, nodes);
     if (selected) select(selected);
     for (const b of marked) blockEls.get(b)?.classList.add('blk-err');
+    if (selStruct) frameEls.get(selStruct)?.classList.add('sel');
   }
 
   let marked: ReadonlySet<BlockNode> = new Set();
+  const frameEls = new Map<LoopNode | SwitchNode, SVGGElement>();
+  let selStruct: LoopNode | SwitchNode | null = null;
+  function selectStruct(n: LoopNode | SwitchNode | null) {
+    if (selStruct) frameEls.get(selStruct)?.classList.remove('sel');
+    selStruct = n;
+    if (n) frameEls.get(n)?.classList.add('sel');
+  }
   function mark(bs: ReadonlySet<BlockNode>) {
     for (const b of marked) blockEls.get(b)?.classList.remove('blk-err');
     marked = bs;
@@ -277,6 +352,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   }, { passive: false });
   wrap.addEventListener('click', () => {
     select(null);
+    selectStruct(null);
     opt.onSelect(null);
   });
   wrap.addEventListener('keydown', (e) => {
@@ -294,6 +370,9 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
 
   render();
   new ResizeObserver(() => apply()).observe(wrap);
-  requestAnimationFrame(fit);
-  return { el: wrap, select, fit, mark, reveal };
+  if (opt.view) {
+    ({ vx, vy, k } = opt.view);
+    requestAnimationFrame(apply);
+  } else requestAnimationFrame(fit);
+  return { el: wrap, select, fit, mark, reveal, refresh: render, view: () => ({ vx, vy, k }), selectStruct };
 }

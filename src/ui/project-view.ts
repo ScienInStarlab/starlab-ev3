@@ -3,11 +3,17 @@ import { familyKo, lookupBlock } from '../blocks/registry';
 import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
-import type { BlockNode } from '../model/types';
+import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
+import { connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { addProgram } from '../ev3file/template';
+import { openPalette } from './palette';
+import { caseLabel } from './diagram';
 import type { Support } from '../support';
 import { diagramView, type DiagramView, FAMILY_COLOR } from './diagram';
 import { add, h, put } from './dom';
 import { runPanel } from './run-panel';
+import { paramEditor } from './param-edit';
+import { saveProject, setParam } from '../ev3file/save';
 
 const VAR_TYPE: Record<string, string> = {
   X3Numeric: '숫자',
@@ -35,6 +41,10 @@ function statBox(st: SupportStats, label: string): HTMLElement {
 export interface ProjectViewOptions {
   support?: Support;
   toast?(msg: string): void;
+  /** 처음 열 프로그램 파일 */
+  start?: string;
+  /** 같은 프로젝트로 화면을 다시 만듦(프로그램 목록이 바뀌었을 때) */
+  reopen?(start: string): void;
 }
 
 export function projectView(proj: Ev3Project, onClose: () => void, opts: ProjectViewOptions = {}): HTMLElement {
@@ -51,11 +61,47 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
 
   let current: ProgramEntry | undefined;
   let dv: DiagramView | null = null;
+  const fileLabel = h('div', { class: 'proj-file' }, proj.fileName);
+  const saveBtn = h('button', { type: 'button', class: 'btn btn-sm btn-save', title: '.ev3 파일로 저장 (⌘/Ctrl + S)' }, '💾 저장') as HTMLButtonElement;
+  const guard = (e: BeforeUnloadEvent) => {
+    if (!proj.dirty) return;
+    e.preventDefault();
+    e.returnValue = '';
+  };
+  window.addEventListener('beforeunload', guard);
+  const showDirty = () => {
+    saveBtn.classList.toggle('on', !!proj.dirty);
+    fileLabel.textContent = proj.fileName + (proj.dirty ? ' · 저장 안 함' : '');
+  };
+  const doSave = async () => {
+    try {
+      const n = await saveProject(proj);
+      if (n) (opts.toast ?? alert)(`저장했어요: ${n}`);
+    } catch (e) {
+      (opts.toast ?? alert)((e as Error).message || '저장하지 못했어요.');
+    }
+    showDirty();
+  };
+  saveBtn.addEventListener('click', doSave);
+  const keys = (e: KeyboardEvent) => {
+    if (!root.isConnected) return document.removeEventListener('keydown', keys);
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      doSave();
+    }
+  };
+  document.addEventListener('keydown', keys);
   /** 마지막 컴파일 오류(프로그램을 바꿔 열어도 빨간 표시) */
   let problems: Problem[] = [];
   const markProblems = () => {
     if (!dv || !current) return;
     dv.mark(new Set(problems.filter((p) => p.program === current!.file && p.ref).map((p) => p.ref!)));
+  };
+  /** 값을 바꾸면 지난 컴파일 오류 표시는 지움 */
+  const problemsStale = () => {
+    if (!problems.length) return;
+    problems = [];
+    markProblems();
   };
   const run = runPanel({
     proj,
@@ -75,6 +121,113 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   });
   title.append(run.el);
   const items = new Map<ProgramEntry, HTMLElement>();
+
+  // ── 고치기(블록 넣기 · 삭제 · 되돌리기)
+  /** 고른 것 — 블록 · 루프 · 스위치 */
+  let picked: Node | null = null;
+  const undo: { entry: ProgramEntry; bytes: Uint8Array }[] = [];
+  const say = opts.toast ?? ((m: string) => alert(m));
+  const addBtn = h('button', { type: 'button', class: 'btn btn-sm', title: '고른 블록 뒤에 넣어요 (안 고르면 맨 끝)' }, '＋ 블록 넣기') as HTMLButtonElement;
+  const delBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: '고른 블록 삭제 (Delete)', disabled: true }, '🗑 삭제') as HTMLButtonElement;
+  const undoBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: '되돌리기 (⌘/Ctrl + Z)', disabled: true }, '↶ 되돌리기') as HTMLButtonElement;
+  title.append(h('div', { class: 'editbar' }, addBtn, delBtn, undoBtn));
+  const setPicked = (n: Node | null) => {
+    picked = n;
+    delBtn.disabled = !n || (n.kind === 'block' && (n.tag === 'StartBlock' || !current || !findNode(current, n.id)));
+  };
+  /** 고치기 하나 — 실패하면 아무것도 바뀌지 않음 */
+  function edit(f: () => string | void, after?: (id: string | void) => void) {
+    if (!current?.program) return;
+    const before = proj.files.get(current.file)!;
+    try {
+      const r = f();
+      undo.push({ entry: current, bytes: before });
+      if (undo.length > 100) undo.shift();
+      undoBtn.disabled = false;
+      problemsStale();
+      showDirty();
+      redraw();
+      after?.(r);
+    } catch (e) {
+      say(e instanceof EditError ? e.message : `고치지 못했어요: ${(e as Error).message}`);
+      if (!(e instanceof EditError)) console.error(e);
+    }
+  }
+  function redraw(selectId?: string) {
+    if (!current) return;
+    const view = dv?.view();
+    open(current, false, view);
+    if (selectId) {
+      const n = findNode(current, selectId);
+      if (n && n.kind === 'block') {
+        dv?.select(n);
+        showBlock(n);
+        setPicked(n);
+      }
+    }
+  }
+  function findNode(e: ProgramEntry, id: string): Node | undefined {
+    const walk = (nodes: Node[]): Node | undefined => {
+      for (const n of nodes) {
+        if (n.id === id && n.kind !== 'seq') return n;
+        if (n.kind === 'loop') {
+          const r = walk(n.body.nodes);
+          if (r) return r;
+        } else if (n.kind === 'switch') for (const c of n.cases) {
+          const r = walk(c.nodes);
+          if (r) return r;
+        }
+      }
+      return undefined;
+    };
+    return e.program ? walk(e.program.root.nodes) : undefined;
+  }
+  function insert(where: Where | null, title = '넣을 블록 고르기') {
+    if (!current?.program) return;
+    openPalette(title, (thing: NewThing) =>
+      edit(() => {
+        const e = current!;
+        if (where) return insertAt(proj, e, where, thing);
+        const after = picked && picked.kind !== 'seq' ? picked : lastInChain(e.program!);
+        if (!after) throw new EditError('넣을 자리가 없어요 — 시작 블록이 없는 프로그램이에요');
+        return insertAfter(proj, e, after, thing);
+      }, (id) => {
+        if (typeof id === 'string') redraw(id);
+      }),
+    );
+  }
+  addBtn.addEventListener('click', () => insert(null));
+  const doDelete = () => {
+    const n = picked;
+    if (!n || delBtn.disabled) return;
+    edit(() => deleteNode(proj, current!, n), () => setPicked(null));
+  };
+  delBtn.addEventListener('click', doDelete);
+  const doUndo = () => {
+    const u = undo.pop();
+    if (!u) return;
+    restore(proj, u.entry, u.bytes);
+    undoBtn.disabled = !undo.length;
+    problemsStale();
+    showDirty();
+    setPicked(null);
+    if (u.entry === current) redraw();
+    else open(u.entry);
+  };
+  undoBtn.addEventListener('click', doUndo);
+  const editKeys = (e: KeyboardEvent) => {
+    if (!root.isConnected) return document.removeEventListener('keydown', editKeys);
+    const t = e.target as HTMLElement;
+    if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      doUndo();
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && picked) {
+      e.preventDefault();
+      doDelete();
+    }
+  };
+  document.addEventListener('keydown', editKeys);
 
   // ── 왼쪽 목록
   const all = supportStats(proj);
@@ -96,12 +249,27 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     n ? h('details', { class: 'sec', open }, h('summary', {}, `${name} `, h('span', { class: 'count' }, String(n))), body) : null;
   add(side, 
     h('div', { class: 'proj-head' },
-      h('button', { type: 'button', class: 'btn btn-sm btn-ghost back', onclick: onClose }, '← 처음으로'),
+      h('div', { class: 'proj-btns' },
+        h('button', { type: 'button', class: 'btn btn-sm btn-ghost back', onclick: () => { if (!proj.dirty || confirm('저장하지 않은 수정이 있어요. 그래도 나갈까요?')) { window.removeEventListener('beforeunload', guard); onClose(); } } }, '← 처음으로'),
+        saveBtn,
+      ),
       h('h1', { class: 'proj-title', title: proj.fileName }, proj.title),
-      h('div', { class: 'proj-file' }, proj.fileName),
+      fileLabel,
     ),
     statBox(all, '이 프로젝트 지원률'),
     section('프로그램', programs.length, listOf(programs)),
+    h('button', { type: 'button', class: 'btn btn-sm btn-ghost add-prog', onclick: () => {
+      const name = prompt('새 프로그램 이름', `Program ${proj.programs.filter((x) => !x.myBlock).length + 1}`);
+      if (!name) return;
+      try {
+        const e = addProgram(proj, name);
+        window.removeEventListener('beforeunload', guard);
+        if (opts.reopen) opts.reopen(e.file);
+        else open(e);
+      } catch (err) {
+        say((err as Error).message);
+      }
+    } }, '＋ 새 프로그램'),
     section('내 블록', blocks.length, listOf(blocks)),
     section('변수', proj.variables.length,
       h('ul', { class: 'list plain' }, ...proj.variables.map((v) => h('li', {}, h('span', {}, v.name), h('span', { class: 'muted' }, VAR_TYPE[v.type] ?? v.type))))),
@@ -137,7 +305,17 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       info.why ? h('p', { class: 'warn' }, info.why) : null,
       h('p', { class: 'd-sum' }, summary(b, mine)),
       ins.length ? h('h3', {}, '설정 값') : null,
-      ins.length ? h('table', { class: 'ptable' }, ...ins.map((p) => h('tr', {}, h('th', {}, p.label), h('td', { class: p.wired ? 'wired' : '' }, p.text || '—')))) : null,
+      ins.length ? h('table', { class: 'ptable' }, ...ins.map((p) => {
+        const t = b.terms.find((x) => x.param && x.id === p.id);
+        const ed = t && current ? paramEditor(p, t, (v) => {
+          setParam(proj, current!, t, v);
+          dv?.refresh();
+          showDirty();
+          problemsStale();
+        }) : null;
+        const wp = t ? wirePick(b, t) : null;
+        return h('tr', {}, h('th', {}, p.label), h('td', { class: p.wired ? 'wired' : '' }, ed ?? (p.text || '—'), wp));
+      })) : null,
       outs.length ? h('h3', {}, '내보내는 값') : null,
       outs.length ? h('table', { class: 'ptable' }, ...outs.map((p) => h('tr', {}, h('th', {}, p.label), h('td', { class: 'muted' }, p.text || '쓰지 않음')))) : null,
       info.myBlock && info.supported
@@ -152,7 +330,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   }
 
   /** keepDetail: 오류 목록에서 왔으면 오른쪽 칸(오류 목록)을 그대로 둠 */
-  function open(e: ProgramEntry, keepDetail = false) {
+  function open(e: ProgramEntry, keepDetail = false, view?: { vx: number; vy: number; k: number }) {
+    if (e !== current) setPicked(null);
     if (current) items.get(current)?.classList.remove('on');
     current = e;
     items.get(e)?.classList.add('on');
@@ -167,7 +346,17 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     }
     dv = diagramView(e.program, {
       myBlocks: mine,
-      onSelect: (b) => (b ? showBlock(b) : showProgramInfo(e)),
+      view,
+      onSelect: (b) => {
+        setPicked(b);
+        if (b) showBlock(b);
+        else showProgramInfo(e);
+      },
+      onSelectStruct: (n) => {
+        setPicked(n);
+        showStruct(n);
+      },
+      onMove: (n, dx, dy) => edit(() => moveNode(proj, current!, n, dx, dy)),
       onOpenMyBlock: (name) => {
         const t = proj.programs.find((x) => x.myBlock && x.name === name);
         if (t) open(t);
@@ -176,9 +365,51 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     holder.append(dv.el);
     markProblems();
     if (!keepDetail) showProgramInfo(e);
+    setPicked(null);
   }
 
-  const first = programs[0] ?? proj.programs[0];
+  function showStruct(n: LoopNode | SwitchNode) {
+    const isLoop = n.kind === 'loop';
+    put(detail,
+      h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, '흐름')),
+      h('h2', {}, isLoop ? `반복${n.kind === 'loop' && n.interrupt ? ' ' + n.interrupt : ''}` : '조건 분기 (스위치)'),
+      h('p', { class: 'muted' }, isLoop ? '끝 조건은 루프 오른쪽 끝 블록을 눌러 바꿔요.' : '조건은 스위치 왼쪽 블록을 눌러 바꿔요.'),
+      h('h3', {}, '안에 블록 넣기'),
+      isLoop
+        ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => insert({ loopStart: n as LoopNode }, '루프 안 맨 앞에 넣을 블록') }, '＋ 루프 안 맨 앞에')
+        : h('div', { class: 'case-adds' }, ...(n as SwitchNode).cases.map((c) =>
+            h('button', { type: 'button', class: 'btn btn-sm', onclick: () => insert({ caseStart: n as SwitchNode, caseId: c.id }, `'${caseLabel(n as SwitchNode, c.pattern)}' 칸 맨 앞에 넣을 블록`) }, `＋ '${caseLabel(n as SwitchNode, c.pattern)}' 칸에`))),
+      h('p', { class: 'hint' }, '틀을 끌면 옮겨져요 · 위의 ＋ 블록 넣기는 이 틀 뒤에 넣어요 · 🗑 삭제는 안의 블록까지 지워요'),
+    );
+  }
+
+  /** 입력 칸에 이을 와이어 고르기 */
+  function wirePick(b: BlockNode, t: Term): HTMLElement | null {
+    if (!current?.program || t.type === 'seq') return null;
+    const outs = outputsFor(current.program, b, t);
+    if (!outs.length && !t.wire) return null;
+    const sel = h('select', { class: 'input input-sm wire-pick', title: '다른 블록의 값을 이 칸에 이어요' }) as HTMLSelectElement;
+    sel.append(h('option', { value: '' }, t.wire ? '🔌 이어짐 — 바꾸기' : '🔌 와이어 잇기…'));
+    if (t.wire) sel.append(h('option', { value: '-' }, '✂ 와이어 끊기'));
+    outs.forEach((o, i) => {
+      const info = lookupBlock(o.node.target, mine);
+      const pv = paramViews(o.node).find((x) => x.id === o.term.id);
+      sel.append(h('option', { value: String(i) }, `${info.name}${info.mode ? ' · ' + info.mode : ''} → ${pv?.label ?? o.term.id}`));
+    });
+    sel.addEventListener('change', () => {
+      const v = sel.value;
+      if (!v) return;
+      const keep = b.id;
+      if (v === '-') edit(() => disconnect(proj, current!, b, t), () => redraw(keep));
+      else {
+        const o = outs[Number(v)];
+        edit(() => wireConnect(proj, current!, o.node, o.term, b, t), () => redraw(keep));
+      }
+    });
+    return sel;
+  }
+
+  const first = proj.programs.find((x) => x.file === opts.start) ?? programs[0] ?? proj.programs[0];
   if (first) open(first);
   else holder.append(h('div', { class: 'empty' }, '이 프로젝트에는 프로그램이 없어요.'));
   return root;
