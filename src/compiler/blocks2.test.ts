@@ -7,6 +7,7 @@ import { setParam } from '../ev3file/save';
 import { newProject } from '../ev3file/template';
 import type { BlockNode } from '../model/types';
 import { compileProgram } from './compile';
+import { disasm } from './disasm';
 import { Vm } from './vm';
 
 function build(steps: [NewThing, Record<string, string>?][]): { proj: Ev3Project; e: ProgramEntry; ids: string[] } {
@@ -108,5 +109,33 @@ describe('2순위 블록', () => {
     const { proj, e } = build(things.map((t) => [t, /Message/.test(t.vix) && !/Bluetooth/.test(t.vix) ? { 'Message Title': t.vix.replace('.vix', '') } : undefined]));
     const r = compileProgram(proj, e.file);
     expect(r.errors.map((x) => x.text)).toEqual([]);
+  });
+});
+
+describe('매뉴얼 대조로 고친 것', () => {
+  const opsOf = (proj: Ev3Project, e: ProgramEntry) => {
+    const r = compileProgram(proj, e.file);
+    expect(r.errors.map((x) => x.text)).toEqual([]);
+    return disasm(r.rbf!).objs.flatMap((o) => o.code.map((x) => x.name));
+  };
+  it('모터 0초 · 0도 는 펌웨어로 보내지 않음(펌웨어는 0 = 계속 돎)', () => {
+    const { proj, e } = build([
+      [{ kind: 'block', vix: 'MotorTime.vix' }, { Seconds: '0' }],
+      [{ kind: 'block', vix: 'MotorDistance.vix' }, { Degrees: '0' }],
+      [{ kind: 'block', vix: 'MoveTime.vix' }, { Seconds: '-1' }],
+    ]);
+    const ops = opsOf(proj, e);
+    expect(ops).not.toContain('OUTPUT_TIME_SPEED');
+    expect(ops).not.toContain('OUTPUT_STEP_SPEED');
+    expect(ops).not.toContain('OUTPUT_TIME_SYNC');
+  });
+  it('모터 방향 바꾸기 · 센서 원래 값 블록', () => {
+    const { proj, e } = build([
+      [{ kind: 'block', vix: 'InvertMotor.vix' }],
+      [{ kind: 'block', vix: 'RawSensorValue.vix' }],
+    ]);
+    const ops = opsOf(proj, e);
+    expect(ops).toContain('OUTPUT_POLARITY');
+    expect(ops.some((x) => /GET_RAW/.test(x))).toBe(true);
   });
 });
