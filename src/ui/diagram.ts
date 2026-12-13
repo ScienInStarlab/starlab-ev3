@@ -126,6 +126,8 @@ export interface DiagramOptions {
   onSnapNext?(n: Node): void;
   /** 실행 순서 선 끊기 */
   onCutWire?(wireId: string): void;
+  /** 뒤 블록 n 은 그대로, 앞 블록들을 그 왼쪽에 붙임 */
+  onSnapPrev?(n: Node): void;
   /** 블록 안 칸(값 · 포트 · 모드)을 눌렀을 때 — at 은 그 칸의 화면 자리 */
   onSlot?(b: BlockNode, what: SlotHit, at: DOMRect): void;
   /** 처음 보기 자리(다시 그릴 때 그대로) */
@@ -417,9 +419,6 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) {
       const on = !!b.terms.find((t) => t.id === 'SequenceIn')?.wire;
       plug = s('path', { class: 'seq-plug' + (on ? ' on' : ''), d: 'M0 34 A8 8 0 0 1 0 50 Z' });
-      // 연결선으로 이어져 있으면 — 두 번 누르면 그 선을 끊음
-      const wid = b.terms.find((t) => t.id === 'SequenceIn')?.wire;
-      if (wid && opt.onCutWire && pb.role === undefined) leftZone = cutZone(wid, 42);
     }
     // 몸통(밝은 회색) + 위 색 띠(무리 색) — EV3 Lab 모양, 그림은 직접 그린 것
     const top = 15;
@@ -562,17 +561,16 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     });
   }
 
-  /** 블록 왼쪽(들어오는 곳) — 두 번 누르면 앞 블록과의 연결선을 끊음 */
-  function cutZone(wireId: string, cy: number): SVGElement {
-    const zone = s('rect', { class: 'seq-zone seq-cut', x: -10, y: cy - 16, width: 22, height: 32, fill: 'transparent' });
-    zone.append(s('title', {}, '두 번 누르면 앞 블록과의 연결선을 끊어요'));
-    zone.addEventListener('click', (e) => e.stopPropagation());
-    zone.addEventListener('pointerdown', (e) => e.stopPropagation());
-    zone.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      opt.onCutWire!(wireId);
-    });
-    return zone;
+  /** 이 실행 순서 선이 들어가는 뒤 블록(스위치면 스위치) — 선 끝 가까이 있는 것 */
+  function rearOf(wireId: string, pt: number[]): Node | undefined {
+    const near = (a: { x: number; y: number; h: number }) => Math.abs(a.x - pt[0]) < 30 && pt[1] >= a.y - 4 && pt[1] <= a.y + a.h + 4;
+    for (const pb of L.blocks) {
+      if (pb.role || !pb.node.terms.some((t) => t.id === 'SequenceIn' && t.wire === wireId) || !near(pb.abs)) continue;
+      if (pb.node.tag === 'PairedConfigurableMethodCall') return L.switches.find((x) => x.node.pairedId === pb.node.id)?.node ?? pb.node;
+      return pb.node;
+    }
+    for (const l of L.loops) if (l.node.terms.some((t) => t.id === 'SequenceIn' && t.wire === wireId) && near(l.abs)) return l.node;
+    return undefined;
   }
 
   /** 반복 · 스위치 오른쪽 끝 반원 홈 — 두 번 누르면 이어진 다음 블록을 딱 붙임 */
@@ -677,8 +675,6 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const g = s('g', { class: 'frame' + (reach.has(l.node.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }), ...brackets(w, hh));
         if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
         structTab(g, l.node, w);
-        const lin = l.node.terms.find((t) => t.id === 'SequenceIn');
-        if (lin?.wire && opt.onCutWire) g.append(cutZone(lin.wire, lin.rect.y + lin.rect.h / 2));
         g.append(s('rect', { class: 'frame-grab', x: 10, y: -8, width: Math.max(0, w - 20), height: 20 }));
         frameClick(g, l.node);
         draggable(g, l.node, [x, y], 12);
@@ -704,6 +700,20 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const lastL = w.lines[w.lines.length - 1];
         const last = lastL?.[lastL.length - 1];
         for (const pt of [first, last]) if (pt) joints.append(s('circle', { class: 'seq-joint', cx: pt[0], cy: pt[1], r: 6.5 }));
+        // 연결선이 보이면(떨어져 있으면) — 뒤 블록 쪽 점을 두 번 누르면 앞 블록들이 와서 붙음
+        const len = w.lines.reduce((n0, l) => n0 + l.slice(1).reduce((m, q, i) => m + Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), 0), 0);
+        const rear = last && len > 4 && opt.onSnapPrev ? rearOf(w.id, last) : undefined;
+        if (rear) {
+          const hit = s('circle', { class: 'seq-joint-hit', cx: last![0], cy: last![1], r: 11 });
+          hit.append(s('title', {}, '두 번 누르면 앞 블록들이 와서 붙어요'));
+          hit.addEventListener('pointerdown', (e) => e.stopPropagation());
+          hit.addEventListener('click', (e) => e.stopPropagation());
+          hit.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            opt.onSnapPrev!(rear);
+          });
+          joints.append(hit);
+        }
       }
       if (w.seq) {
         const vis = s('path', { class: 'wire-seq', d });

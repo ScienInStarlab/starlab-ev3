@@ -1527,6 +1527,63 @@ function putBefore(pe: ProgramEdit, a: {
   return true;
 }
 
+/**
+ * 뒤 블록 n 은 그대로 두고, 실행 순서로 이어진 앞 블록(과 그 앞에 이어진 블록들 모두)을 n 왼쪽에 딱 붙임.
+ * 앞이 반복 횟수 블록 · 스위치 칸 입구면 n 을 그쪽에 붙임. 바뀐 게 없으면 false
+ */
+export function snapPrev(proj: Ev3Project, entry: ProgramEntry, n: Node): boolean {
+  const pe = new ProgramEdit(proj, entry);
+  const place = pe.map.places.get(n);
+  if (!place) return false;
+  const d = place.diagram;
+  let head: Node = n;
+  if (n.kind === 'switch' && n.pairedId) head = d.nodes.find((x) => x.id === n.pairedId) ?? n;
+  const sin = seqInOf(head, d);
+  const w = sin && wireAt(d, sin.node, sin.term);
+  const src = w && endpoints(w)[0];
+  if (!sin || !src || (src.node === sin.node && src.term === sin.term)) return false;
+  const prev = d.nodes.find((x) => x.id === src.node);
+  if (!prev || prev.kind === 'seq' || prev.kind === 'comment' || prev.kind === 'other') {
+    // 반복 · 칸 맨 앞 — 그 자리는 못 움직이니 n 을 붙임
+    const pw = prevOf(pe.map.p, n);
+    return pw ? relocate(proj, entry, n, pw) : false;
+  }
+  const pr = pe.cur(prev);
+  const ot = 'terms' in prev ? prev.terms.find((t) => t.id === src.term) : undefined;
+  const py = pr.y + (ot ? ot.rect.y + ot.rect.h / 2 : 42);
+  const hr = pe.cur(head);
+  const dx = hr.x - (pr.x + pr.w);
+  const dy = hr.y + seqInY(head) - py;
+  if (!dx && !dy) return false;
+  // 앞으로 이어진 블록들 모두
+  const moved = new Set<string>();
+  let cur: Node | undefined = prev;
+  while (cur && !moved.has(cur.id)) {
+    const grp: Node[] = [cur];
+    let ch: Node = cur;
+    if (cur.kind === 'switch' && cur.pairedId) {
+      const pb = d.nodes.find((x) => x.id === (cur as SwitchNode).pairedId);
+      if (pb) {
+        grp.push(pb);
+        ch = pb;
+      }
+    }
+    for (const g of grp) {
+      const r = pe.cur(g);
+      pe.setBounds(g, { ...r, x: r.x + dx, y: r.y + dy });
+      moved.add(g.id);
+    }
+    const i = seqInOf(ch, d);
+    const iw = i && wireAt(d, i.node, i.term);
+    const from = iw && endpoints(iw)[0];
+    const nx: Node | undefined = from ? d.nodes.find((x) => x.id === from.node) : undefined;
+    cur = nx && nx.kind !== 'seq' && nx.kind !== 'comment' && nx.kind !== 'other' ? nx : undefined;
+  }
+  straighten(pe, d, moved);
+  pe.commit();
+  return true;
+}
+
 /** 실행 순서로 이어진 다음 블록을 이 블록 오른쪽에 딱 붙임(뒤에 붙어 있던 블록도 같이). 바뀐 게 없으면 false */
 export function snapNext(proj: Ev3Project, entry: ProgramEntry, n: Node): boolean {
   const pe = new ProgramEdit(proj, entry);
