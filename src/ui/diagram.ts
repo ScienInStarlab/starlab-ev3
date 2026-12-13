@@ -826,8 +826,10 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const gx = vx + (cx - r.left) / k;
     const gy = vy + (cy - r.top) / k;
     if (shape) {
-      // 마우스는 새 블록 왼쪽 윗부분을 잡은 것으로 봄
-      const g: Grp = { x: gx - 20, y: gy - 20, w: shape.w, h: shape.h, inY: gy - 20 + shape.seq, outY: gy - 20 + shape.seq, parts: [] };
+      // 마우스는 새 블록 왼쪽, 실행 순서 줄 조금 위를 잡은 것으로 봄 — 반복 · 스위치처럼 키가 큰 것도
+      // 블록과 같게 마우스 바로 아래에 연결점이 옴
+      const top = gy + 22 - shape.seq;
+      const g: Grp = { x: gx - 20, y: top, w: shape.w, h: shape.h, inY: gy + 22, outY: gy + 22, parts: [] };
       const sn = snapAt(null, g, 0, 0);
       if (sn) {
         showGhost({ x: sn.ghost.x, y: sn.ghost.y, w: shape.w, h: shape.h });

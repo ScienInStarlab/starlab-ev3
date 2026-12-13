@@ -1,0 +1,656 @@
+// 가상 브릭 — EV3 없이 ▶ 실행을 누르면 컴파일한 프로그램을 가상 기계(Vm)로 실제 시간에 맞춰 돌리고,
+// 브릭 화면(178 × 128) · 상태 표시등 · 소리 · 모터 A ~ D 를 그린다. 센서 값은 화면에서 바꿔 넣는다.
+// 브릭 그림은 우리가 새로 그린 단순한 모양(레고 그림 · 아이콘은 쓰지 않음).
+import { Vm, type VmIo } from '../compiler/vm';
+import type { Ev3Project } from '../ev3file/project';
+import { walkBlocks } from '../ev3file/program';
+import { h } from '../ui/dom';
+
+export type SensorKind = 'none' | 'touch' | 'color' | 'ultra' | 'gyro' | 'ir';
+const KIND_KO: Record<SensorKind, string> = { none: '없음', touch: '터치', color: '컬러', ultra: '초음파', gyro: '자이로', ir: '적외선' };
+const COLORS = [
+  { v: 0, ko: '없음', c: '#d1d5db' },
+  { v: 1, ko: '검정', c: '#111827' },
+  { v: 2, ko: '파랑', c: '#2563eb' },
+  { v: 3, ko: '초록', c: '#16a34a' },
+  { v: 4, ko: '노랑', c: '#facc15' },
+  { v: 5, ko: '빨강', c: '#dc2626' },
+  { v: 6, ko: '흰색', c: '#ffffff' },
+  { v: 7, ko: '갈색', c: '#92400e' },
+];
+const W = 178;
+const H = 128;
+
+interface Sensor {
+  kind: SensorKind;
+  /** 터치 눌림 · 반사광 · 거리 · 각도 · 근접 */
+  v: number;
+  color: number;
+  bumps: number;
+}
+
+interface Job {
+  kind: 'ms' | 'deg' | 'run';
+  left: number;
+  /** 각도를 셀 모터 */
+  master: number;
+  ports: number[];
+  brake: boolean;
+}
+interface Motor {
+  large: boolean;
+  deg: number;
+  /** 지금 도는 속도(%) */
+  speed: number;
+  /** OUTPUT_SPEED 로 정해 둔 값(시작 전) */
+  set: number;
+  job: Job | null;
+}
+
+/** 프로그램 블록을 보고 포트마다 센서 · 모터 종류 짐작 */
+export function guessPorts(proj: Ev3Project): { sensors: SensorKind[]; medium: boolean[] } {
+  const sensors: SensorKind[] = ['none', 'none', 'none', 'none'];
+  const medium = [false, false, false, false];
+  for (const e of proj.programs) {
+    if (!e.program) continue;
+    for (const b of walkBlocks(e.program.root)) {
+      const t = b.target.toLowerCase();
+      const port = (b.terms.find((x) => x.id === 'Port' || x.id === 'Ports')?.value ?? '').trim();
+      const ps = (/(?:\d+\.)?([A-D1-4+]+)$/i.exec(port)?.[1] ?? '').toUpperCase().split('+');
+      let kind: SensorKind | null = null;
+      if (/touch/.test(t)) kind = 'touch';
+      else if (/color/.test(t)) kind = 'color';
+      else if (/ultrasonic/.test(t)) kind = 'ultra';
+      else if (/gyro/.test(t)) kind = 'gyro';
+      else if (/infrared|beacon|remote/.test(t)) kind = 'ir';
+      for (const p of ps) {
+        if (kind && /^[1-4]$/.test(p) && sensors[+p - 1] === 'none') sensors[+p - 1] = kind;
+        if (/medium/.test(t) && /^[A-D]$/.test(p)) medium[p.charCodeAt(0) - 65] = true;
+      }
+    }
+  }
+  return { sensors, medium };
+}
+
+export interface VirtualBrickOptions {
+  rbf: Uint8Array;
+  /** 소리(.rsf) · 그림(.rgf) — 블록에 적힌 이름(확장자 포함) → 내용 */
+  files: Map<string, Uint8Array>;
+  proj: Ev3Project;
+  /** 끝남 · 멈춤 · 오류 */
+  onEnd(why: 'done' | 'stop' | 'error', msg?: string): void;
+}
+
+export class VirtualBrick {
+  el: HTMLElement;
+  private vm: Vm;
+  private lcd: HTMLCanvasElement;
+  private back = document.createElement('canvas');
+  private bx: CanvasRenderingContext2D;
+  private font = 0;
+  private motors: Motor[];
+  private sensors: Sensor[];
+  private led = 1;
+  private ledEls: HTMLElement[] = [];
+  private motorEls: { needle: SVGElement; deg: HTMLElement; spd: HTMLElement }[] = [];
+  private pressed = new Set<number>();
+  private bumped = new Set<number>();
+  private audio: AudioContext | null = null;
+  private soundNode: AudioScheduledSourceNode | null = null;
+  private soundUntil = 0;
+  private raf = 0;
+  private t0 = 0;
+  private last = 0;
+  private running = false;
+  private status: HTMLElement;
+
+  constructor(private o: VirtualBrickOptions) {
+    this.vm = new Vm(o.rbf);
+    const g = guessPorts(o.proj);
+    this.motors = [0, 1, 2, 3].map((i) => ({ large: !g.medium[i], deg: 0, speed: 0, set: 0, job: null }));
+    this.sensors = g.sensors.map((kind) => ({ kind, v: kind === 'color' ? 50 : kind === 'ultra' ? 30 : 0, color: 0, bumps: 0 }));
+    this.back.width = W;
+    this.back.height = H;
+    this.bx = this.back.getContext('2d')!;
+    this.clearAll();
+    this.lcd = h('canvas', { class: 'vb-lcd', width: String(W), height: String(H) });
+    this.status = h('p', { class: 'vb-status' }, '준비');
+    this.el = this.build();
+    this.flush();
+    const self = this;
+    const io: VmIo = {
+      hw: (n, a) => self.hw(n, a),
+      busy: (n, a) => self.busy(n, a),
+      count: (p) => self.motors[p & 3]?.deg ?? 0,
+      speed: (p) => self.motors[p & 3]?.speed ?? 0,
+      button: (id, bump) => {
+        const any = id === 7;
+        if (bump) {
+          const hit = any ? self.bumped.size > 0 : self.bumped.has(id);
+          if (any) self.bumped.clear();
+          else self.bumped.delete(id);
+          return hit;
+        }
+        return any ? self.pressed.size > 0 : self.pressed.has(id);
+      },
+      bumps: (p) => self.sensors[p & 3]?.bumps ?? 0,
+    };
+    this.vm.io = io;
+    this.vm.sensor = (port, mode) => this.sensorValue(port, mode);
+    this.vm.random = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+  }
+
+  // ── 실행 ─────────────────────────────
+
+  start(): void {
+    try {
+      this.audio = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+    } catch {
+      this.audio = null;
+    }
+    this.running = true;
+    this.t0 = performance.now();
+    this.last = 0;
+    this.say('실행 중');
+    const tick = () => {
+      if (!this.running) return;
+      try {
+        this.frame();
+      } catch (err) {
+        this.finish('error', (err as Error).message);
+        return;
+      }
+      if (this.running) this.raf = window.setTimeout(tick, 16);
+    };
+    this.raf = window.setTimeout(tick, 16);
+  }
+
+  stop(): void {
+    if (this.running) this.finish('stop');
+  }
+
+  get isRunning(): boolean {
+    return this.running;
+  }
+
+  private frame() {
+    const vm = this.vm;
+    let el = performance.now() - this.t0;
+    // 창이 숨겨졌다 돌아오면 밀린 시간을 건너뜀
+    if (el - this.last > 250) {
+      this.t0 += el - this.last - 16;
+      el = this.last + 16;
+    }
+    while (this.last < el) {
+      const target = Math.min(el, this.last + 5);
+      vm.run(2500, target, true); // 5ms 에 2,500 걸음 — 실제 브릭 빠르기쯤
+      if (vm.now < target) vm.now = target;
+      this.motorStep(target - this.last);
+      this.last = target;
+      if (vm.stopped || (vm.threads.length && vm.threads.every((t) => t.done))) {
+        this.finish('done');
+        return;
+      }
+    }
+    if (vm.hw.length > 2000) vm.hw.length = 0;
+    this.drawMotors();
+  }
+
+  private finish(why: 'done' | 'stop' | 'error', msg?: string) {
+    this.running = false;
+    clearTimeout(this.raf);
+    for (const m of this.motors) {
+      m.speed = 0;
+      m.job = null;
+    }
+    this.stopSound();
+    this.drawMotors();
+    this.audio?.close().catch(() => undefined);
+    this.audio = null;
+    this.led = 1;
+    this.drawLed();
+    this.say(why === 'done' ? '프로그램이 끝났어요' : why === 'stop' ? '멈췄어요' : '오류로 멈췄어요: ' + (msg ?? ''));
+    this.o.onEnd(why, msg);
+  }
+
+  private say(t: string) {
+    this.status.textContent = t;
+  }
+
+  // ── 장치 명령 ─────────────────────────────
+
+  private ports(nos: number): number[] {
+    return [0, 1, 2, 3].filter((i) => nos & (1 << i));
+  }
+
+  private hw(n: string, a: (number | string)[]) {
+    const N = (i: number) => Number(a[i]) || 0;
+    switch (n) {
+      // 화면
+      case 'UI_DRAW.UPDATE':
+        return this.flush();
+      case 'UI_DRAW.CLEAN':
+        return this.clearAll();
+      case 'UI_DRAW.FILLWINDOW': {
+        const y0 = N(1), y1 = N(2);
+        this.bx.fillStyle = N(0) ? '#000' : '#fff';
+        this.bx.fillRect(0, y0, W, y1 ? y1 : H - y0);
+        return;
+      }
+      case 'UI_DRAW.SELECT_FONT':
+        this.font = N(0);
+        return;
+      case 'UI_DRAW.TEXT': {
+        const big = this.font === 2;
+        this.bx.font = `${big ? 'bold 16px' : this.font === 1 ? 'bold 9px' : '10px'} monospace`;
+        this.bx.textBaseline = 'top';
+        this.bx.fillStyle = N(0) ? '#000' : '#fff';
+        this.bx.fillText(String(a[3] ?? ''), N(1), N(2));
+        return;
+      }
+      case 'UI_DRAW.PIXEL':
+        this.bx.fillStyle = N(0) ? '#000' : '#fff';
+        this.bx.fillRect(N(1), N(2), 1, 1);
+        return;
+      case 'UI_DRAW.LINE':
+        this.bx.strokeStyle = N(0) ? '#000' : '#fff';
+        this.bx.lineWidth = 1;
+        this.bx.beginPath();
+        this.bx.moveTo(N(1) + 0.5, N(2) + 0.5);
+        this.bx.lineTo(N(3) + 0.5, N(4) + 0.5);
+        this.bx.stroke();
+        return;
+      case 'UI_DRAW.RECT':
+      case 'UI_DRAW.FILLRECT':
+        if (n === 'UI_DRAW.FILLRECT') {
+          this.bx.fillStyle = N(0) ? '#000' : '#fff';
+          this.bx.fillRect(N(1), N(2), N(3), N(4));
+        } else {
+          this.bx.strokeStyle = N(0) ? '#000' : '#fff';
+          this.bx.strokeRect(N(1) + 0.5, N(2) + 0.5, Math.max(0, N(3) - 1), Math.max(0, N(4) - 1));
+        }
+        return;
+      case 'UI_DRAW.CIRCLE':
+      case 'UI_DRAW.FILLCIRCLE':
+        this.bx.beginPath();
+        this.bx.arc(N(1) + 0.5, N(2) + 0.5, N(3), 0, Math.PI * 2);
+        if (n === 'UI_DRAW.FILLCIRCLE') {
+          this.bx.fillStyle = N(0) ? '#000' : '#fff';
+          this.bx.fill();
+        } else {
+          this.bx.strokeStyle = N(0) ? '#000' : '#fff';
+          this.bx.stroke();
+        }
+        return;
+      case 'UI_DRAW.BMPFILE':
+        return this.bmp(N(0), N(1), N(2), String(a[3] ?? ''));
+      // 표시등
+      case 'UI_WRITE.LED':
+        this.led = N(0);
+        return this.drawLed();
+      // 소리
+      case 'SOUND.TONE':
+        return this.tone(N(0), N(1), N(2));
+      case 'SOUND.PLAY':
+      case 'SOUND.REPEAT':
+        return this.playFile(N(0), String(a[1] ?? ''), n === 'SOUND.REPEAT');
+      case 'SOUND.BREAK':
+        return this.stopSound();
+      // 모터
+      case 'OUTPUT_SPEED':
+      case 'OUTPUT_POWER':
+        for (const p of this.ports(N(1))) {
+          const m = this.motors[p];
+          m.set = N(2);
+          if (m.job) m.speed = N(2);
+        }
+        return;
+      case 'OUTPUT_START':
+        for (const p of this.ports(N(1))) {
+          const m = this.motors[p];
+          m.speed = m.set;
+          m.job = { kind: 'run', left: 0, master: p, ports: [p], brake: false };
+        }
+        return;
+      case 'OUTPUT_STOP':
+        for (const p of this.ports(N(1))) {
+          this.motors[p].speed = 0;
+          this.motors[p].job = null;
+        }
+        return;
+      case 'OUTPUT_CLR_COUNT':
+      case 'OUTPUT_RESET':
+        for (const p of this.ports(N(1))) this.motors[p].deg = 0;
+        return;
+      case 'OUTPUT_TIME_SPEED':
+      case 'OUTPUT_STEP_SPEED': {
+        const ps = this.ports(N(1));
+        const amt = N(3) + N(4) + N(5);
+        for (const p of ps) {
+          const m = this.motors[p];
+          m.speed = N(2);
+          m.job = { kind: amt ? (n === 'OUTPUT_TIME_SPEED' ? 'ms' : 'deg') : 'run', left: Math.abs(amt), master: p, ports: [p], brake: !!N(6) };
+        }
+        return;
+      }
+      case 'OUTPUT_STEP_SYNC':
+      case 'OUTPUT_TIME_SYNC': {
+        const ps = this.ports(N(1));
+        if (!ps.length) return;
+        const sp = N(2);
+        const turn = Math.max(-200, Math.min(200, N(3)));
+        const amt = N(4);
+        const a0 = turn < 0 ? (sp * (100 + turn)) / 100 : sp;
+        const a1 = turn > 0 ? (sp * (100 - turn)) / 100 : sp;
+        const master = Math.abs(a0) >= Math.abs(a1) ? ps[0] : ps[ps.length - 1];
+        const job: Job = { kind: amt ? (n === 'OUTPUT_TIME_SYNC' ? 'ms' : 'deg') : 'run', left: Math.abs(amt), master, ports: ps, brake: !!N(5) };
+        ps.forEach((p, i) => {
+          this.motors[p].speed = i === 0 ? a0 : a1;
+          this.motors[p].job = job;
+        });
+        return;
+      }
+    }
+  }
+
+  private busy(n: string, a: (number | string)[]): boolean {
+    if (n === 'SOUND_READY') return this.vm.now < this.soundUntil;
+    return this.ports(Number(a[1]) || 0).some((p) => {
+      const j = this.motors[p].job;
+      return !!j && j.kind !== 'run';
+    });
+  }
+
+  /** 모터 돌리기 — dt ms */
+  private motorStep(dt: number) {
+    const rate = (m: Motor) => (m.large ? 0.0105 : 0.0156) * m.speed; // 도 / ms
+    const jobs = new Set<Job>();
+    for (const m of this.motors) if (m.job) jobs.add(m.job);
+    for (const j of jobs) {
+      let f = 1;
+      if (j.kind === 'ms') {
+        f = Math.min(1, j.left / dt);
+        j.left -= dt;
+      } else if (j.kind === 'deg') {
+        const md = Math.abs(rate(this.motors[j.master]) * dt);
+        f = md > 0 ? Math.min(1, j.left / md) : 1;
+        j.left -= md;
+        if (md === 0) j.left = 0;
+      }
+      for (const p of j.ports) this.motors[p].deg += rate(this.motors[p]) * dt * f;
+      if (j.kind !== 'run' && j.left <= 0) {
+        for (const p of j.ports) {
+          this.motors[p].speed = 0;
+          this.motors[p].job = null;
+        }
+      }
+    }
+  }
+
+  // ── 센서 ─────────────────────────────
+
+  private sensorValue(port: number, mode0: number): number {
+    const k = Math.floor(mode0 / 100);
+    const mode = mode0 % 100;
+    if (port >= 16) {
+      const m = this.motors[(port - 16) & 3];
+      return mode === 1 ? m.deg / 360 : mode === 2 ? m.speed : m.deg;
+    }
+    const s = this.sensors[port & 3];
+    if (!s) return 0;
+    switch (s.kind) {
+      case 'touch':
+        return mode === 1 ? s.bumps : s.v ? 1 : 0;
+      case 'color':
+        if (mode === 2) return s.color;
+        if (mode === 4) {
+          const c = COLORS[s.color]?.c ?? '#000000';
+          return parseInt(c.slice(1 + k * 2, 3 + k * 2), 16) || 0;
+        }
+        return s.v;
+      case 'ultra':
+        return mode === 1 ? Math.round((s.v / 2.54) * 10) / 10 : mode === 2 ? (s.v < 255 ? 1 : 0) : s.v;
+      case 'gyro':
+        return mode === 1 || (mode === 3 && k === 1) ? 0 : s.v;
+      case 'ir':
+        return mode === 1 ? (k === 0 ? 0 : s.v) : mode === 2 ? 0 : s.v;
+    }
+    return 0;
+  }
+
+  // ── 화면 ─────────────────────────────
+
+  private clearAll() {
+    this.bx.fillStyle = '#fff';
+    this.bx.fillRect(0, 0, W, H);
+  }
+
+  private flush() {
+    const c = this.lcd.getContext('2d')!;
+    c.drawImage(this.back, 0, 0);
+  }
+
+  private find(name: string, ext: string): Uint8Array | undefined {
+    const want = (name.replace(/^.*\//, '') + ext).toLowerCase();
+    for (const [k, v] of this.o.files) if (k.replace(/^.*\//, '').toLowerCase() === want || k.toLowerCase() === (name + ext).toLowerCase()) return v;
+    return undefined;
+  }
+
+  /** .rgf — 너비 · 높이 바이트, 줄마다 왼쪽부터 아래 비트 = 검정 */
+  private bmp(color: number, x: number, y: number, name: string) {
+    const b = this.find(name, '.rgf');
+    if (!b || b.length < 2) return;
+    const w = b[0], hh = b[1];
+    const row = Math.ceil(w / 8);
+    this.bx.fillStyle = color ? '#000' : '#fff';
+    for (let r = 0; r < hh; r++)
+      for (let c = 0; c < w; c++) {
+        const byte = b[2 + r * row + (c >> 3)];
+        if (byte !== undefined && byte & (1 << (c & 7))) this.bx.fillRect(x + c, y + r, 1, 1);
+      }
+  }
+
+  // ── 소리 ─────────────────────────────
+
+  private stopSound() {
+    try {
+      this.soundNode?.stop();
+    } catch {
+      /* 이미 멈춤 */
+    }
+    this.soundNode = null;
+    this.soundUntil = 0;
+  }
+
+  private gain(vol: number): GainNode | null {
+    if (!this.audio) return null;
+    this.audio.resume().catch(() => undefined);
+    const g = this.audio.createGain();
+    g.gain.value = Math.max(0, Math.min(100, vol)) / 100 * 0.25;
+    g.connect(this.audio.destination);
+    return g;
+  }
+
+  private tone(vol: number, freq: number, ms: number) {
+    this.stopSound();
+    this.soundUntil = ms ? this.vm.now + ms : Infinity;
+    const g = this.gain(vol);
+    if (!g || !this.audio) return;
+    const o = this.audio.createOscillator();
+    o.type = 'square';
+    o.frequency.value = Math.max(20, freq);
+    o.connect(g);
+    o.start();
+    if (ms) o.stop(this.audio.currentTime + ms / 1000);
+    this.soundNode = o;
+  }
+
+  /** .rsf — 머리 8바이트(크기 · 표본 빠르기), 부호 없는 8비트 */
+  private playFile(vol: number, name: string, loop: boolean) {
+    this.stopSound();
+    const b = this.find(name, '.rsf');
+    if (!b || b.length < 9) return;
+    const rate = ((b[4] << 8) | b[5]) || 8000;
+    const n = b.length - 8;
+    this.soundUntil = loop ? Infinity : this.vm.now + (n / rate) * 1000;
+    const g = this.gain(vol);
+    if (!g || !this.audio) return;
+    const buf = this.audio.createBuffer(1, n, Math.max(3000, Math.min(96000, rate)));
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = (b[8 + i] - 128) / 128;
+    const s = this.audio.createBufferSource();
+    s.buffer = buf;
+    s.loop = loop;
+    s.connect(g);
+    s.start();
+    this.soundNode = s;
+  }
+
+  // ── 그리기 ─────────────────────────────
+
+  private drawLed() {
+    const p = this.led;
+    const col = p === 0 ? '' : [2, 5, 8].includes(p) ? 'red' : [3, 6, 9].includes(p) ? 'orange' : 'green';
+    const blink = p >= 4 && p <= 6 ? 'blink' : p >= 7 ? 'pulse' : '';
+    for (const e of this.ledEls) e.className = 'vb-led' + (col ? ' ' + col : '') + (blink ? ' ' + blink : '');
+  }
+
+  private drawMotors() {
+    this.motors.forEach((m, i) => {
+      const e = this.motorEls[i];
+      if (!e) return;
+      e.needle.setAttribute('transform', `rotate(${m.deg % 360} 20 20)`);
+      e.deg.textContent = `${Math.round(m.deg)}°`;
+      e.spd.textContent = m.speed ? `${Math.round(m.speed)}%` : '';
+    });
+  }
+
+  private build(): HTMLElement {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = (tag: string, at: Record<string, string>) => {
+      const e = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(at)) e.setAttribute(k, v);
+      return e;
+    };
+    const motorRow = h('div', { class: 'vb-motors' });
+    ['A', 'B', 'C', 'D'].forEach((L, i) => {
+      const s = svg('svg', { viewBox: '0 0 40 40', class: 'vb-dial' });
+      s.append(svg('circle', { cx: '20', cy: '20', r: '17', class: 'vb-dial-ring' }));
+      const needle = svg('line', { x1: '20', y1: '20', x2: '20', y2: '5', class: 'vb-needle' });
+      s.append(needle, svg('circle', { cx: '20', cy: '20', r: '3', class: 'vb-hub' }));
+      const deg = h('span', { class: 'vb-deg' }, '0°');
+      const spd = h('span', { class: 'vb-spd' });
+      const typ = h('button', { type: 'button', class: 'vb-mtype', title: '큰 모터 / 중간 모터 바꾸기' }, this.motors[i].large ? '큰' : '중간');
+      typ.addEventListener('click', () => {
+        this.motors[i].large = !this.motors[i].large;
+        typ.textContent = this.motors[i].large ? '큰' : '중간';
+      });
+      this.motorEls.push({ needle, deg, spd });
+      motorRow.append(h('div', { class: 'vb-motor' }, h('b', {}, L), s as unknown as HTMLElement, deg, spd, typ));
+    });
+
+    const btn = (id: number, cls: string, label: string) => {
+      const b = h('button', { type: 'button', class: 'vb-btn ' + cls, 'aria-label': label, title: label });
+      const down = (e: Event) => {
+        e.preventDefault();
+        if (id === 6) {
+          this.stop();
+          return;
+        }
+        this.pressed.add(id);
+      };
+      const up = () => {
+        if (this.pressed.delete(id)) this.bumped.add(id);
+      };
+      b.addEventListener('pointerdown', down);
+      b.addEventListener('pointerup', up);
+      b.addEventListener('pointerleave', up);
+      return b;
+    };
+    const ledL = h('span', { class: 'vb-led green' });
+    const ledR = h('span', { class: 'vb-led green' });
+    this.ledEls = [ledL, ledR];
+    const pad = h('div', { class: 'vb-pad' },
+      btn(6, 'back', '뒤로(프로그램 멈춤)'),
+      h('div', { class: 'vb-cross' },
+        btn(1, 'up', '위'),
+        btn(5, 'left', '왼쪽'),
+        btn(2, 'center', '가운데'),
+        btn(4, 'right', '오른쪽'),
+        btn(3, 'down', '아래'),
+      ),
+    );
+    const body = h('div', { class: 'vb-body' }, h('div', { class: 'vb-screen' }, this.lcd), h('div', { class: 'vb-leds' }, ledL, pad, ledR));
+
+    const sensorRows = h('div', { class: 'vb-sensors' });
+    const drawSensors = () => {
+      sensorRows.textContent = '';
+      this.sensors.forEach((s, i) => sensorRows.append(this.sensorRow(s, i, drawSensors)));
+    };
+    drawSensors();
+
+    return h('div', { class: 'vbrick' },
+      body,
+      motorRow,
+      h('h3', { class: 'vb-h' }, '센서 (값을 바꿔 보세요)'),
+      sensorRows,
+      this.status,
+    );
+  }
+
+  private sensorRow(s: Sensor, i: number, redraw: () => void): HTMLElement {
+    const sel = h('select', { class: 'vb-kind', 'aria-label': `포트 ${i + 1} 센서` });
+    for (const k of Object.keys(KIND_KO) as SensorKind[]) {
+      const o = h('option', { value: k }, KIND_KO[k]);
+      if (k === s.kind) o.selected = true;
+      sel.append(o);
+    }
+    sel.addEventListener('change', () => {
+      s.kind = sel.value as SensorKind;
+      s.v = s.kind === 'color' ? 50 : s.kind === 'ultra' ? 30 : 0;
+      redraw();
+    });
+    let ctl: HTMLElement | null = null;
+    const slider = (min: number, max: number, unit: string) => {
+      const out = h('span', { class: 'vb-val' }, `${s.v}${unit}`);
+      const r = h('input', { type: 'range', min: String(min), max: String(max), value: String(s.v), class: 'vb-range' });
+      r.addEventListener('input', () => {
+        s.v = Number(r.value);
+        out.textContent = `${s.v}${unit}`;
+      });
+      return h('span', { class: 'vb-ctl' }, r, out);
+    };
+    if (s.kind === 'touch') {
+      const b = h('button', { type: 'button', class: 'vb-touch' }, '누르기');
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        s.v = 1;
+        b.classList.add('on');
+      });
+      const up = () => {
+        if (!s.v) return;
+        s.v = 0;
+        s.bumps++;
+        b.classList.remove('on');
+      };
+      b.addEventListener('pointerup', up);
+      b.addEventListener('pointerleave', up);
+      ctl = h('span', { class: 'vb-ctl' }, b, h('span', { class: 'vb-val muted' }, '누르는 동안 눌림'));
+    } else if (s.kind === 'color') {
+      const sw = h('span', { class: 'vb-swatches' });
+      for (const c of COLORS) {
+        const b = h('button', { type: 'button', class: 'vb-sw' + (c.v === s.color ? ' on' : ''), title: c.ko, style: `background:${c.c}` });
+        b.addEventListener('click', () => {
+          s.color = c.v;
+          for (const x of sw.children) x.classList.remove('on');
+          b.classList.add('on');
+        });
+        sw.append(b);
+      }
+      ctl = h('span', { class: 'vb-ctl col' }, slider(0, 100, '% 빛'), sw);
+    } else if (s.kind === 'ultra') ctl = slider(0, 255, 'cm');
+    else if (s.kind === 'gyro') ctl = slider(-180, 180, '°');
+    else if (s.kind === 'ir') ctl = slider(0, 100, '');
+    return h('div', { class: 'vb-sensor' }, h('b', {}, String(i + 1)), sel, ctl);
+  }
+}

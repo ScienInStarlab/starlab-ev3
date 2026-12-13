@@ -9,6 +9,24 @@ export interface HwCall {
   args: (number | string)[];
 }
 
+/** 가상 브릭 — 장치 명령을 받아 화면 · 모터 · 소리를 움직이고, 모터 · 버튼 값을 돌려줌 */
+export interface VmIo {
+  hw(name: string, args: (number | string)[]): void;
+  /** OUTPUT_READY · SOUND_READY — 아직 끝나지 않았으면 true(그 스레드는 기다림) */
+  busy?(name: string, args: (number | string)[]): boolean;
+  /** 모터 각도(포트 0 ~ 3) */
+  count?(port: number): number;
+  /** 모터 속도(%) */
+  speed?(port: number): number;
+  /** 버튼(펌웨어 번호) — bumped 면 눌렀다 뗀 적(읽으면 지움) */
+  button?(id: number, bumped: boolean): boolean;
+  /** 터치 센서 누른 횟수 */
+  bumps?(port: number): number;
+}
+
+/** 글을 받는 자리 */
+const STR_AT: Record<string, number> = { 'UI_DRAW.TEXT': 3, 'UI_DRAW.BMPFILE': 3, 'SOUND.PLAY': 1, 'SOUND.REPEAT': 1 };
+
 interface Frame {
   obj: number;
   pc: number;
@@ -47,6 +65,7 @@ export class Vm {
   private nextHandle = 1;
   steps = 0;
   sensor: (port: number, mode: number) => number = () => 0;
+  io?: VmIo;
   random: (lo: number, hi: number) => number = (lo) => lo;
   stopped = false;
   /** 메시지 상자(번호 → 이름 · 꼴 · 값 · 받은 수 · 읽은 수) */
@@ -109,6 +128,11 @@ export class Vm {
         // 모두 시간을 기다림 — 시계를 앞으로
         const next = Math.min(...live.map((t) => t.until ?? Infinity));
         if (!Number.isFinite(next)) throw new Error('모든 스레드가 멈췄어요(교착)');
+        // 실제 시간에 맞춰 돌릴 때(가상 브릭) — 그 시각까지만
+        if (next > timeLimit) {
+          this.now = Math.max(this.now, timeLimit);
+          return;
+        }
         this.now = next;
       }
       this.now += 0.01;
@@ -345,15 +369,23 @@ export class Vm {
         return;
       }
       case 'OUTPUT_READY':
-      case 'SOUND_READY':
-        this.hw.push({ t: this.now, name: n, args: P.map((p) => this.val(f, p, 'w')) });
+      case 'SOUND_READY': {
+        const args = P.map((p) => this.val(f, p, 'w'));
+        if (this.io?.busy?.(n, args)) {
+          // 아직 도는 중 — 조금 뒤 다시
+          f.pc--;
+          t.until = this.now + 2;
+          return;
+        }
+        this.hw.push({ t: this.now, name: n, args });
         return;
+      }
       case 'OUTPUT_GET_COUNT':
-        this.setInt(f, P[2], 'w', 0);
+        this.setInt(f, P[2], 'w', Math.round(this.io?.count?.(I(1, 'b')) ?? 0));
         return;
       case 'OUTPUT_READ':
-        this.setInt(f, P[2], 'b', 0);
-        this.setInt(f, P[3], 'w', 0);
+        this.setInt(f, P[2], 'b', Math.round(this.io?.speed?.(I(1, 'b')) ?? 0));
+        this.setInt(f, P[3], 'w', Math.round(this.io?.count?.(I(1, 'b')) ?? 0));
         return;
     }
     if (n.startsWith('MATH.')) {
@@ -513,7 +545,7 @@ export class Vm {
       return;
     }
     if (n === 'UI_BUTTON.PRESSED' || n === 'UI_BUTTON.GET_BUMBED') {
-      this.setInt(f, P[1], 'b', 0);
+      this.setInt(f, P[1], 'b', this.io?.button?.(I(0, 'b'), n === 'UI_BUTTON.GET_BUMBED') ? 1 : 0);
       return;
     }
     if (n === 'KEEP_ALIVE') {
@@ -521,11 +553,14 @@ export class Vm {
       return;
     }
     if (n === 'INPUT_DEVICE.GET_BUMPS') {
-      this.setFloat(f, P[2], 0);
+      this.setFloat(f, P[2], this.io?.bumps?.(I(1, 'b')) ?? 0);
       return;
     }
     if (OPS[n.split('.')[0]] || SUBS) {
-      this.hw.push({ t: this.now, name: n, args: P.map((p) => (p.k === 's' ? p.v : this.val(f, p, guessTy(n, P.indexOf(p))))) });
+      const si = STR_AT[n];
+      const args = P.map((p, i) => (p.k === 's' ? p.v : i === si ? this.str(f, p) : this.val(f, p, guessTy(n, i))));
+      this.hw.push({ t: this.now, name: n, args });
+      this.io?.hw(n, args);
       return;
     }
     throw new Error('모르는 명령 ' + n);
