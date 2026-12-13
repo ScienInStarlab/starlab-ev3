@@ -172,7 +172,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       redraw();
       after?.(r);
     } catch (e) {
-      say(e instanceof EditError ? e.message : `고치지 못했어요: ${(e as Error).message}`);
+      if (!(e instanceof EditError && !e.message)) say(e instanceof EditError ? e.message : `고치지 못했어요: ${(e as Error).message}`);
       if (!(e instanceof EditError)) console.error(e);
     }
   }
@@ -427,9 +427,17 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       onSnapNext: (n) => edit(() => {
         if (!snapNext(proj, current!, n)) throw new EditError('이미 붙어 있거나 이어진 블록이 없어요');
       }),
-      onRelocate: (n, where) => edit(() => {
-        if (!relocate(proj, current!, n, where)) throw new EditError('이미 그 자리예요');
-      }),
+      onRelocate: (n, where) => {
+        // 이미 그 자리면 바꾼 것 없이 다시 그림(끌던 그림을 제자리로)
+        let same = false;
+        edit(() => {
+          if (!relocate(proj, current!, n, where)) {
+            same = true;
+            throw new EditError('');
+          }
+        });
+        if (same) redraw();
+      },
       onSlot: (b, what, at) => slot(b, what, at),
       onOpenMyBlock: (name) => {
         const t = proj.programs.find((x) => x.myBlock && x.name === name);
