@@ -436,3 +436,5 @@ html.in-project #app { height: 100vh; }
 /* 끌어서 순서 옮기기 */
 .drop-after > :first-child { filter: drop-shadow(6px 0 0 #2563eb); }
 .drop-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #1e3a8a; color: #fff; font-size: 12.5px; padding: 5px 12px; border-radius: 999px; pointer-events: none; z-index: 5; }
+.seq-zone { cursor: pointer; }
+.seq-zone:hover { fill: rgba(37, 99, 235, .15); }

@@ -1330,3 +1330,18 @@ export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: 
   pe.commit();
   return true;
 }
+
+/** 실행 순서로 이어진 다음 블록을 이 블록 오른쪽에 딱 붙임(뒤에 붙어 있던 블록도 같이). 바뀐 게 없으면 false */
+export function snapNext(proj: Ev3Project, entry: ProgramEntry, n: Node): boolean {
+  const pe = new ProgramEdit(proj, entry);
+  const place = pe.map.places.get(n);
+  if (!place) return false;
+  const d = place.diagram;
+  const out = seqOutOf(n);
+  const w = out && wireAt(d, out.node, out.term);
+  const to = w && endpoints(w).find((e) => !(e.node === out!.node && e.term === out!.term));
+  let next = to && d.nodes.find((x) => x.id === to.node);
+  if (!next || next.kind === 'seq' || next.kind === 'comment') return false;
+  if (next.kind === 'block' && next.tag === 'PairedConfigurableMethodCall') next = d.nodes.find((x) => x.kind === 'switch' && x.pairedId === next!.id) ?? next;
+  return relocate(proj, entry, next, { after: n });
+}
