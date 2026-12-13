@@ -4,7 +4,7 @@ import { paramViews } from '../blocks/format';
 import { layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
 import type { BlockNode, LoopNode, Node, Program, SwitchNode, Term } from '../model/types';
 import type { ParamView } from '../blocks/format';
-import type { Where } from '../ev3file/edit';
+import { reachable, type Where } from '../ev3file/edit';
 import { h } from './dom';
 import { iconPaths } from './icons';
 import { isPortName } from './param-edit';
@@ -113,6 +113,8 @@ export interface DiagramOptions {
   onRelocate?(n: Node, where: Where): void;
   /** 나가는 반원을 두 번 누름 — 이어진 다음 블록을 붙임 */
   onSnapNext?(n: Node): void;
+  /** 실행 순서 선 끊기 */
+  onCutWire?(wireId: string): void;
   /** 블록 안 칸(값 · 포트 · 모드)을 눌렀을 때 — at 은 그 칸의 화면 자리 */
   onSlot?(b: BlockNode, what: SlotHit, at: DOMRect): void;
   /** 처음 보기 자리(다시 그릴 때 그대로) */
@@ -151,10 +153,45 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   let L: Layout;
   let selected: BlockNode | null = null;
   const blockEls = new Map<BlockNode, SVGGElement>();
+  /** 시작 블록에서 닿는 노드 — 닿지 않으면 흐리게(실행되지 않음) */
+  let reach = new Set<string>();
+  // 실행 순서 선 고르기 · 끊기
+  let wirePicked: { id: string; el: SVGElement } | null = null;
+  const cutBtn = document.createElement('button');
+  cutBtn.type = 'button';
+  cutBtn.className = 'btn btn-sm cut-btn';
+  cutBtn.textContent = '✂ 연결 끊기';
+  cutBtn.title = '이 선을 끊어요 — 뒤 블록들은 떨어져 실행되지 않아요 (Delete 키)';
+  cutBtn.style.display = 'none';
+  cutBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  cutBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const id = wirePicked?.id;
+    unpickWire();
+    if (id) opt.onCutWire?.(id);
+  });
+  function unpickWire() {
+    wirePicked?.el.classList.remove('sel');
+    wirePicked = null;
+    cutBtn.style.display = 'none';
+  }
+  function pickWire(id: string, el: SVGElement, e: MouseEvent) {
+    unpickWire();
+    select(null);
+    selectStruct(null);
+    opt.onSelect(null);
+    wirePicked = { id, el };
+    el.classList.add('sel');
+    const r = wrap.getBoundingClientRect();
+    cutBtn.style.left = `${e.clientX - r.left + 8}px`;
+    cutBtn.style.top = `${e.clientY - r.top + 8}px`;
+    cutBtn.style.display = '';
+    wrap.focus();
+  }
   const hintEl = document.createElement('div');
   hintEl.className = 'drop-hint';
   hintEl.style.display = 'none';
-  wrap.append(hintEl);
+  wrap.append(hintEl, cutBtn);
   // 보기: 화면 왼쪽 위 = 그림 좌표 (vx, vy), 배율 k
   let vx = 0, vy = 0, k = 1;
 
@@ -244,7 +281,9 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const color = FAMILY_COLOR[fam];
     const ink = fam === 'Sensor' ? '#3f3500' : '#fff';
     const group = info.myBlock ? 'MyBlock' : info.def?.group ?? (b.tag === 'StartBlock' ? 'StartBlock' : 'Unknown');
-    const g = s('g', { class: 'blk' + (info.supported ? '' : ' blk-no'), transform: `translate(${x} ${y})` });
+    const owner = pb.role === 'index' || pb.role === 'stop' ? L.loops.find((l) => l.node.index === b || l.node.stop === b)?.node : undefined;
+    const loose = !reach.has(owner ? owner.id : b.id);
+    const g = s('g', { class: 'blk' + (info.supported ? '' : ' blk-no') + (loose ? ' blk-loose' : ''), transform: `translate(${x} ${y})` });
     // 몸통 + 실행 순서 끼움(왼쪽 홈 · 오른쪽 돌기)
     g.append(
       s('rect', { class: 'blk-body', width: w, height: hh, rx: 5, fill: color, stroke: DARK[fam] }),
@@ -334,7 +373,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const bw = 34;
       g.append(s('rect', { x: w - bw - 3, y: -9, width: bw, height: 15, rx: 7, class: 'badge-no' }), s('text', { x: w - bw / 2 - 3, y: 2, class: 'badge-no-t' }, '미지원'));
     }
-    g.append(s('title', {}, `${info.name}${info.mode ? ' · ' + info.mode : ''}${info.why ? '\n' + info.why : ''}${info.myBlock ? '\n두 번 누르면 열려요' : ''}`));
+    g.append(s('title', {}, `${info.name}${info.mode ? ' · ' + info.mode : ''}${info.why ? '\n' + info.why : ''}${info.myBlock ? '\n두 번 누르면 열려요' : ''}${loose ? '\n실행 순서에 이어지지 않아 실행되지 않아요' : ''}`));
     g.addEventListener('click', (e) => {
       e.stopPropagation();
       select(b);
@@ -376,7 +415,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   function drawSwitch(ps: PlacedSwitch, layer: SVGGElement) {
     const { x, y, w, h: hh } = ps.abs;
     const sw = ps.node;
-    const fg = s('g', { class: 'frame', transform: `translate(${x} ${y})` }, s('rect', { class: 'sw', x: 0, y: 0, width: w, height: hh, rx: 8 }));
+    const fg = s('g', { class: 'frame' + (reach.has(sw.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'sw', x: 0, y: 0, width: w, height: hh, rx: 8 }));
     frameClick(fg, sw);
     draggable(fg, sw, [x, y]);
     layer.append(fg);
@@ -409,6 +448,8 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
 
   function render() {
     L = layoutProgram(p, { shownCase });
+    reach = reachable(p);
+    unpickWire();
     blockEls.clear();
     frameEls.clear();
     svg.textContent = '';
@@ -419,7 +460,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const structs = [
       ...L.loops.map((l) => ({ d: l.depth, f: () => {
         const { x, y, w, h: hh } = l.abs;
-        const g = s('g', { class: 'frame', transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }));
+        const g = s('g', { class: 'frame' + (reach.has(l.node.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }));
         if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
         frameClick(g, l.node);
         draggable(g, l.node, [x, y]);
@@ -438,7 +479,20 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     for (const w of L.wires) {
       const d = w.lines.map((l) => 'M' + l.map((p) => `${p[0]} ${p[1]}`).join(' L')).join(' ');
       if (!d) continue;
-      if (w.seq) wiresG.append(s('path', { class: 'wire-seq', d }));
+      if (w.seq) {
+        const vis = s('path', { class: 'wire-seq', d });
+        wiresG.append(vis);
+        if (opt.onCutWire) {
+          const hp = s('path', { class: 'wire-hit', d });
+          hp.append(s('title', {}, '누르면 이 선을 끊을 수 있어요'));
+          hp.addEventListener('pointerdown', (e) => e.stopPropagation());
+          hp.addEventListener('click', (e) => {
+            e.stopPropagation();
+            pickWire(w.id, vis, e as MouseEvent);
+          });
+          wiresG.append(hp);
+        }
+      }
       else {
         const arr = /\[\]$/.test(w.type);
         const color = WIRE_COLOR[w.type.replace('[]', '')] ?? '#6b7280';
@@ -549,11 +603,19 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     }
   }, { passive: false });
   wrap.addEventListener('click', () => {
+    unpickWire();
     select(null);
     selectStruct(null);
     opt.onSelect(null);
   });
   wrap.addEventListener('keydown', (e) => {
+    if (wirePicked && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      e.stopPropagation();
+      cutBtn.click();
+      return;
+    }
+    if (e.key === 'Escape') unpickWire();
     if (e.key === '+' || e.key === '=') zoom(1.25);
     else if (e.key === '-') zoom(0.8);
     else if (e.key === '0') fit();

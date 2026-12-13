@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { changeMode, modeChoices, connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar } from './palette';
 import { caseLabel } from './diagram';
@@ -396,6 +396,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         showStruct(n);
       },
       onMove: (n, dx, dy) => edit(() => moveNode(proj, current!, n, dx, dy)),
+      onCutWire: (id) => edit(() => cutWire(proj, current!, id)),
       onSnapNext: (n) => edit(() => {
         if (!snapNext(proj, current!, n)) throw new EditError('이미 붙어 있거나 이어진 블록이 없어요');
       }),
