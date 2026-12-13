@@ -456,3 +456,13 @@ html.in-project #app { height: 100vh; }
 /* 실행 순서 이음 — 이어진 곳은 진한 원, 비어 있는 끝은 점선 홈 */
 .seq-joint { fill: #3f4652; stroke: #fff; stroke-width: 1.5; pointer-events: none; }
 .seq-plug:not(.on), .seq-tab:not(.on) { fill: #fff; stroke: #9aa1ab; stroke-width: 1.2; stroke-dasharray: 2 2; }
+/* 스위치 칸 — 기본 칸 동그라미 · 오른쪽 칸 목록 */
+.sw-radio circle { fill: #fff; stroke: #6b7280; stroke-width: 1.3; cursor: pointer; }
+.sw-radio.on circle { stroke: #1f2937; }
+.sw-radio .dot { fill: #1f2937; stroke: none; }
+.case-list { margin: 6px 0 10px; }
+.case-row { display: flex; align-items: center; margin-bottom: 6px; }
+.case-row > * + * { margin-left: 6px; }
+.case-row .input { flex: 1; min-width: 0; }
+.case-def input { width: 16px; height: 16px; margin: 0; }
+.sw-case, .sw-pat { pointer-events: none; }
