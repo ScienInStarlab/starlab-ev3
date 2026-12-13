@@ -1,11 +1,11 @@
 // 2순위 블록 — 블루투스 메시지 · 파일 · 바뀜 대기 · 블루투스 연결 (새 프로젝트에 블록을 넣어 컴파일 → 시험 VM)
 import { describe, expect, it } from 'vitest';
-import { connect, insertAfter, lastInChain, type NewThing } from '../ev3file/edit';
+import { connect, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
 import { walkBlocks } from '../ev3file/program';
 import type { Ev3Project, ProgramEntry } from '../ev3file/project';
 import { setParam } from '../ev3file/save';
 import { newProject } from '../ev3file/template';
-import type { BlockNode } from '../model/types';
+import type { BlockNode, LoopNode, Node, SwitchNode } from '../model/types';
 import { compileProgram } from './compile';
 import { disasm } from './disasm';
 import { Vm } from './vm';
@@ -160,5 +160,54 @@ describe('빠졌던 센서 모드', () => {
     const { proj, e } = build([[{ kind: 'block', vix: v + '.vix' }]]);
     const r = compileProgram(proj, e.file);
     expect(r.errors.map((x) => x.text)).toEqual([]);
+  });
+});
+
+describe('루프 · 스위치 안팎으로 데이터 와이어(터널)', () => {
+  function find(e: ProgramEntry, pred: (n: Node) => boolean): Node {
+    let hit: Node | undefined;
+    const walk = (d: { nodes: Node[] }) => {
+      for (const n of d.nodes) {
+        if (pred(n)) hit = n;
+        if (n.kind === 'loop') walk(n.body);
+        if (n.kind === 'switch') n.cases.forEach(walk);
+      }
+    };
+    walk(e.program!.root);
+    return hit!;
+  }
+  it('밖 값 → 루프 안 · 그 안 스위치 칸 블록, 루프 안 값 → 밖 블록', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const k = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'X3.Lib:GlobalConstSingle' });
+    setParam(proj, e, blk(e, k).terms.find((t) => t.id === 'valueIn')!, '42');
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopAfterNumberIterations.vix' });
+    const loop = find(e, (n) => n.kind === 'loop') as LoopNode;
+    setParam(proj, e, loop.stop!.terms.find((t) => t.id === 'Iterations To Run')!, '1');
+    const s1 = insertAt(proj, e, { loopStart: find(e, (n) => n.kind === 'loop') as LoopNode }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, s1).terms.find((t) => t.id === 'Message Title')!, 'in');
+    const sw = insertAfter(proj, e, blk(e, s1), { kind: 'switch', vix: 'CaseSelector_Boolean.vix' });
+    const swn = find(e, (n) => n.id === sw) as SwitchNode;
+    const t0 = swn.cases.find((c) => /true/i.test(c.pattern))!;
+    const s2 = insertAt(proj, e, { caseStart: swn, caseId: t0.id }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, s2).terms.find((t) => t.id === 'Message Title')!, 'deep');
+    const sel = blk(e, swn.pairedId!);
+    setParam(proj, e, sel.terms.find((t) => t.id === 'Boolean')!, 'True');
+    const s3 = insertAfter(proj, e, find(e, (n) => n.kind === 'loop'), { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, s3).terms.find((t) => t.id === 'Message Title')!, 'out');
+    wire(proj, e, k, 'valueOut', s1, 'SentMessage');
+    wire(proj, e, k, 'valueOut', s2, 'SentMessage');
+    // 루프 횟수(안) → 밖
+    const lp = find(e, (n) => n.kind === 'loop') as LoopNode;
+    wire(proj, e, lp.index!.id, 'Loop Index', s3, 'SentMessage');
+    const lp2 = find(e, (n) => n.kind === 'loop') as LoopNode;
+    expect(lp2.tunnels.length).toBe(2);
+    const vm = vmOf(proj, e);
+    vm.run(20000);
+    expect(vm.sent).toEqual([
+      { brick: '', name: 'in', v: 42 },
+      { brick: '', name: 'deep', v: 42 },
+      { brick: '', name: 'out', v: 0 },
+    ]);
   });
 });

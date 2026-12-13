@@ -205,6 +205,10 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
             pw.type = t?.type ?? '';
             pw.seq = t?.type === 'seq' || /^Sequence/.test(j.term);
             first = false;
+          } else if (!pw.type && !pw.seq) {
+            // 터널에서 시작한 와이어(루프 · 스위치 안팎) — 받는 쪽 꼴로 색을 정함
+            const t = a?.terms?.find((x) => x.id === j.term);
+            if (t && t.type !== 'seq') pw.type = t.type;
           }
           p = q;
         } else if (j.t === 'v' || j.t === 'h') {
