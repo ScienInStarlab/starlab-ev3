@@ -161,6 +161,27 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
   }
 
   function wires(d: Diagram, scope: Scope) {
+    // 이 칸의 블록 · 틀 자리 — 새 데이터 와이어는 그 아래 테두리 바로 밑을 지나감
+    const bodies: Rect[] = [];
+    for (const n of d.nodes) {
+      if (n.kind === 'comment') continue;
+      const a = scope.get(n.id);
+      if (a && !a.tunnel) bodies.push(a.abs);
+    }
+    // 이미 쓴 가로 줄(겹치면 한 줄 아래로)
+    const lanes: { x0: number; x1: number; y: number }[] = [];
+    const laneY = (xa: number, xb: number, ya: number, yb: number): number => {
+      const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
+      let y = Math.max(ya, yb) + 8;
+      for (const r of bodies) if (r.x < x1 + 2 && r.x + r.w > x0 - 2 && r.y < Math.max(ya, yb) + 2) y = Math.max(y, r.y + r.h + 7);
+      for (let tries = 0; tries < 30; tries++) {
+        const hit = lanes.some((l) => l.x0 < x1 + 3 && l.x1 > x0 - 3 && Math.abs(l.y - y) < 6);
+        if (!hit) break;
+        y += 7;
+      }
+      lanes.push({ x0, x1, y });
+      return y;
+    };
     for (const w of d.wires) {
       const pw: PlacedWire = { id: w.id, seq: false, type: '', lines: [], unresolved: 0 };
       const all: Pt[] = [];
@@ -205,7 +226,7 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
         } else {
           // 꺾임 점 없이 바로 이어진 두 끝(새로 이은 와이어) — 데이터 와이어는 칸 아래로 내려가 옆으로 간 뒤 올라옴(블록에 가려지지 않게)
           if (j.t === 'N' && cur && prevN && !pw.seq && (cur[0] !== p[0] || cur[1] !== p[1])) {
-            const low = Math.max(cur[1], p[1]) + 14;
+            const low = laneY(cur[0], p[0], cur[1], p[1]);
             line.push([cur[0], low], [p[0], low]);
           } else if (j.t === 'N' && cur && cur[0] !== p[0] && cur[1] !== p[1] && prevN) {
             const mx = cur[0] < p[0] ? (cur[0] + p[0]) / 2 : cur[0] + 12;
@@ -218,6 +239,12 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
         cur = p;
       }
       pw.lines = pw.lines.filter((l) => l.length > 1);
+      // 파일에 꺾임 점이 있는 와이어의 가로 토막도 쓴 줄로
+      if (!pw.seq)
+        for (const l of pw.lines)
+          for (let i = 1; i < l.length; i++)
+            if (l[i][1] === l[i - 1][1] && l[i][0] !== l[i - 1][0] && !lanes.some((x) => x.y === l[i][1] && x.x0 === Math.min(l[i][0], l[i - 1][0])))
+              lanes.push({ x0: Math.min(l[i][0], l[i - 1][0]), x1: Math.max(l[i][0], l[i - 1][0]), y: l[i][1] });
       L.wires.push(pw);
     }
   }
