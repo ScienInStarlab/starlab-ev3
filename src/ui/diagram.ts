@@ -4,7 +4,7 @@ import { paramViews } from '../blocks/format';
 import { layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
 import type { BlockNode, LoopNode, Node, Program, SwitchNode, Term } from '../model/types';
 import type { ParamView } from '../blocks/format';
-import { casePatternLabel, prevOf, reachable, switchKind, type Where } from '../ev3file/edit';
+import { casePatternLabel, prevOf, reachable, switchKind, type Spot, type Where } from '../ev3file/edit';
 
 /** 놓을 자리 — before: 앞이 비어 있는 블록 바로 앞에 붙임 */
 type DropAt = (Where | { before: Node }) & { front?: Node };
@@ -118,7 +118,7 @@ export interface DiagramOptions {
   onMoveMany?(ns: Node[], dx: number, dy: number): void;
   onDeleteMany?(ns: Node[]): void;
   /** 끌어서 다른 블록 위에 놓음 — 그 블록 뒤로 실행 순서를 옮김 */
-  onRelocate?(n: Node, where: Where): void;
+  onRelocate?(n: Node, where: Spot): void;
   /** 나가는 반원을 두 번 누름 — 이어진 다음 블록을 붙임 */
   onSnapNext?(n: Node): void;
   /** 실행 순서 선 끊기 */
@@ -384,8 +384,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         g.addEventListener('click', stop, { capture: true, once: true });
         setTimeout(() => g.removeEventListener('click', stop, { capture: true }), 0);
         if (w && opt.onRelocate) {
-          if ('before' in w) opt.onRelocate(w.before, { after: node });
-          else opt.onRelocate(node, w);
+          opt.onRelocate(node, w);
         }
         else opt.onMove!(node, Math.round((ev.clientX - sx) / k), Math.round((ev.clientY - sy) / k));
       };

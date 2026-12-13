@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { compileProgram } from '../compiler/compile';
 import { layoutProgram } from '../model/layout';
 import type { Diagram, LoopNode, Node } from '../model/types';
-import { insertAfter, lastInChain, moveNode, relocate, snapNext } from './edit';
+import { cutWire, insertAfter, lastInChain, moveNode, relocate, snapNext } from './edit';
 import { buildProject, readProject, type Ev3Project, type ProgramEntry } from './project';
 import { newProject } from './template';
 
@@ -117,6 +117,45 @@ describe('실행 순서 옮기기', () => {
     ok(proj, e, '루프 앞으로');
     expect(names()).toEqual(['StartBlock.vix', 'loop', 'MediumMotorStop.vix', 'TimeCompare.vix', 'MoveUnlimited.vix']);
     expect(compileProgram(proj, e.file).errors, '컴파일').toEqual([]);
+  });
+
+  it('앞이 빈 블록 앞에 붙이기 — 뒤 블록들은 그대로, 옮긴 것이 왼쪽에 붙음', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    for (const vix of ['MoveUnlimited.vix', 'MediumMotorStop.vix', 'PlayTone.vix']) insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix });
+    const root = () => e.program!.root;
+    const find = (v: string) => root().nodes.find((n) => tgt(n) === v)!;
+    // 둘째 블록 앞 선을 끊고 뒤 두 블록을 멀리 떼어 둠
+    const a = find('MoveUnlimited.vix');
+    const w = root().wires.find((x) => (x.joints[0] as unknown as { node: string }).node === a.id)!;
+    cutWire(proj, e, w.id);
+    moveNode(proj, e, find('MediumMotorStop.vix'), 120, 200);
+    moveNode(proj, e, find('PlayTone.vix'), 120, 200);
+    ok(proj, e, '떼어 둠');
+    const b0 = { ...find('MediumMotorStop.vix').rect };
+    const c0 = { ...find('PlayTone.vix').rect };
+    // 첫 블록을 끌어 떨어진 줄 맨 앞에
+    expect(relocate(proj, e, find('MoveUnlimited.vix'), { before: find('MediumMotorStop.vix') })).toBe(true);
+    ok(proj, e, '앞에 붙임');
+    const b = find('MediumMotorStop.vix').rect, c = find('PlayTone.vix').rect, a2 = find('MoveUnlimited.vix').rect;
+    expect(b).toEqual(b0);
+    expect(c).toEqual(c0);
+    expect(a2.x + a2.w).toBe(b.x);
+    expect(a2.y).toBe(b.y);
+    // A → B → C 로 이어짐, 시작 블록 뒤는 비었음
+    const nextOf = (n: Node) => {
+      const ww = root().wires.find((x) => (x.joints[0] as unknown as { node: string; term: string }).node === n.id && /SequenceOut/.test((x.joints[0] as unknown as { term: string }).term));
+      const to = ww && (ww.joints[1] as unknown as { node: string });
+      return to && root().nodes.find((x) => x.id === to.node);
+    };
+    expect(nextOf(find('MoveUnlimited.vix'))).toBe(find('MediumMotorStop.vix'));
+    expect(nextOf(find('MediumMotorStop.vix'))).toBe(find('PlayTone.vix'));
+    expect(nextOf(find('StartBlock.vix'))).toBeUndefined();
+    // 다시 = 이미 붙어 있음
+    expect(relocate(proj, e, find('MoveUnlimited.vix'), { before: find('MediumMotorStop.vix') })).toBe(false);
+    // 시작 블록을 그 앞에
+    expect(relocate(proj, e, find('MediumMotorStop.vix'), { after: find('StartBlock.vix') })).toBe(true);
+    ok(proj, e, '시작 뒤로');
   });
 
   it.skipIf(!DIR)('실제 프로젝트: 블록마다 맨 앞으로 옮겨도 다시 읽히고 컴파일됨', async () => {
