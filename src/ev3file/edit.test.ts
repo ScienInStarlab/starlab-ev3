@@ -7,7 +7,7 @@ import { disasm } from '../compiler/disasm';
 import { Vm } from '../compiler/vm';
 import { layoutProgram } from '../model/layout';
 import type { BlockNode, LoopNode, Node, SwitchNode } from '../model/types';
-import { connect, deleteNode, disconnect, elemEnd, insertAfter, insertAt, lastInChain, moveNode, outputsFor } from './edit';
+import { connect, deleteNode, disconnect, elemEnd, insertAfter, insertAt, lastInChain, moveNode, outputsFor, typesFit } from './edit';
 import { walkBlocks } from './program';
 import { buildProject, readProject, type Ev3Project, type ProgramEntry } from './project';
 import { packBytes } from './save';
@@ -183,4 +183,17 @@ describe.skipIf(!DIR)('EV3_FIXTURES — 목표 프로젝트에서 블록 하나�
     }
     expect(n).toBeGreaterThan(50);
   }, 600_000);
+});
+
+describe('와이어 꼴 규칙(EV3 Lab)', () => {
+  it('논리 → 숫자 · 글자, 숫자 → 글자, 글자 → 글자만', () => {
+    expect(typesFit('Boolean', 'Single')).toBe(true);
+    expect(typesFit('Boolean', 'String')).toBe(true);
+    expect(typesFit('Single', 'String')).toBe(true);
+    expect(typesFit('Single', 'Boolean')).toBe(false);
+    expect(typesFit('String', 'Single')).toBe(false);
+    expect(typesFit('String', 'Boolean')).toBe(false);
+    expect(typesFit('Single[]', 'Single[]')).toBe(true);
+    expect(typesFit('Single', 'Single[]')).toBe(false);
+  });
 });
