@@ -175,7 +175,7 @@ html.in-project #app { height: 100vh; }
 .conn-row > * { margin: 0 8px 8px 0; }
 .stage-title .kind { font-size: 12px; color: var(--muted); margin-right: 8px; }
 .stage-canvas { flex: 1; min-height: 0; position: relative; }
-.canvas { position: absolute; inset: 0; overflow: hidden; background: #fbfbf8; outline: none; cursor: grab;
+.canvas { position: absolute; inset: 0; overflow: hidden; background: #fbfbf8; outline: none; cursor: default;
   background-image: radial-gradient(#e5e7eb 1px, transparent 1px); background-size: 20px 20px; }
 .canvas.dragging { cursor: grabbing; }
 .canvas-tools { position: absolute; right: 12px; bottom: 12px; display: flex; }
@@ -206,7 +206,7 @@ html.in-project #app { height: 100vh; }
 .blk { cursor: pointer; }
 .blk-body { stroke: #9a9a9a; stroke-width: 1.5; }
 .blk:hover .blk-body { stroke: #6b6b6b; stroke-width: 2; }
-.blk-band { pointer-events: none; }
+.blk-band { cursor: grab; }
 .seq-plug { fill: #9a9a9a; stroke: #7d7d7d; stroke-width: 1; }
 .seq-tab { fill: #8a8a8a; }
 .blk.sel .blk-body { stroke: #111827 !important; stroke-width: 3.5; }
@@ -364,7 +364,7 @@ html.in-project #app { height: 100vh; }
 .wire-pick { display: block; margin-top: 4px; max-width: 100%; font-size: 12px; }
 .case-adds .btn { margin: 0 6px 6px 0; }
 .add-prog { margin: 4px 12px 8px; }
-.blk.movable, .frame { cursor: grab; }
+.blk.movable, .frame { cursor: default; }
 .dragging-blk { opacity: .75; cursor: grabbing; }
 .frame.sel > rect:first-child { stroke: #2563eb; stroke-width: 3; }
 .pal-back { position: fixed; inset: 0; background: rgba(15, 23, 42, .35); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; }
@@ -449,3 +449,5 @@ html.in-project #app { height: 100vh; }
 .cut-btn { position: absolute; z-index: 6; background: #fff; border: 1px solid #2563eb; color: #1e3a8a; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 .bracket { fill: var(--c-flow); stroke: #c2730c; stroke-width: 1; pointer-events: none; }
 .drop-before > .blk-body, .frame.drop-before > :first-child { filter: drop-shadow(-6px 0 0 #2563eb); }
+.sel-band { position: absolute; z-index: 5; border: 1px dashed #2563eb; background: rgba(37, 99, 235, .08); pointer-events: none; }
+.msel > .blk-body, .frame.msel > :first-child { stroke: #2563eb; stroke-width: 2.5; }

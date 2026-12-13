@@ -112,6 +112,9 @@ export interface DiagramOptions {
   onSelectStruct?(n: LoopNode | SwitchNode): void;
   /** 고치기 — 블록 · 틀을 끌어 옮기면(그림 단위) */
   onMove?(n: Node, dx: number, dy: number): void;
+  /** 여러 개 함께 옮기기 · 지우기(빈 곳을 끌어 고른 것) */
+  onMoveMany?(ns: Node[], dx: number, dy: number): void;
+  onDeleteMany?(ns: Node[]): void;
   /** 끌어서 다른 블록 위에 놓음 — 그 블록 뒤로 실행 순서를 옮김 */
   onRelocate?(n: Node, where: Where): void;
   /** 나가는 반원을 두 번 누름 — 이어진 다음 블록을 붙임 */
@@ -228,13 +231,66 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     apply();
   }
 
+  // ── 여러 개 고르기(빈 곳을 끌어 네모) ──
+  const multi = new Set<Node>();
+  const elOf = (n: Node): Element | undefined => (n.kind === 'block' ? blockEls.get(n) : frameEls.get(n as LoopNode));
+  function setMulti(ns: Node[]) {
+    for (const n of multi) elOf(n)?.classList.remove('msel');
+    multi.clear();
+    for (const n of ns) multi.add(n);
+    for (const n of multi) elOf(n)?.classList.add('msel');
+  }
+  /** 고른 것 중 다른 고른 반복 · 스위치 안에 든 것은 빼고(같이 움직임) */
+  function multiTop(): Node[] {
+    const absOf = (n: Node) => (n.kind === 'block' ? L.blocks.find((b) => b.node === n)?.abs : n.kind === 'loop' ? L.loops.find((l) => l.node === n)?.abs : L.switches.find((x) => x.node === n)?.abs);
+    const structs = [...multi].filter((n) => n.kind === 'loop' || n.kind === 'switch');
+    return [...multi].filter((n) => {
+      if (n.kind === 'block' && n.tag === 'PairedConfigurableMethodCall' && structs.some((x) => x.kind === 'switch' && x.pairedId === n.id)) return false;
+      const a = absOf(n);
+      return !a || !structs.some((st) => {
+        if (st === n) return false;
+        const b = absOf(st);
+        return !!b && a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+      });
+    });
+  }
+  function dragMany(e: PointerEvent) {
+    const sx = e.clientX, sy = e.clientY;
+    const els = [...multi].map((n) => elOf(n)).filter(Boolean) as SVGGElement[];
+    const base = els.map((el) => el.getAttribute('transform') ?? '');
+    let moved = false;
+    const mv = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
+      moved = true;
+      const dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
+      els.forEach((el, i) => el.setAttribute('transform', `${base[i]} translate(${dx} ${dy})`));
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', mv);
+      window.removeEventListener('pointerup', up);
+      if (!moved) return;
+      const stop = (x: Event) => x.stopPropagation();
+      wrap.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => wrap.removeEventListener('click', stop, { capture: true }), 0);
+      opt.onMoveMany?.(multiTop(), Math.round((ev.clientX - sx) / k), Math.round((ev.clientY - sy) / k));
+    };
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', up);
+  }
+
   /** 끌어 옮기기 — 화면에서는 바로 따라오고, 놓으면 onMove */
-  function draggable(g: SVGGElement, node: Node, base: [number, number]) {
+  function draggable(g: SVGGElement, node: Node, base: [number, number], grabH = 16) {
     if (!opt.onMove) return;
     g.classList.add('movable');
     g.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || e.ctrlKey || e.metaKey) return; // Ctrl + 끌기 = 화면 움직이기
+      // 블록 · 반복 · 스위치는 위쪽 띠를 잡아야 옮겨짐(다른 곳은 고르기 · 여러 개 고르기)
+      const r0 = wrap.getBoundingClientRect();
+      const ly = vy + (e.clientY - r0.top) / k - base[1];
+      if (ly < -12 || ly > grabH) return;
       e.stopPropagation();
+      // 여러 개 고른 것 중 하나면 함께 옮김
+      if (multi.size > 1 && multi.has(node)) return dragMany(e);
       const sx = e.clientX, sy = e.clientY;
       let moved = false;
       let target: DropAt | null = null;
@@ -416,6 +472,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     g.append(s('title', {}, `${info.name}${info.mode ? ' · ' + info.mode : ''}${info.why ? '\n' + info.why : ''}${info.myBlock ? '\n두 번 누르면 열려요' : ''}${loose ? '\n실행 순서에 이어지지 않아 실행되지 않아요' : ''}`));
     g.addEventListener('click', (e) => {
       e.stopPropagation();
+      setMulti([]);
       select(b);
       opt.onSelect(b);
     });
@@ -425,7 +482,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     });
     blockEls.set(b, g);
     // 루프 조건 · 반복 횟수 블록은 루프에 붙어 있어 옮기지 않음
-    if (pb.role !== 'index' && pb.role !== 'stop') draggable(g, b, [x, y]);
+    if (pb.role !== 'index' && pb.role !== 'stop') draggable(g, b, [x, y], 15);
     if (leftZone) g.append(leftZone); // 몸통 위에 두어야 눌림
     return g;
   }
@@ -485,7 +542,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const fg = s('g', { class: 'frame' + (reach.has(sw.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'sw', x: 0, y: 0, width: w, height: hh, rx: 8 }), ...brackets(w, hh));
     structTab(fg, sw, w);
     frameClick(fg, sw);
-    draggable(fg, sw, [x, y]);
+    draggable(fg, sw, [x, y], 12);
     layer.append(fg);
     for (const c of ps.cases) {
       layer.append(s('rect', { class: 'sw-case', x: c.abs.x, y: c.abs.y, width: c.abs.w, height: c.abs.h, rx: 4 }));
@@ -518,6 +575,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     L = layoutProgram(p, { shownCase });
     reach = reachable(p);
     unpickWire();
+    multi.clear();
     blockEls.clear();
     frameEls.clear();
     svg.textContent = '';
@@ -534,7 +592,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
         structTab(g, l.node, w);
         frameClick(g, l.node);
-        draggable(g, l.node, [x, y]);
+        draggable(g, l.node, [x, y], 12);
         frames.append(g);
       } })),
       ...L.switches.map((sw) => ({ d: sw.depth, f: () => drawSwitch(sw, frames) })),
@@ -674,11 +732,41 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
 
   // 끌어서 옮기기 · 휠
   let drag: { x: number; y: number; vx: number; vy: number; moved: boolean } | null = null;
+  // 빈 곳 끌기 = 여러 개 고르는 네모
+  let band: { x: number; y: number; moved: boolean } | null = null;
+  const bandEl = document.createElement('div');
+  bandEl.className = 'sel-band';
+  bandEl.style.display = 'none';
+  wrap.append(bandEl);
+  wrap.addEventListener('contextmenu', (e) => {
+    if (e.ctrlKey) e.preventDefault(); // 맥의 Ctrl + 누르기는 화면 움직이기
+  });
   wrap.addEventListener('pointerdown', (e) => {
+    // Ctrl(또는 ⌘) + 끌기 · 가운데 단추 = 화면 움직이기
+    if ((e.button === 0 && (e.ctrlKey || e.metaKey)) || e.button === 1) {
+      e.preventDefault();
+      drag = { x: e.clientX, y: e.clientY, vx, vy, moved: false };
+      return;
+    }
     if (e.button !== 0) return;
-    drag = { x: e.clientX, y: e.clientY, vx, vy, moved: false };
+    // 블록 몸통 위에서 시작하면 네모를 그리지 않음(누르면 고르기)
+    const t = e.target as Element;
+    if (t.closest && t.closest('.blk')) return;
+    band = { x: e.clientX, y: e.clientY, moved: false };
   });
   window.addEventListener('pointermove', (e) => {
+    if (band) {
+      const dx = e.clientX - band.x, dy = e.clientY - band.y;
+      if (!band.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+      band.moved = true;
+      const r = wrap.getBoundingClientRect();
+      bandEl.style.display = '';
+      bandEl.style.left = `${Math.min(e.clientX, band.x) - r.left}px`;
+      bandEl.style.top = `${Math.min(e.clientY, band.y) - r.top}px`;
+      bandEl.style.width = `${Math.abs(dx)}px`;
+      bandEl.style.height = `${Math.abs(dy)}px`;
+      return;
+    }
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) {
@@ -689,7 +777,34 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     vy = drag.vy - dy / k;
     apply();
   });
-  window.addEventListener('pointerup', () => {
+  window.addEventListener('pointerup', (e) => {
+    if (band) {
+      const b = band;
+      band = null;
+      bandEl.style.display = 'none';
+      if (!b.moved) return;
+      const stop = (ev: Event) => ev.stopPropagation();
+      wrap.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => wrap.removeEventListener('click', stop, { capture: true }), 0);
+      const r = wrap.getBoundingClientRect();
+      const gx = (cx: number) => vx + (cx - r.left) / k, gy = (cy: number) => vy + (cy - r.top) / k;
+      const x0 = gx(Math.min(e.clientX, b.x)), x1 = gx(Math.max(e.clientX, b.x));
+      const y0 = gy(Math.min(e.clientY, b.y)), y1 = gy(Math.max(e.clientY, b.y));
+      const hit = (a: { x: number; y: number; w: number; h: number }) => a.x < x1 && a.x + a.w > x0 && a.y < y1 && a.y + a.h > y0;
+      const all = (a: { x: number; y: number; w: number; h: number }) => a.x >= x0 && a.x + a.w <= x1 && a.y >= y0 && a.y + a.h <= y1;
+      const ns: Node[] = [
+        ...L.blocks.filter((pb) => !pb.role && pb.node.tag !== 'StartBlock' && hit(pb.abs)).map((pb) => pb.node as Node),
+        // 반복 · 스위치는 통째로 네모 안에 들어야
+        ...L.loops.filter((l) => all(l.abs)).map((l) => l.node as Node),
+        ...L.switches.filter((x) => all(x.abs)).map((x) => x.node as Node),
+      ];
+      select(null);
+      selectStruct(null);
+      opt.onSelect(null);
+      setMulti(ns);
+      if (ns.length) wrap.focus();
+      return;
+    }
     if (drag?.moved) {
       // 끌기가 끝난 직후의 click 은 블록 고르기가 아님
       const stop = (ev: Event) => ev.stopPropagation();
@@ -710,6 +825,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     }
   }, { passive: false });
   wrap.addEventListener('click', () => {
+    setMulti([]);
     unpickWire();
     select(null);
     selectStruct(null);
@@ -722,7 +838,18 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       cutBtn.click();
       return;
     }
-    if (e.key === 'Escape') unpickWire();
+    if (multi.size && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      e.stopPropagation();
+      const ns = multiTop();
+      setMulti([]);
+      opt.onDeleteMany?.(ns);
+      return;
+    }
+    if (e.key === 'Escape') {
+      unpickWire();
+      setMulti([]);
+    }
     if (e.key === '+' || e.key === '=') zoom(1.25);
     else if (e.key === '-') zoom(0.8);
     else if (e.key === '0') fit();
