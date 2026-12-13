@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
@@ -443,6 +443,16 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       onMoveMany: (ns, dx, dy) => many(ns.map((n) => n.id), (n) => moveNode(proj, current!, n, dx, dy)),
       onDeleteMany: (ns) => many(ns.filter((n) => !(n.kind === 'block' && n.tag === 'StartBlock')).map((n) => n.id), (n) => deleteNode(proj, current!, n)),
       onCutWire: (id) => edit(() => cutWire(proj, current!, id)),
+      onSnapPrev: (n) => {
+        let same = false;
+        edit(() => {
+          if (!snapPrev(proj, current!, n)) {
+            same = true;
+            throw new EditError('');
+          }
+        });
+        if (same) redraw();
+      },
       onSnapNext: (n) => edit(() => {
         if (!snapNext(proj, current!, n)) throw new EditError('이미 붙어 있거나 이어진 블록이 없어요');
       }),

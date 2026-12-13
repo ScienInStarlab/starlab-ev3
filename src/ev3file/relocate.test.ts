@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { compileProgram } from '../compiler/compile';
 import { layoutProgram } from '../model/layout';
 import type { Diagram, LoopNode, Node } from '../model/types';
-import { cutWire, insertAt, newShape, insertAfter, lastInChain, moveNode, relocate, snapNext } from './edit';
+import { snapPrev, cutWire, insertAt, newShape, insertAfter, lastInChain, moveNode, relocate, snapNext } from './edit';
 import { buildProject, readProject, type Ev3Project, type ProgramEntry } from './project';
 import { newProject } from './template';
 
@@ -198,6 +198,35 @@ describe('실행 순서 옮기기', () => {
     insertAt(proj, e, { before: find('TimeCompare.vix') }, { kind: 'loop', vix: 'StopNever.vix' });
     insertAt(proj, e, { before: root().nodes.find((n) => n.kind === 'loop')! }, { kind: 'switch', vix: 'TouchCompare.vix' });
     ok(proj, e, '반복 · 스위치 앞에');
+    expect(compileProgram(proj, e.file).errors).toEqual([]);
+  });
+
+  it('뒤 블록 점 두 번 누르기 — 뒤 블록은 그대로, 앞 블록들이 와서 붙음', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    for (const vix of ['MoveUnlimited.vix', 'MediumMotorStop.vix']) insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix });
+    const root = () => e.program!.root;
+    const find = (v: string) => root().nodes.find((n) => tgt(n) === v)!;
+    moveNode(proj, e, find('MediumMotorStop.vix'), 160, 120);
+    const b0 = { ...find('MediumMotorStop.vix').rect };
+    expect(snapPrev(proj, e, find('MediumMotorStop.vix'))).toBe(true);
+    ok(proj, e, '앞 블록들 붙임');
+    const a = find('MoveUnlimited.vix').rect, st = find('StartBlock.vix').rect;
+    expect(find('MediumMotorStop.vix').rect).toEqual(b0);
+    expect(a.x + a.w).toBe(b0.x);
+    expect(a.y).toBe(b0.y);
+    expect(st.x + st.w).toBe(a.x);
+    expect(snapPrev(proj, e, find('MediumMotorStop.vix'))).toBe(false);
+    // 반복 안 맨 앞 블록 — 반복 횟수 블록 쪽으로 붙음
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopNever.vix' });
+    const lp = root().nodes.find((n) => n.kind === 'loop') as LoopNode;
+    insertAt(proj, e, { loopStart: lp }, { kind: 'block', vix: 'PlayTone.vix' });
+    const lp2 = root().nodes.find((n) => n.kind === 'loop') as LoopNode;
+    const inner = lp2.body.nodes.find((n) => tgt(n) === 'PlayTone.vix')!;
+    moveNode(proj, e, inner, 30, 40);
+    const lp3 = root().nodes.find((n) => n.kind === 'loop') as LoopNode;
+    expect(snapPrev(proj, e, lp3.body.nodes.find((n) => tgt(n) === 'PlayTone.vix')!)).toBe(true);
+    ok(proj, e, '반복 안');
     expect(compileProgram(proj, e.file).errors).toEqual([]);
   });
 
