@@ -279,14 +279,15 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   }
 
   /** 끌어 옮기기 — 화면에서는 바로 따라오고, 놓으면 onMove */
-  function draggable(g: SVGGElement, node: Node, base: [number, number], grabH = 16) {
+  /** grabY: 잡는 띠의 위쪽(없으면 base 의 y), moveEl: 끄는 동안 따라 움직일 것(없으면 g) */
+  function draggable(g: SVGGElement, node: Node, base: [number, number], grabH = 16, grabY?: number, moveEl?: () => SVGGElement | undefined) {
     if (!opt.onMove) return;
     g.classList.add('movable');
     g.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.ctrlKey || e.metaKey) return; // Ctrl + 끌기 = 화면 움직이기
       // 블록 · 반복 · 스위치는 위쪽 띠를 잡아야 옮겨짐(다른 곳은 고르기 · 여러 개 고르기)
       const r0 = wrap.getBoundingClientRect();
-      const ly = vy + (e.clientY - r0.top) / k - base[1];
+      const ly = vy + (e.clientY - r0.top) / k - (grabY ?? base[1]);
       if (ly < -12 || ly > grabH) return;
       e.stopPropagation();
       // 여러 개 고른 것 중 하나면 함께 옮김
@@ -320,8 +321,9 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
         if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
         moved = true;
-        g.setAttribute('transform', `translate(${base[0] + dx} ${base[1] + dy})`);
-        g.classList.add('dragging-blk');
+        const mg = moveEl?.() ?? g;
+        mg.setAttribute('transform', `translate(${base[0] + dx} ${base[1] + dy})`);
+        mg.classList.add('dragging-blk');
         if (opt.onRelocate) setMark(dropAt(ev.clientX, ev.clientY, node));
       };
       const up = (ev: PointerEvent) => {
@@ -483,6 +485,11 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     blockEls.set(b, g);
     // 루프 조건 · 반복 횟수 블록은 루프에 붙어 있어 옮기지 않음
     if (pb.role !== 'index' && pb.role !== 'stop') draggable(g, b, [x, y], 15);
+    else {
+      // 반복 횟수 · 끝 조건 블록의 위쪽 띠 = 반복을 잡는 곳(EV3 Lab 처럼)
+      const lp = L.loops.find((l) => l.node.index === b || l.node.stop === b);
+      if (lp) draggable(g, lp.node, [lp.abs.x, lp.abs.y], 15, y, () => frameEls.get(lp.node));
+    }
     if (leftZone) g.append(leftZone); // 몸통 위에 두어야 눌림
     return g;
   }
@@ -502,7 +509,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   function frameClick(g: SVGGElement, n: LoopNode | SwitchNode) {
     frameEls.set(n, g);
     g.addEventListener('click', (e) => {
-      if (e.target !== g.firstChild) return;
+      if (e.target !== g.firstChild && !(e.target as Element).classList.contains('frame-grab')) return;
       e.stopPropagation();
       select(null);
       selectStruct(n);
@@ -541,6 +548,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const sw = ps.node;
     const fg = s('g', { class: 'frame' + (reach.has(sw.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'sw', x: 0, y: 0, width: w, height: hh, rx: 8 }), ...brackets(w, hh));
     structTab(fg, sw, w);
+    fg.append(s('rect', { class: 'frame-grab', x: 10, y: 0, width: Math.max(0, w - 20), height: 12 }));
     frameClick(fg, sw);
     draggable(fg, sw, [x, y], 12);
     layer.append(fg);
@@ -591,6 +599,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const g = s('g', { class: 'frame' + (reach.has(l.node.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }), ...brackets(w, hh));
         if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
         structTab(g, l.node, w);
+        g.append(s('rect', { class: 'frame-grab', x: 10, y: 0, width: Math.max(0, w - 20), height: 12 }));
         frameClick(g, l.node);
         draggable(g, l.node, [x, y], 12);
         frames.append(g);

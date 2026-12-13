@@ -451,3 +451,5 @@ html.in-project #app { height: 100vh; }
 .drop-before > .blk-body, .frame.drop-before > :first-child { filter: drop-shadow(-6px 0 0 #2563eb); }
 .sel-band { position: absolute; z-index: 5; border: 1px dashed #2563eb; background: rgba(37, 99, 235, .08); pointer-events: none; }
 .msel > .blk-body, .frame.msel > :first-child { stroke: #2563eb; stroke-width: 2.5; }
+.frame-grab { fill: transparent; cursor: grab; }
+.frame-grab:hover { fill: rgba(234, 140, 0, .18); }
