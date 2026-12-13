@@ -111,6 +111,8 @@ export interface DiagramOptions {
   onMove?(n: Node, dx: number, dy: number): void;
   /** 끌어서 다른 블록 위에 놓음 — 그 블록 뒤로 실행 순서를 옮김 */
   onRelocate?(n: Node, where: Where): void;
+  /** 나가는 반원을 두 번 누름 — 이어진 다음 블록을 붙임 */
+  onSnapNext?(n: Node): void;
   /** 블록 안 칸(값 · 포트 · 모드)을 눌렀을 때 — at 은 그 칸의 화면 자리 */
   onSlot?(b: BlockNode, what: SlotHit, at: DOMRect): void;
   /** 처음 보기 자리(다시 그릴 때 그대로) */
@@ -246,10 +248,25 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     // 몸통 + 실행 순서 끼움(왼쪽 홈 · 오른쪽 돌기)
     g.append(
       s('rect', { class: 'blk-body', width: w, height: hh, rx: 5, fill: color, stroke: DARK[fam] }),
-      s('rect', { x: 0, y: 34, width: 5, height: 16, fill: 'rgba(0,0,0,.22)' }),
     );
+    // 실행 순서 들어오는 곳 — 왼쪽 반원 돌기(앞 블록의 홈에 끼움)
+    if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) g.append(s('path', { d: 'M1 34 A8 8 0 0 0 1 50 Z', fill: color, stroke: DARK[fam], 'stroke-width': 1.5 }));
+    // 나가는 곳 — 오른쪽 반원 홈, 두 번 누르면 이어진 다음 블록을 딱 붙임
     const seqOut = b.terms.find((t) => t.id === 'SequenceOut');
-    if (seqOut && seqOut.rect.w > 0) g.append(s('rect', { x: w - 5, y: 34, width: 5, height: 16, fill: 'rgba(255,255,255,.45)' }));
+    if (seqOut && seqOut.rect.w > 0) {
+      const tab = s('path', { class: 'seq-tab', d: `M${w} 34 A8 8 0 0 0 ${w} 50 Z`, fill: 'rgba(0,0,0,.28)' });
+      g.append(tab);
+      if (opt.onSnapNext) {
+        // 작게 보여도 누르기 쉽게 — 둘레의 보이지 않는 넓은 칸
+        const zone = s('rect', { class: 'seq-zone', x: w - 12, y: 26, width: 24, height: 32, fill: 'transparent' });
+        zone.append(s('title', {}, '두 번 누르면 이어진 다음 블록을 붙여요'));
+        zone.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          opt.onSnapNext!(b);
+        });
+        g.append(zone);
+      }
+    }
     const pvs = paramViews(b);
     // 포트(오른쪽 위)
     const portPv = pvs.find((pv) => pv.dir === 'in' && isPortName(pv.def?.name ?? pv.id, pv.def?.directive));
