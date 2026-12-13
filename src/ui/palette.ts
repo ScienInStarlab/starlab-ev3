@@ -171,8 +171,10 @@ export function tilesOf(fam: Family): PaletteTile[] {
 
 export interface PaletteBarOptions {
   onPick(t: NewThing): void;
-  /** 내 블록 탭에 보일 이름들(아직 넣기는 안 됨) */
+  /** 내 블록 탭에 보일 이름들 */
   myBlocks: string[];
+  /** 내 블록 이름 → 넣을 것 */
+  myThing(name: string): NewThing;
 }
 
 /** 프로그램 그림 아래 팔레트 — 색 탭을 누르면 블록 그림 줄, 누르면 넣고 · 끌어 놓으면 그 자리에 */
@@ -190,9 +192,15 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
     if (cur === 'MyBlock') {
       if (!o.myBlocks.length) row.append(h('p', { class: 'pb-note' }, '이 프로젝트에는 내 블록이 없어요.'));
       for (const n of o.myBlocks) {
-        const t = h('div', { class: 'pb-tile off', title: '내 블록을 새로 넣는 것은 아직 안 돼요' });
+        const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${n} — 누르면 고른 블록 뒤에, 끌어 놓으면 그 자리에` }) as HTMLButtonElement;
         t.innerHTML = iconSvg('MyBlock', '#fff', 30);
         t.append(h('span', {}, n));
+        const thing = () => o.myThing(n);
+        t.addEventListener('click', () => o.onPick(thing()));
+        t.addEventListener('dragstart', (e) => {
+          e.dataTransfer!.setData('application/x-ev3-thing', JSON.stringify(thing()));
+          e.dataTransfer!.effectAllowed = 'copy';
+        });
         row.append(t);
       }
       return;

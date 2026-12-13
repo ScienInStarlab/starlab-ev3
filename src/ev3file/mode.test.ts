@@ -108,3 +108,22 @@ describe('모드 바꾸기', () => {
     expect(n).toBeGreaterThan(30);
   }, 600_000);
 });
+
+describe.skipIf(!DIR)('내 블록 넣기', () => {
+  it('linetracing: 내 블록을 팔레트로 넣으면 다시 읽히고 컴파일됨, 자기 자신은 안 됨', async () => {
+    const { join } = await import('node:path');
+    const { myBlockThing } = await import('./edit');
+    const f = 'linetracing.ev3';
+    const proj = await readProject(readFileSync(join(DIR!, 'WRO', f)), f);
+    const e = proj.programs.find((x) => x.name === 'P1')!;
+    const errs0 = compileProgram(proj, e.file).errors.length;
+    const thing = myBlockThing(proj, 'Turn_Light.ev3p');
+    insertAfter(proj, e, lastInChain(e.program!)!, thing);
+    ok(proj, e, '내 블록 넣기');
+    expect(compileProgram(proj, e.file).errors.length).toBe(errs0);
+    const again = buildProject(proj.files, proj.fileName).programs.find((x) => x.file === e.file)!;
+    expect([...walkBlocks(again.program!.root)].some((b) => b.target === 'Turn_Light.ev3p')).toBe(true);
+    const lt = proj.programs.find((x) => x.name === 'LineTracing')!;
+    expect(() => insertAfter(proj, lt, lastInChain(lt.program!)!, myBlockThing(proj, 'LineTracing.ev3p'))).toThrow(/자기 자신/);
+  });
+});
