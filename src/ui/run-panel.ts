@@ -8,6 +8,7 @@ import type { Support } from '../support';
 import type { TransportKind } from '../transport/types';
 import { brick, connect, onBrick } from './connection';
 import { h } from './dom';
+import { VirtualBrick } from '../sim/virtual-brick';
 
 export interface RunPanelOptions {
   proj: Ev3Project;
@@ -38,6 +39,8 @@ export function runPanel(o: RunPanelOptions): RunPanel {
   let busy = false;
   let poll: number | undefined;
   let gen = 0;
+  /** EV3 없이 실행 중인 가상 브릭 */
+  let vb: VirtualBrick | null = null;
 
   const say = (t: string, kind: '' | 'ok' | 'err' | 'busy' = '') => {
     status.textContent = t;
@@ -49,7 +52,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     const can = !!e?.program && !e.myBlock;
     runBtn.disabled = busy || !can;
     runBtn.title = e?.myBlock ? '내 블록은 프로그램 안에서 실행돼요' : '컴파일해서 브릭에서 실행';
-    stopBtn.disabled = !brick();
+    stopBtn.disabled = !brick() && !vb?.isRunning;
   }
 
   function stopPoll() {
@@ -93,41 +96,6 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     );
   }
 
-  /** 브릭이 없으면 그 자리에서 연결 */
-  function askConnect(): Promise<Brick | null> {
-    return new Promise((resolve) => {
-      const s = o.support;
-      const go = async (kind: TransportKind, btn: HTMLButtonElement) => {
-        btn.disabled = true;
-        const label = btn.textContent;
-        btn.textContent = '연결하는 중…';
-        try {
-          resolve(await connect(kind));
-        } catch (err) {
-          const msg = (err as Error).message || '연결하지 못했어요.';
-          if ((err as Error).name !== 'NotFoundError' && !/고르지 않았/.test(msg)) o.toast(msg);
-          btn.disabled = false;
-          btn.textContent = label;
-        }
-      };
-      const usb = h('button', { type: 'button', class: 'btn btn-sm' }, 'USB 로 연결');
-      const bt = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, '블루투스로 연결');
-      usb.addEventListener('click', () => go('usb', usb));
-      bt.addEventListener('click', () => go('bt', bt));
-      const cancel = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, '그만두기');
-      cancel.addEventListener('click', () => {
-        resolve(null);
-        o.showDetail(h('p', { class: 'muted' }, '실행을 그만뒀어요.'));
-      });
-      o.showDetail(
-        h('h2', {}, '브릭을 연결해 주세요'),
-        h('p', { class: 'muted' }, '컴파일은 끝났어요. 브릭을 켜고 연결하면 바로 보내서 실행해요.'),
-        h('div', { class: 'conn-row' }, s?.hid !== false ? usb : null, s?.serial !== false ? bt : null),
-        cancel,
-      );
-    });
-  }
-
   runBtn.addEventListener('click', async () => {
     const e = o.current();
     if (!e?.program || busy) return;
@@ -142,16 +110,15 @@ export function runPanel(o: RunPanelOptions): RunPanel {
         showErrors(res, e);
         return;
       }
-      let b = brick();
-      if (!b) {
-        say('브릭 연결을 기다려요', 'busy');
-        b = await askConnect();
-        if (!b) {
-          say('');
-          return;
-        }
-      }
+      vb?.stop();
+      vb = null;
       const plan = planRun(o.proj, e, res.rbf, res.files);
+      const b = brick();
+      if (!b) {
+        // EV3 가 없으면 가상 브릭에서
+        runVirtual(e, res.rbf, plan.files, res.warnings.map((w) => w.text));
+        return;
+      }
       if (plan.missing.length) o.toast(`프로젝트에 없는 파일이 있어요: ${plan.missing.join(', ')} — 그 소리 · 그림은 나오지 않아요.`);
       await sendAndRun(b, plan, (st) => {
         if (st.k === 'stop') say('브릭 준비 중…', 'busy');
@@ -175,7 +142,54 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     }
   });
 
+  function runVirtual(e: ProgramEntry, rbf: Uint8Array, files: { path: string; bytes: Uint8Array }[], warns: string[]) {
+    const map = new Map<string, Uint8Array>();
+    for (const f of files) map.set(f.path.replace(/^.*\//, ''), f.bytes);
+    const v = new VirtualBrick({
+      rbf,
+      files: map,
+      proj: o.proj,
+      onEnd: (why, msg) => {
+        if (vb !== v) return;
+        say(why === 'done' ? '프로그램이 끝났어요 (가상 브릭)' : why === 'stop' ? '멈췄어요' : '오류로 멈췄어요', why === 'error' ? 'err' : 'ok');
+        if (why === 'error' && msg) o.toast(msg);
+        refresh();
+      },
+    });
+    vb = v;
+    if (import.meta.env.DEV) (window as unknown as { __vb: VirtualBrick }).__vb = v;
+    const usb = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, 'USB 로 연결');
+    const bt = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, '블루투스로 연결');
+    const real = async (kind: TransportKind) => {
+      try {
+        await connect(kind);
+        v.stop();
+        o.showDetail(h('p', { class: 'muted' }, '브릭을 연결했어요. ▶ 실행을 누르면 브릭에서 실행해요.'));
+      } catch (err) {
+        const m = (err as Error).message || '연결하지 못했어요.';
+        if ((err as Error).name !== 'NotFoundError' && !/고르지 않았/.test(m)) o.toast(m);
+      }
+    };
+    usb.addEventListener('click', () => real('usb'));
+    bt.addEventListener('click', () => real('bt'));
+    const s = o.support;
+    o.showDetail(
+      h('h2', {}, '가상 브릭'),
+      h('p', { class: 'muted' }, `EV3 가 연결되지 않아 ${e.name} 를 가상 브릭에서 돌려요. 화면 · 표시등 · 소리 · 모터가 움직이고, 센서 값은 아래에서 바꿔요. 뒤로 버튼(왼쪽 위)이나 ■ 멈춤으로 멈춰요.`),
+      v.el,
+      warns.length ? h('ul', { class: 'errs warn-list' }, ...warns.map((w) => h('li', {}, w))) : null,
+      h('p', { class: 'hint' }, '실제 브릭에서 돌리려면 연결하세요.'),
+      h('div', { class: 'conn-row' }, s?.hid !== false ? usb : null, s?.serial !== false ? bt : null),
+    );
+    v.start();
+    say('가상 브릭에서 실행 중', 'ok');
+  }
+
   stopBtn.addEventListener('click', async () => {
+    if (vb?.isRunning) {
+      vb.stop();
+      return;
+    }
     const b = brick();
     if (!b) return;
     gen++;
@@ -198,6 +212,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
   });
 
   function dispose() {
+    vb?.stop();
     off();
     stopPoll();
     gen++;
