@@ -334,27 +334,25 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       let moved = false;
       let target: DropAt | null = null;
       let mark: Element | null = null;
-      const setMark = (w: DropAt | null) => {
+      const setMark = (w: DropAt | null, gh?: { x: number; y: number }) => {
         mark?.classList.remove('drop-after', 'drop-before');
         mark = null;
         target = w;
-        const front = w ? ('before' in w ? w.before : w.front) : undefined;
-        if (front) {
-          mark = (front.kind === 'block' ? blockEls.get(front) : frameEls.get(front as LoopNode)) ?? null;
-          mark?.classList.add('drop-before');
-          hintEl.textContent = '놓으면 이 블록 앞에 붙여요';
-          hintEl.style.display = '';
+        showGhost(gh && grp ? { x: gh.x, y: gh.y, w: grp.w, h: grp.h } : null);
+        if (!w) {
+          hintEl.style.display = 'none';
           return;
         }
-        if (w && 'before' in w) return;
-        if (w && 'after' in w && w.after.kind === 'block') mark = blockEls.get(w.after) ?? null;
-        else if (w && 'after' in w && (w.after.kind === 'loop' || w.after.kind === 'switch')) mark = frameEls.get(w.after) ?? null;
-        else if (w && 'loopStart' in w) mark = frameEls.get(w.loopStart) ?? null;
-        else if (w && 'caseStart' in w) mark = frameEls.get(w.caseStart) ?? null;
-        mark?.classList.add('drop-after');
-        hintEl.textContent = w ? (('after' in w) ? '놓으면 이 블록 뒤로 옮겨요' : '놓으면 이 안의 맨 앞으로 옮겨요') : '';
-        hintEl.style.display = w ? '' : 'none';
+        if (!gh) {
+          // 반복 · 스위치 칸 안 빈 곳 — 테두리로 표시
+          if ('loopStart' in w) mark = frameEls.get(w.loopStart) ?? null;
+          else if ('caseStart' in w) mark = frameEls.get(w.caseStart) ?? null;
+          mark?.classList.add('drop-after');
+        }
+        hintEl.textContent = 'before' in w || w.front ? '놓으면 이 블록 앞에 붙어요' : 'after' in w ? '놓으면 이 블록 뒤에 붙어요' : '놓으면 이 안의 맨 앞에 들어가요';
+        hintEl.style.display = '';
       };
+      const grp = opt.onRelocate ? dragGroup(node) : null;
       // 반복 · 스위치는 안의 것까지 한 덩어리로 따라옴
       const crowd = node.kind === 'loop' || node.kind === 'switch' ? followers(node) : [];
       const crowdBase = crowd.map((el) => el.getAttribute('transform') ?? '');
@@ -372,7 +370,15 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
           mg.setAttribute('transform', `translate(${base[0] + dx} ${base[1] + dy})`);
           mg.classList.add('dragging-blk');
         }
-        if (opt.onRelocate) setMark(dropAt(ev.clientX, ev.clientY, node));
+        if (opt.onRelocate && grp) {
+          const sn = snapAt(node, grp, dx, dy);
+          if (sn) setMark(sn.w, sn.ghost);
+          else {
+            // 가까운 블록이 없으면 — 반복 · 스위치 칸 안 빈 곳만
+            const w = dropAt(ev.clientX, ev.clientY, node);
+            setMark(w && ('loopStart' in w || 'caseStart' in w) ? w : null);
+          }
+        }
       };
       const up = (ev: PointerEvent) => {
         window.removeEventListener('pointermove', mv);
@@ -383,9 +389,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const stop = (x: Event) => x.stopPropagation();
         g.addEventListener('click', stop, { capture: true, once: true });
         setTimeout(() => g.removeEventListener('click', stop, { capture: true }), 0);
-        if (w && opt.onRelocate) {
-          opt.onRelocate(node, w);
-        }
+        if (w && opt.onRelocate) opt.onRelocate(node, w);
         else opt.onMove!(node, Math.round((ev.clientX - sx) / k), Math.round((ev.clientY - sy) / k));
       };
       window.addEventListener('pointermove', mv);
@@ -797,6 +801,111 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     for (const l of L.loops) if (inside(l.abs)) cs.push({ d: l.depth, w: { loopStart: l.node } });
     cs.sort((a, b) => b.d - a.d);
     return cs[0]?.w ?? null;
+  }
+
+  // ── 자석처럼 붙이기: 끄는 블록의 앞 · 뒤 끝이 다른 블록의 뒤 · 앞 끝 가까이 오면 그 자리에 회색 그림자 ──
+  let ghostEl: SVGRectElement | null = null;
+  function showGhost(r: { x: number; y: number; w: number; h: number } | null) {
+    if (!r) {
+      ghostEl?.remove();
+      ghostEl = null;
+      return;
+    }
+    if (!ghostEl) ghostEl = s('rect', { class: 'drop-ghost', rx: 5 }) as SVGRectElement;
+    if (ghostEl.parentNode !== svg) svg.append(ghostEl);
+    ghostEl.setAttribute('x', String(r.x));
+    ghostEl.setAttribute('y', String(r.y));
+    ghostEl.setAttribute('width', String(r.w));
+    ghostEl.setAttribute('height', String(r.h));
+  }
+  /** 노드 위에서 실행 순서 들어오는 · 나가는 곳의 높이 */
+  function seqY(n: Node, id: 'SequenceIn' | 'SequenceOut'): number | null {
+    if (n.kind !== 'block' && n.kind !== 'loop' && n.kind !== 'switch') return null;
+    const t = n.terms.find((x) => x.id === id);
+    if (!t) return null;
+    return n.kind === 'block' ? 42 : t.rect.y + t.rect.h / 2;
+  }
+  const absOf = (n: Node) => L.blocks.find((b) => b.node === n)?.abs ?? L.loops.find((l) => l.node === n)?.abs ?? L.switches.find((x) => x.node === n)?.abs;
+  type Grp = { x: number; y: number; w: number; h: number; inY: number; outY: number; parts: { x: number; y: number; w: number; h: number }[] };
+  /** 끄는 것 한 덩어리(스위치는 왼쪽 조건 블록까지) — 그림 좌표 */
+  function dragGroup(n: Node): Grp | null {
+    const a = absOf(n);
+    if (!a) return null;
+    let head: Node = n;
+    let ha = a;
+    if (n.kind === 'switch' && n.pairedId) {
+      const pb = L.blocks.find((b) => b.node.id === n.pairedId);
+      if (pb) {
+        head = pb.node;
+        ha = pb.abs;
+      }
+    }
+    const x = Math.min(a.x, ha.x), y = Math.min(a.y, ha.y);
+    const r = Math.max(a.x + a.w, ha.x + ha.w), b = Math.max(a.y + a.h, ha.y + ha.h);
+    const iy = seqY(head, 'SequenceIn'), oy = seqY(n, 'SequenceOut');
+    return { x, y, w: r - x, h: b - y, inY: ha.y + (iy ?? 42), outY: a.y + (oy ?? 42), parts: [a, ha] };
+  }
+  /** 끄는 것이 (dx, dy) 만큼 왔을 때 가장 가까운 붙일 자리와 그림자 자리 */
+  function snapAt(n: Node, g: Grp, dx: number, dy: number): { w: DropAt; ghost: { x: number; y: number } } | null {
+    const inside = (a: { x: number; y: number; w: number; h: number }) => g.parts.some((q) => a.x >= q.x - 1 && a.y >= q.y - 1 && a.x + a.w <= q.x + q.w + 1 && a.y + a.h <= q.y + q.h + 1);
+    const R = Math.max(40, 20 / k);
+    const inX = g.x + dx, inY = g.inY + dy; // 끄는 것의 들어오는 곳
+    const outX = g.x + g.w + dx, outY = g.outY + dy; // 나가는 곳
+    const toIn = g.inY - g.y, toOut = g.outY - g.y;
+    let best: { d: number; w: DropAt; ghost: { x: number; y: number } } | null = null;
+    const offer = (d: number, w: DropAt | null, gx: number, gy: number) => {
+      if (w && d < R && (!best || d < best.d)) best = { d, w, ghost: { x: gx, y: gy } };
+    };
+    const pairedOf = (b: BlockNode) => (b.tag === 'PairedConfigurableMethodCall' ? L.switches.find((x) => x.node.pairedId === b.id)?.node : undefined);
+    // 뒤에 붙이기 — 다른 것의 나가는 곳 ↔ 끄는 것의 들어오는 곳
+    const after = (m: Node, a: { x: number; y: number; w: number; h: number }, w: DropAt) => {
+      const oy = seqY(m, 'SequenceOut');
+      if (oy === null) return;
+      const px = a.x + a.w, py = a.y + oy;
+      offer(Math.hypot(inX - px, inY - py), w, px, py - toIn);
+    };
+    // 앞에 붙이기 — 끄는 것의 나가는 곳 ↔ 다른 것의 들어오는 곳
+    const before = (m: Node, a: { x: number; y: number; w: number; h: number }) => {
+      const iy = seqY(m, 'SequenceIn');
+      if (iy === null) return;
+      const px = a.x, py = a.y + iy;
+      const w = frontOf(m, n);
+      if (!w) return;
+      const d = Math.hypot(outX - px, outY - py);
+      if ('before' in w) offer(d, w, px - g.w, py - toOut);
+      else {
+        // 앞 블록이 있으면 그 사이에 끼움 — 그 블록 자리에
+        offer(d, w, px, py - toIn);
+      }
+    };
+    for (const pb of L.blocks) {
+      const b = pb.node;
+      if (b === n || inside(pb.abs) || (n.kind === 'switch' && b.id === n.pairedId)) continue;
+      if (pb.role === 'stop') continue;
+      if (pb.role === 'index') {
+        const lp = L.loops.find((l) => l.node.index === b)?.node;
+        if (lp && lp !== n) after(b, pb.abs, { loopStart: lp });
+        continue;
+      }
+      const sw = pairedOf(b);
+      if (sw) {
+        if (sw !== n) before(b, pb.abs);
+        continue;
+      }
+      after(b, pb.abs, { after: b });
+      before(b, pb.abs);
+    }
+    for (const l of L.loops) {
+      if (l.node === n || inside(l.abs)) continue;
+      after(l.node, l.abs, { after: l.node });
+      before(l.node, l.abs);
+    }
+    for (const x of L.switches) {
+      if (x.node === n || inside(x.abs)) continue;
+      after(x.node, x.abs, { after: x.node });
+    }
+    const got = best as { d: number; w: DropAt; ghost: { x: number; y: number } } | null;
+    return got ? { w: got.w, ghost: got.ghost } : null;
   }
 
   /** n 앞에 놓을 자리 — 앞 블록이 있으면 그 뒤, 없으면 n 바로 앞에 붙임 */

@@ -466,3 +466,6 @@ html.in-project #app { height: 100vh; }
 .case-row .input { flex: 1; min-width: 0; }
 .case-def input { width: 16px; height: 16px; margin: 0; }
 .sw-case, .sw-pat { pointer-events: none; }
+
+/* 놓을 자리 — 회색 그림자(자석처럼 붙음) */
+.drop-ghost { fill: rgba(100, 110, 125, .28); stroke: #6b7280; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
