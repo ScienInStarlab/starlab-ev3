@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { changeMode, modeChoices, connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, relocate, snapNext, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { changeMode, modeChoices, connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar } from './palette';
 import { caseLabel } from './diagram';
@@ -231,7 +231,11 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       if (typeof id === 'string') redraw(id);
     });
   };
-  stage.append(paletteBar({ onPick: pickThing, myBlocks: [...mine] }));
+  stage.append(paletteBar({
+    onPick: pickThing,
+    myBlocks: [...mine],
+    myThing: (name) => myBlockThing(proj, proj.programs.find((p) => p.myBlock && p.name === name)!.file),
+  }));
   const doDelete = () => {
     const n = picked;
     if (!n || delBtn.disabled) return;

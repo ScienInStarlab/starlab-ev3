@@ -355,7 +355,44 @@ export type NewThing =
   | { kind: 'block'; vix: string }
   | { kind: 'wait'; vix: string }
   | { kind: 'loop'; vix: string }
-  | { kind: 'switch'; vix: string };
+  | { kind: 'switch'; vix: string }
+  /** 내 블록 — file = 'LineTracing.ev3p', params = 그 .mbxml 의 칸 */
+  | { kind: 'my'; vix: string; params: StdParamDef[] };
+
+/** 내 블록 정의(.mbxml)의 칸들 — 이름 · 방향 · 종류 · 처음 값 */
+export function myBlockParams(proj: Ev3Project, file: string): StdParamDef[] {
+  const raw = proj.files.get(file + '.mbxml');
+  if (!raw) throw new EditError(`내 블록 정의를 찾지 못했어요: ${file}`);
+  const text = new TextDecoder().decode(raw).replace(/^\uFEFF/, '');
+  const out: StdParamDef[] = [];
+  const unx = (v: string) => v.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  for (const m of text.matchAll(/<ParamInfo\b([^>]*?)\/?>/g)) {
+    const at: Record<string, string> = {};
+    for (const a of m[1].matchAll(/([\w:]+)="([^"]*)"/g)) at[a[1]] = unx(a[2]);
+    if (!at.Name) continue;
+    out.push({ name: at.Name, dir: at.Direction === 'Output' ? 'Output' : 'Input', type: at.DataType || 'Single', default: at.DefaultValue });
+  }
+  return out;
+}
+
+/** from 내 블록이 (안에서 다시 부르는 것까지) target 을 부르는지 — 자기 자신 포함 */
+function callsInto(proj: Ev3Project, from: string, target: string, seen = new Set<string>()): boolean {
+  if (from === target) return true;
+  if (seen.has(from)) return false;
+  seen.add(from);
+  const raw = proj.files.get(from);
+  if (!raw) return false;
+  const text = new TextDecoder().decode(raw);
+  for (const m of text.matchAll(/Target="([^"]+\\?\.ev3p)"/g)) {
+    if (callsInto(proj, unescapeName(m[1]), target, seen)) return true;
+  }
+  return false;
+}
+
+/** 내 블록 넣을 것 */
+export function myBlockThing(proj: Ev3Project, file: string): NewThing {
+  return { kind: 'my', vix: file, params: myBlockParams(proj, file) };
+}
 
 export function defOf(vix: string): StdBlockDef {
   const d = allStdBlocks().find((b) => b.vix === vix) ?? lookupBlock(vix).def;
@@ -365,6 +402,16 @@ export function defOf(vix: string): StdBlockDef {
 
 /** 새로 만들 것의 XML (실행 순서 와이어는 나중에 이음 — seqIn/seqOut 자리 비움) */
 export function buildNew(map: ProgramMap, thing: NewThing, x: number, seqY: number, seqIn: string | undefined, seqOut: string | undefined): Built {
+  if (thing.kind === 'my') {
+    // EV3 Lab 처럼 인터럽트 칸을 맨 앞에
+    const def: StdBlockDef = {
+      vix: thing.vix, group: 'MyBlock', family: 'MyBlock' as StdBlockDef['family'], mode: 'MyBlock',
+      params: [{ name: INTR, type: 'Int32', dir: 'Input', default: '0' }, ...thing.params],
+    };
+    const id = map.newId('n');
+    const r = blockXml(def, { id, x, y: seqY - 33, seqIn, seqOut });
+    return { ...r, id, inNode: id, outNode: id, inTerm: 'SequenceIn', outTerm: 'SequenceOut', seqY: 33 };
+  }
   const def = defOf(thing.vix);
   if (thing.kind === 'block' || thing.kind === 'wait') {
     const id = map.newId('n');
@@ -701,6 +748,7 @@ export function insertAfter(proj: Ev3Project, entry: ProgramEntry, after: Node, 
 }
 
 export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Where, thing: NewThing): string {
+  if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError('내 블록이 자기 자신을 부르게 될 수는 없어요');
   const pe = new ProgramEdit(proj, entry);
   let d: Diagram;
   let after: Node;
