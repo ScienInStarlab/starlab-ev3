@@ -225,7 +225,12 @@ html.in-project #app { height: 100vh; }
 .hit-mode .caret { fill: #6b7280; }
 .hit-val.wired rect { fill: #f3f4f6; }
 .slot-out rect { fill: rgba(255,255,255,.55); stroke: rgba(0,0,0,.25); }
-.slot-out path { fill: rgba(0,0,0,.35); }
+.slot-out .out-plug { fill: rgba(0,0,0,.35); }
+.slot-out.can-drag { cursor: crosshair; }
+.slot-out.can-drag:hover rect { stroke: #2563eb; stroke-width: 1.5; }
+.wire-fit > rect { stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 3 2; }
+.wire-hot > rect { stroke: #2563eb; stroke-width: 2.5; stroke-dasharray: none; fill: #dbeafe; }
+.wire-drag { fill: none; pointer-events: none; opacity: .9; }
 .slot-out text { font-size: 11px; text-anchor: middle; fill: #111827; }
 .blk-no .blk-name { fill: #374151; }
 .badge-no { fill: #dc2626; }

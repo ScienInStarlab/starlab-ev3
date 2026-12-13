@@ -203,8 +203,11 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
           line = [p];
           pw.lines.push(line);
         } else {
-          // 꺾임 점 없이 바로 이어진 두 끝(새로 이은 와이어) — 가운데서 직각으로 꺾어 그림
-          if (j.t === 'N' && cur && cur[0] !== p[0] && cur[1] !== p[1] && prevN) {
+          // 꺾임 점 없이 바로 이어진 두 끝(새로 이은 와이어) — 데이터 와이어는 칸 아래로 내려가 옆으로 간 뒤 올라옴(블록에 가려지지 않게)
+          if (j.t === 'N' && cur && prevN && !pw.seq && (cur[0] !== p[0] || cur[1] !== p[1])) {
+            const low = Math.max(cur[1], p[1]) + 14;
+            line.push([cur[0], low], [p[0], low]);
+          } else if (j.t === 'N' && cur && cur[0] !== p[0] && cur[1] !== p[1] && prevN) {
             const mx = cur[0] < p[0] ? (cur[0] + p[0]) / 2 : cur[0] + 12;
             if (cur[0] < p[0]) line.push([mx, cur[1]], [mx, p[1]]);
             else line.push([mx, cur[1]], [mx, (cur[1] + p[1]) / 2], [p[0] - 12, (cur[1] + p[1]) / 2], [p[0] - 12, p[1]]);
