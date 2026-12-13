@@ -249,12 +249,12 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     g.append(
       s('rect', { class: 'blk-body', width: w, height: hh, rx: 5, fill: color, stroke: DARK[fam] }),
     );
-    // 실행 순서 들어오는 곳 — 왼쪽 반원 홈
-    if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) g.append(s('path', { d: 'M0 34 A8 8 0 0 1 0 50 Z', fill: 'rgba(0,0,0,.25)' }));
-    // 나가는 곳 — 오른쪽 반원 돌기, 두 번 누르면 이어진 다음 블록을 딱 붙임
+    // 실행 순서 들어오는 곳 — 왼쪽 반원 돌기(앞 블록의 홈에 끼움)
+    if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) g.append(s('path', { d: 'M1 34 A8 8 0 0 0 1 50 Z', fill: color, stroke: DARK[fam], 'stroke-width': 1.5 }));
+    // 나가는 곳 — 오른쪽 반원 홈, 두 번 누르면 이어진 다음 블록을 딱 붙임
     const seqOut = b.terms.find((t) => t.id === 'SequenceOut');
     if (seqOut && seqOut.rect.w > 0) {
-      const tab = s('path', { class: 'seq-tab', d: `M${w - 1} 34 A8 8 0 0 1 ${w - 1} 50 Z`, fill: color, stroke: DARK[fam], 'stroke-width': 1.5 });
+      const tab = s('path', { class: 'seq-tab', d: `M${w} 34 A8 8 0 0 0 ${w} 50 Z`, fill: 'rgba(0,0,0,.28)' });
       g.append(tab);
       if (opt.onSnapNext) {
         // 작게 보여도 누르기 쉽게 — 둘레의 보이지 않는 넓은 칸
