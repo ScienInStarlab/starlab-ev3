@@ -341,7 +341,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       h('h2', {}, e.myBlock ? '내 블록' : '프로그램'),
       h('p', { class: 'muted' }, '블록을 누르면 설정 값이 여기에 나와요. 내 블록은 두 번 누르면 열려요.'),
       statBox(st, '이 프로그램 지원률'),
-      h('p', { class: 'hint' }, '블록 옮기기: 위쪽 색 띠를 끌기 · 여러 개 고르기: 빈 곳을 끌기(Delete 로 지우기) · 화면 움직이기: Ctrl + 끌기 또는 스크롤 · 확대: ⌘/Ctrl + 스크롤 · 한눈에: 맞춤'),
+      h('p', { class: 'hint' }, '블록 옮기기: 위쪽 진한 색 띠를 끌기(반복은 왼쪽 횟수 블록의 띠나 위 테두리) · 여러 개 고르기: 빈 곳을 끌기(Delete 로 지우기) · 화면 움직이기: Ctrl + 끌기 또는 스크롤 · 확대: ⌘/Ctrl + 스크롤 · 한눈에: 맞춤'),
     );
   }
 
