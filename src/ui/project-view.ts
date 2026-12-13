@@ -559,7 +559,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
           } }, '🗑')
         : null;
       return h('div', { class: 'case-row' },
-        h('label', { class: 'case-def' }, radio),
+        canEdit ? h('label', { class: 'case-def' }, radio) : null,
         val,
         h('button', { type: 'button', class: 'btn btn-sm', title: '이 칸 맨 앞에 블록 넣기', onclick: () => insert({ caseStart: sw, caseId: c.id }, `'${label}' 칸 맨 앞에 넣을 블록`) }, '＋ 블록'),
         ...(del ? [del] : []),
@@ -568,9 +568,12 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     put(detail,
       h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, '흐름')),
       h('h2', {}, '조건 분기 (스위치)'),
-      h('p', { class: 'muted' }, '무엇을 재서 나눌지는 스위치 왼쪽 블록의 모드 칸을 눌러 바꿔요 — 예: 컬러 센서 › 색을 고르면 색마다 칸이 생겨요.'),
+      h('p', { class: 'muted' }, canEdit
+        ? '측정 모드 — switch-case 처럼 잰 값마다 칸으로 나뉘어요. 칸을 더할 수 있고, 어느 칸에도 맞지 않으면 기본 칸으로 가요.'
+        : '비교 모드 — if 처럼 조건이 맞으면 ✓ 참 칸, 아니면 ✗ 거짓 칸을 실행해요.'),
+      h('p', { class: 'hint' }, '모드는 스위치 왼쪽 블록의 모드 칸을 눌러 바꿔요 — 예: 컬러 센서 › 측정 › 색을 고르면 색마다 칸이 생겨요.'),
       h('h3', {}, '칸'),
-      h('p', { class: 'hint' }, '● 동그라미를 찍은 칸이 기본 칸 — 어느 칸에도 맞지 않으면 그 칸을 실행해요.'),
+      canEdit ? h('p', { class: 'hint' }, '● 동그라미를 찍은 칸이 기본 칸(default) — 어느 칸에도 맞지 않으면 그 칸을 실행해요.') : null,
       h('div', { class: 'case-list' }, ...rows),
       canEdit
         ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => edit(() => addCase(proj, current!, sw), () => redraw(keep)) }, '＋ 칸 더하기')
