@@ -427,8 +427,9 @@ export function buildNew(map: ProgramMap, thing: NewThing, x: number, seqY: numb
     const stopX = 47 + 40;
     const sb = blockXml(def, { id: stop, x: stopX, y: 41, seqIn: wa, noSeqOut: true });
     const W = stopX + sb.w + 18;
-    const H = 172;
-    const seq = 74;
+    // EV3 Lab 이 만드는 반복과 같은 높이 · 실행 순서 자리(위아래 가운데)
+    const H = 176;
+    const seq = 93;
     const lines = [
       `<ConfigurableWhileLoop Id="${id}" Bounds="${x} ${seqY - (seq - 9)} ${W} ${H}" DiagramId="${di}" InterruptName="${map.newInterrupt()}">`,
       '    ' + termLine('SequenceIn', 'Input', SEQ_T, `0 ${seq - 9} 18 18`, seqIn, '0 0.5'),
