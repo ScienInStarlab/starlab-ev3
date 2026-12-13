@@ -977,13 +977,17 @@ export interface OutChoice {
 
 /** 같은 다이어그램에서 이 입력에 이을 수 있는 출력들 */
 export function outputsFor(p: Program, n: Node, input: Term): OutChoice[] {
-  const place = placeOf(p, n);
-  if (!place) return [];
+  const map = new ProgramMap(p);
+  const home = n.kind === 'block' ? srcDiagram(map, n) : map.places.get(n)?.diagram;
+  if (!home) return [];
   const out: OutChoice[] = [];
   const list: BlockNode[] = [];
-  for (const x of place.diagram.nodes) if (x.kind === 'block') list.push(x);
-  const owner = place.owner;
-  if (owner?.kind === 'loop' && owner.index) list.push(owner.index);
+  // 같은 칸 + 바깥 칸들(루프 · 스위치 밖에서 안으로 — 터널로 이음)
+  for (let d: Diagram | undefined = home; d; d = map.parentDiagram.get(d)) {
+    for (const x of d.nodes) if (x.kind === 'block') list.push(x);
+    const owner = map.diagramOwner.get(d);
+    if (owner?.kind === 'loop' && owner.index) list.push(owner.index);
+  }
   for (const b of list) {
     if (b === n) continue;
     for (const t of b.terms) if (t.param && t.dir === 'out' && t.type !== 'seq' && t.rect.w > 0 && typesFit(t.type, input.type)) out.push({ node: b, term: t });
@@ -995,30 +999,166 @@ export function outputsFor(p: Program, n: Node, input: Term): OutChoice[] {
 export function connect(proj: Ev3Project, entry: ProgramEntry, src: BlockNode, srcTerm: Term, dst: Node, dstTerm: Term): void {
   if (!typesFit(srcTerm.type, dstTerm.type)) throw new EditError('값의 꼴이 맞지 않아 이을 수 없어요');
   const pe = new ProgramEdit(proj, entry);
-  const place = pe.map.places.get(dst);
-  if (!place) throw new EditError('이을 자리를 찾지 못했어요');
-  const d = place.diagram;
-  const mapSrc = pe.map.places.get(src);
-  const owner = place.owner;
-  const srcIsIndex = owner?.kind === 'loop' && owner.index === src;
-  if (!srcIsIndex && mapSrc?.diagram !== d) throw new EditError('같은 칸(루프 · 스위치 안팎이 같은 곳) 안의 블록끼리만 이을 수 있어요');
-  // 입력에 있던 와이어 끊기
-  const had = wireAt(d, dst.id, dstTerm.id);
-  if (had) dropEnd(pe, d, had, { node: dst.id, term: dstTerm.id });
-  const exist = wireAt(d, src.id, srcTerm.id);
-  if (exist && exist !== had) {
-    const eps = endpoints(exist);
-    pe.ed.setAttr(pe.el(exist), 'Joints', rawJoints(pe, d, [...eps, { node: dst.id, term: dstTerm.id }]));
-    pe.setWireAttr(dst.id, dstTerm.id, d, exist.id);
-  } else {
-    const id = pe.map.newId('w');
-    pe.ed.append(pe.container(d), [
-      `<Wire Id="${id}" Joints="${escAttr(rawJoints(pe, d, [{ node: src.id, term: srcTerm.id }, { node: dst.id, term: dstTerm.id }]))}" />`,
-    ]);
-    pe.setWireAttr(src.id, srcTerm.id, d, id);
-    pe.setWireAttr(dst.id, dstTerm.id, d, id);
+  const d = dst.kind === 'block' ? srcDiagram(pe.map, dst) : pe.map.places.get(dst)?.diagram;
+  if (!d) throw new EditError('이을 자리를 찾지 못했어요');
+  const sd = srcDiagram(pe.map, src);
+  if (!sd) throw new EditError('값을 내는 블록을 찾지 못했어요');
+  const lk = new Linker(pe);
+  if (sd === d) {
+    lk.link(d, { node: src.id, term: srcTerm.id }, { node: dst.id, term: dstTerm.id });
+    lk.finish();
+    pe.commit();
+    return;
   }
+  // 루프 · 스위치 경계를 넘음 — EV3 Lab 처럼 테두리 아래에 터널을 두고 안팎 와이어를 이음
+  const up = chainTo(pe.map, sd);
+  const down = chainTo(pe.map, d);
+  const common = up.find((x) => down.includes(x));
+  if (!common) throw new EditError('이을 길을 찾지 못했어요');
+  const ups = up.slice(0, up.indexOf(common));
+  const downs = down.slice(0, down.indexOf(common)).reverse();
+  const srcX = src.rect.x + srcTerm.rect.x + srcTerm.rect.w / 2;
+  const dstX = dst.rect.x + dstTerm.rect.x + dstTerm.rect.w / 2;
+  const upX = xInStructs(pe.map, sd, srcX, common);
+  const downX = xInStructs(pe.map, d, dstX, common).reverse();
+  let end = { node: src.id, term: srcTerm.id };
+  // 안 → 밖
+  for (let i = 0; i < ups.length; i++) {
+    const inner = ups[i];
+    const { s, x } = upX[i];
+    const tid = lk.tunnel(s, x);
+    lk.link(inner, end, { node: tid, term: inner.id });
+    end = { node: tid, term: s.id };
+  }
+  // 밖 → 안
+  for (let i = 0; i < downs.length; i++) {
+    const inner = downs[i];
+    const { s, x } = downX[i];
+    const outer = pe.map.parentDiagram.get(inner)!;
+    // 같은 값이 이미 이 구조로 들어가는 터널이 있으면 그것을 씀
+    const old = lk.findTunnel(outer, end, s);
+    if (old) {
+      end = { node: old, term: inner.id };
+      continue;
+    }
+    const tid = lk.tunnel(s, x);
+    lk.link(outer, end, { node: tid, term: s.id });
+    end = { node: tid, term: inner.id };
+  }
+  lk.link(d, end, { node: dst.id, term: dstTerm.id });
+  lk.finish();
   pe.commit();
+}
+
+/** 값을 내는 블록이 놓인 다이어그램(루프 횟수 블록은 루프 몸통) */
+function srcDiagram(map: ProgramMap, src: BlockNode): Diagram | undefined {
+  const pl = map.places.get(src);
+  if (pl) return pl.diagram;
+  for (const n of map.places.keys()) if (n.kind === 'loop' && (n.index === src || n.stop === src)) return n.body;
+  return undefined;
+}
+/** 다이어그램에서 맨 위까지 */
+function chainTo(map: ProgramMap, d: Diagram): Diagram[] {
+  const out: Diagram[] = [];
+  for (let c: Diagram | undefined = d; c; c = map.parentDiagram.get(c)) out.push(c);
+  return out;
+}
+/** 안쪽 다이어그램의 가로 자리 x 를, 바깥으로 나가며 각 구조 안 좌표로 */
+function xInStructs(map: ProgramMap, dd: Diagram, x: number, until: Diagram): { s: LoopNode | SwitchNode; x: number }[] {
+  const out: { s: LoopNode | SwitchNode; x: number }[] = [];
+  let cur = dd;
+  let cx = x;
+  while (cur !== until) {
+    const s = map.diagramOwner.get(cur)!;
+    const inS = (s.kind === 'switch' ? (s.cases.find((c) => c === cur)?.rect.x ?? 0) : 0) + cx;
+    out.push({ s, x: inS });
+    cx = s.rect.x + inS;
+    cur = map.parentDiagram.get(cur)!;
+  }
+  return out;
+}
+
+/** 와이어 · 터널 잇기(한 번의 고치기 안에서 새로 만든 터널은 끝에 한꺼번에 씀) */
+class Linker {
+  private made = new Map<string, { s: LoopNode | SwitchNode; sides: [string, string][]; bounds: string }>();
+  constructor(private pe: ProgramEdit) {}
+
+  /** 구조 테두리 아래에 터널 하나 — 바깥(구조 Id)과 안쪽 칸마다 자리 */
+  tunnel(s: LoopNode | SwitchNode, x: number): string {
+    const pe = this.pe;
+    const id = pe.map.newId('n');
+    pe.map.ids.add(id);
+    const r = pe.cur(s);
+    const bounds = `${Math.round(Math.max(4, Math.min(r.w - 34, x - 15)))} ${Math.round(r.h - 32)} 30 63`;
+    const sides = (s.kind === 'loop' ? [s.id, s.body.id] : [s.id, ...s.cases.map((c) => c.id)]).map((x) => [x, ''] as [string, string]);
+    this.made.set(id, { s, sides, bounds });
+    return id;
+  }
+
+  /** 새 터널을 XML 에 씀 */
+  finish(): void {
+    for (const [id, t] of this.made) {
+      const el = this.pe.el(t.s);
+      const terms = t.sides.map(([a, w]) => (w ? `${a}=${w}` : a)).join(', ');
+      const tag = t.s.kind === 'loop' ? `${el.localName}.ConfigurableLoopTunnel AutoIndex="False"` : `${el.localName}.ConfigurableCaseTunnel`;
+      this.pe.ed.append(el, [`<${tag} Id="${id}" Terminals="${terms}" Bounds="${t.bounds}" />`]);
+    }
+  }
+
+  /** end 의 와이어가 이미 구조 s 의 바깥 자리에 이어진 터널 */
+  findTunnel(outer: Diagram, end: { node: string; term: string }, s: LoopNode | SwitchNode): string | undefined {
+    const w = this.made.has(end.node) ? this.made.get(end.node)!.sides.find((x) => x[0] === end.term)?.[1] : wireAt(outer, end.node, end.term)?.id;
+    if (!w) return undefined;
+    for (const [id, t] of this.made) if (t.s === s && t.sides.some((x) => x[0] === s.id && x[1] === w)) return id;
+    for (const t of s.tunnels) if (t.links.some((l) => l.side === s.id && l.wire === w)) return t.id;
+    return undefined;
+  }
+
+  private isTunnel(node: string): LoopNode | SwitchNode | undefined {
+    if (this.made.has(node)) return this.made.get(node)!.s;
+    for (const n of this.pe.map.places.keys()) if ((n.kind === 'loop' || n.kind === 'switch') && n.tunnels.some((t) => t.id === node)) return n;
+    return undefined;
+  }
+
+  /** 터널의 한쪽(side)에 와이어 Id 적기 */
+  private setTunnel(s: LoopNode | SwitchNode, tid: string, side: string, wire: string) {
+    const m = this.made.get(tid);
+    if (m) {
+      for (const x of m.sides) if (x[0] === side) x[1] = wire;
+      return;
+    }
+    const t = s.tunnels.find((x) => x.id === tid)!;
+    const el = this.pe.el(t);
+    const parts = (el.getAttribute('Terminals') || '').split(',').map((x) => x.trim()).filter(Boolean);
+    this.pe.ed.setAttr(el, 'Terminals', parts.map((x) => (x.split('=')[0].trim() === side ? `${side}=${wire}` : x)).join(', '));
+  }
+  private setEnd(d: Diagram, e: { node: string; term: string }, wire: string) {
+    const t = this.isTunnel(e.node);
+    if (t) this.setTunnel(t, e.node, e.term, wire);
+    else this.pe.setWireAttr(e.node, e.term, d, wire);
+  }
+
+  /** 한 다이어그램 안에서 a(값 내는 쪽) → b */
+  link(d: Diagram, a: { node: string; term: string }, b: { node: string; term: string }): void {
+    const pe = this.pe;
+    if (!this.isTunnel(b.node)) {
+      const had = wireAt(d, b.node, b.term);
+      if (had) dropEnd(pe, d, had, b);
+    }
+    const madeA = this.made.get(a.node);
+    const wA = madeA ? madeA.sides.find((x) => x[0] === a.term)?.[1] : undefined;
+    const exist = madeA ? (wA ? d.wires.find((w) => w.id === wA) : undefined) : wireAt(d, a.node, a.term);
+    if (exist) {
+      pe.ed.setAttr(pe.el(exist), 'Joints', rawJoints(pe, d, [...endpoints(exist), b]));
+      this.setEnd(d, b, exist.id);
+      return;
+    }
+    const id = pe.map.newId('w');
+    pe.map.wireIds.add(id);
+    pe.ed.append(pe.container(d), [`<Wire Id="${id}" Joints="${escAttr(rawJoints(pe, d, [a, b]))}" />`]);
+    this.setEnd(d, a, id);
+    this.setEnd(d, b, id);
+  }
 }
 
 function dropEnd(pe: ProgramEdit, d: Diagram, w: Wire, end: { node: string; term: string }) {
@@ -1031,7 +1171,7 @@ function dropEnd(pe: ProgramEdit, d: Diagram, w: Wire, end: { node: string; term
   } else pe.ed.setAttr(pe.el(w), 'Joints', rawJoints(pe, d, rest));
 }
 
-/** 입력의 와이어 끊기 */
+
 export function disconnect(proj: Ev3Project, entry: ProgramEntry, dst: Node, dstTerm: Term): void {
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(dst);
