@@ -14,6 +14,7 @@ import { add, h, put } from './dom';
 import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
 import { modePopover, portPopover, valuePopover } from './popover';
+import { portPanel } from './port-panel';
 import { saveProject, setParam } from '../ev3file/save';
 
 const VAR_TYPE: Record<string, string> = {
@@ -53,7 +54,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   const root = h('section', { class: 'proj' });
   const side = h('aside', { class: 'side' });
   const stage = h('div', { class: 'stage' });
-  const detail = h('aside', { class: 'detail' });
+  const detailCol = h('aside', { class: 'detail-col' });
+  const detail = h('div', { class: 'detail' });
   const titleText = h('div', { class: 'stage-name' });
   const title = h('div', { class: 'stage-title' }, titleText);
   const holder = h('div', { class: 'stage-canvas' });
@@ -77,7 +79,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       if (typeof id === 'string') redraw(id);
     });
   });
-  root.append(side, stage, detail);
+  detailCol.append(detail, portPanel({ toast: (m) => (opts.toast ?? alert)(m) }));
+  root.append(side, stage, detailCol);
 
   let current: ProgramEntry | undefined;
   let dv: DiagramView | null = null;

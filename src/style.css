@@ -183,7 +183,8 @@ html.in-project #app { height: 100vh; }
 .dg { width: 100%; height: 100%; display: block; user-select: none; -webkit-user-select: none; }
 .empty { padding: 40px; text-align: center; }
 
-.detail { width: 300px; flex: none; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 16px; }
+.detail-col { width: 300px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+.detail { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
 .detail h2 { font-size: 18px; margin: 6px 0 2px; }
 .detail h3 { font-size: 13px; margin: 16px 0 6px; color: var(--muted); }
 .d-head > * + * { margin-left: 6px; }
@@ -242,7 +243,7 @@ html.in-project #app { height: 100vh; }
 
 @media (max-width: 900px) {
   .proj { flex-direction: column; height: auto; }
-  .side, .detail { width: auto; border: 0; border-bottom: 1px solid var(--line); }
+  .side, .detail, .detail-col { width: auto; border: 0; border-bottom: 1px solid var(--line); }
   .stage { order: -1; }
   .stage-canvas { height: 60vh; flex: none; }
   html.in-project #app { height: auto; }
@@ -416,3 +417,18 @@ html.in-project #app { height: 100vh; }
 .pb-tab svg { margin-right: 6px; }
 .pb-tab.on { opacity: 1; }
 @media (max-width: 900px) { .pb-tab span { display: none; } .pb-tab svg { margin-right: 0; } }
+
+/* 포트 뷰(작게) — 프로젝트 화면 오른쪽 아래 */
+.pp { flex: none; border-top: 1px solid var(--line); padding: 10px 12px 12px; background: #fff; }
+.pp-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 8px; }
+.pp-grid { display: grid; grid-template-columns: repeat(4, 1fr); grid-gap: 6px; }
+.pp-cell { position: relative; height: 74px; border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb; font: inherit; padding: 4px 2px 3px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; cursor: pointer; color: #374151; overflow: hidden; }
+.pp-cell.motor { border-top: 3px solid var(--c-action, #3fae49); }
+.pp-cell:not(.motor) { border-top: 3px solid #e8c20c; }
+.pp-cell.off { color: #9ca3af; background: #fff; cursor: default; }
+.pp-no { position: absolute; left: 4px; top: 2px; font-size: 11px; font-weight: 800; }
+.pp-ic { height: 22px; margin-top: 2px; }
+.pp-v { font-size: 13px; font-weight: 700; color: #111827; padding: 0 2px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pp-m { font-size: 9.5px; color: #6b7280; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pp-note { font-size: 11.5px; color: var(--muted); margin: 8px 0 0; }
+.pp.idle .pp-grid { opacity: .6; }
