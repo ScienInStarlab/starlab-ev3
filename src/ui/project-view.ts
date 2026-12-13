@@ -4,9 +4,9 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
-import { openPalette, paletteBar } from './palette';
+import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
 import type { Support } from '../support';
 import { diagramView, type DiagramView, FAMILY_COLOR, type SlotHit } from './diagram';
@@ -61,11 +61,29 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   const holder = h('div', { class: 'stage-canvas' });
   stage.append(title, holder);
   // 끌어 놓기 — 팔레트 블록을 그림 위에 놓으면 그 자리에
+  // 끄는 동안 — 앞 · 뒤 끝 가까이 오면 회색 그림자, 놓으면 그 자리에 붙음
+  let dragShape: { thing: NewThing; shape: { w: number; h: number; seq: number } | null } | null = null;
+  const shapeOf = (t: NewThing) => {
+    if (dragShape?.thing !== t) {
+      let shape: { w: number; h: number; seq: number } | null = null;
+      try {
+        shape = newShape(t);
+      } catch {
+        shape = null;
+      }
+      dragShape = { thing: t, shape };
+    }
+    return dragShape.shape;
+  };
   holder.addEventListener('dragover', (e) => {
     if (!e.dataTransfer?.types.includes('application/x-ev3-thing')) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'copy';
+    if (dv && paletteDrag) dv.snapNew(e.clientX, e.clientY, shapeOf(paletteDrag));
+  });
+  holder.addEventListener('dragleave', (e) => {
+    if (!holder.contains(e.relatedTarget as globalThis.Node | null)) dv?.clearGhost();
   });
   holder.addEventListener('drop', (e) => {
     const raw = e.dataTransfer?.getData('application/x-ev3-thing');
@@ -73,7 +91,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     e.preventDefault();
     e.stopPropagation();
     const thing = JSON.parse(raw) as NewThing;
-    const where = dv.whereAt(e.clientX, e.clientY);
+    const where = dv.snapNew(e.clientX, e.clientY, shapeOf(paletteDrag ?? thing));
+    dv.clearGhost();
     if (!where) return say('블록 위나 루프 · 스위치 안에 놓아 주세요 (놓은 블록 뒤에 들어가요)');
     edit(() => insertAt(proj, current!, where, thing), (id) => {
       if (typeof id === 'string') redraw(id);

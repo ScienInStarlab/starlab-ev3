@@ -102,6 +102,9 @@ export interface DiagramView {
   selectStruct(n: LoopNode | SwitchNode | null): void;
   /** 화면 점(clientX, clientY)에 놓으면 넣을 자리 */
   whereAt(cx: number, cy: number, skip?: Node): Where | null;
+  /** 팔레트에서 끄는 동안 — 붙을 자리(그림자 그림) */
+  snapNew(cx: number, cy: number, shape: { w: number; h: number; seq: number } | null): Spot | null;
+  clearGhost(): void;
 }
 
 export interface DiagramOptions {
@@ -756,6 +759,30 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     return !w || 'before' in w ? null : w;
   }
 
+  /** 팔레트에서 끄는 새 블록 — 마우스 자리에 놓일 블록의 앞 · 뒤 끝이 가까우면 그 자리(그림자도 그림), 아니면 칸 안 빈 곳 */
+  function snapNew(cx: number, cy: number, shape: { w: number; h: number; seq: number } | null): Spot | null {
+    const r = wrap.getBoundingClientRect();
+    const gx = vx + (cx - r.left) / k;
+    const gy = vy + (cy - r.top) / k;
+    if (shape) {
+      // 마우스는 새 블록 왼쪽 윗부분을 잡은 것으로 봄
+      const g: Grp = { x: gx - 20, y: gy - 20, w: shape.w, h: shape.h, inY: gy - 20 + shape.seq, outY: gy - 20 + shape.seq, parts: [] };
+      const sn = snapAt(null, g, 0, 0);
+      if (sn) {
+        showGhost({ x: sn.ghost.x, y: sn.ghost.y, w: shape.w, h: shape.h });
+        return 'before' in sn.w ? { before: sn.w.before } : stripFront(sn.w);
+      }
+    }
+    showGhost(null);
+    const w = dropAt(cx, cy);
+    return w && !('before' in w) ? stripFront(w) : null;
+  }
+  const stripFront = (w: DropAt): Where => {
+    const { front: _f, ...rest } = w as Where & { front?: Node };
+    void _f;
+    return rest as Where;
+  };
+
   function dropAt(cx: number, cy: number, skip?: Node): DropAt | null {
     const r = wrap.getBoundingClientRect();
     const gx = vx + (cx - r.left) / k;
@@ -846,7 +873,9 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     return { x, y, w: r - x, h: b - y, inY: ha.y + (iy ?? 42), outY: a.y + (oy ?? 42), parts: [a, ha] };
   }
   /** 끄는 것이 (dx, dy) 만큼 왔을 때 가장 가까운 붙일 자리와 그림자 자리 */
-  function snapAt(n: Node, g: Grp, dx: number, dy: number): { w: DropAt; ghost: { x: number; y: number } } | null {
+  function snapAt(n: Node | null, g: Grp, dx: number, dy: number): { w: DropAt; ghost: { x: number; y: number } } | null {
+    // 들어오는 곳이 없는 것(시작 블록)은 앞이 빈 블록 앞에만
+    const noIn = !!n && n.kind === 'block' && n.tag === 'StartBlock';
     const inside = (a: { x: number; y: number; w: number; h: number }) => g.parts.some((q) => a.x >= q.x - 1 && a.y >= q.y - 1 && a.x + a.w <= q.x + q.w + 1 && a.y + a.h <= q.y + q.h + 1);
     const R = Math.max(40, 20 / k);
     const inX = g.x + dx, inY = g.inY + dy; // 끄는 것의 들어오는 곳
@@ -859,6 +888,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const pairedOf = (b: BlockNode) => (b.tag === 'PairedConfigurableMethodCall' ? L.switches.find((x) => x.node.pairedId === b.id)?.node : undefined);
     // 뒤에 붙이기 — 다른 것의 나가는 곳 ↔ 끄는 것의 들어오는 곳
     const after = (m: Node, a: { x: number; y: number; w: number; h: number }, w: DropAt) => {
+      if (noIn) return;
       const oy = seqY(m, 'SequenceOut');
       if (oy === null) return;
       const px = a.x + a.w, py = a.y + oy;
@@ -869,8 +899,8 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const iy = seqY(m, 'SequenceIn');
       if (iy === null) return;
       const px = a.x, py = a.y + iy;
-      const w = frontOf(m, n);
-      if (!w) return;
+      const w = frontOf(m, n ?? undefined);
+      if (!w || (noIn && !('before' in w))) return;
       const d = Math.hypot(outX - px, outY - py);
       if ('before' in w) offer(d, w, px - g.w, py - toOut);
       else {
@@ -880,7 +910,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     };
     for (const pb of L.blocks) {
       const b = pb.node;
-      if (b === n || inside(pb.abs) || (n.kind === 'switch' && b.id === n.pairedId)) continue;
+      if (b === n || inside(pb.abs) || (n?.kind === 'switch' && b.id === n.pairedId)) continue;
       if (pb.role === 'stop') continue;
       if (pb.role === 'index') {
         const lp = L.loops.find((l) => l.node.index === b)?.node;
@@ -915,7 +945,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       if ('after' in pw && pw.after === skip) return null; // 이미 그 앞
       return { ...pw, front: n };
     }
-    return skip && skip !== n ? { before: n } : null;
+    return skip !== n ? { before: n } : null;
   }
 
   function select(b: BlockNode | null) {
@@ -1078,5 +1108,5 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     ({ vx, vy, k } = opt.view);
     requestAnimationFrame(apply);
   } else requestAnimationFrame(fit);
-  return { el: wrap, select, fit, mark, reveal, refresh: render, view: () => ({ vx, vy, k }), selectStruct, whereAt };
+  return { el: wrap, select, fit, mark, reveal, refresh: render, view: () => ({ vx, vy, k }), selectStruct, whereAt, snapNew, clearGhost: () => showGhost(null) };
 }
