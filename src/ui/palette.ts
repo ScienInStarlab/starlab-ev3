@@ -9,6 +9,12 @@ import { iconSvg } from './icons';
 /** 넣지 않는 것(구조에 딸린 것 · 직접 고르는 하드웨어 페이지 등) */
 const SKIP_GROUP = new Set(['StartBlock', 'LoopIndex', 'LoopCondition', 'CaseSelector', 'SwitchNonTabbed', 'Wait', 'CommentBlock', 'HWPageManualInput', 'HWPageManualOutput']);
 
+/** 지금 팔레트에서 끌고 있는 것(dragover 중에는 dataTransfer 내용을 못 읽어서) */
+export let paletteDrag: NewThing | null = null;
+document.addEventListener('dragend', () => {
+  paletteDrag = null;
+});
+
 export interface PaletteItem {
   thing: NewThing;
   family: Family;
@@ -203,6 +209,7 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
         const thing = () => o.myThing(n);
         t.addEventListener('click', () => o.onPick(thing()));
         t.addEventListener('dragstart', (e) => {
+          paletteDrag = thing();
           e.dataTransfer!.setData('application/x-ev3-thing', JSON.stringify(thing()));
           e.dataTransfer!.effectAllowed = 'copy';
         });
@@ -216,6 +223,7 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
       t.append(h('span', {}, tile.name));
       t.addEventListener('click', () => o.onPick(tile.thing));
       t.addEventListener('dragstart', (e) => {
+        paletteDrag = tile.thing;
         e.dataTransfer!.setData('application/x-ev3-thing', JSON.stringify(tile.thing));
         e.dataTransfer!.effectAllowed = 'copy';
       });

@@ -760,9 +760,49 @@ export function insertAfter(proj: Ev3Project, entry: ProgramEntry, after: Node, 
   return insertAt(proj, entry, { after }, thing);
 }
 
-export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Where, thing: NewThing): string {
+/** 새로 넣을 것의 크기와 실행 순서 줄 높이(위에서부터) — 끄는 동안 그림자용 */
+export function newShape(thing: NewThing): { w: number; h: number; seq: number } {
+  let i = 0;
+  const fake = { newId: (p: string) => `${p}~${i++}`, newInterrupt: () => 'i' } as unknown as ProgramMap;
+  const b = buildNew(fake, thing, 0, 1000, undefined, undefined);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const l of b.lines) {
+    if (/^\s/.test(l)) continue;
+    const m = l.match(/\sBounds="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)"/);
+    if (!m) continue;
+    const [x, y, w, h] = m.slice(1).map(Number);
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h);
+  }
+  if (!isFinite(x0)) return { w: b.w, h: b.h, seq: 42 };
+  return { w: x1 - x0, h: y1 - y0, seq: 1009 - y0 };
+}
+
+/** 앞이 빈 블록(bef) 바로 왼쪽에 새 블록 — 그 블록은 그대로 */
+function insertBefore(pe: ProgramEdit, bef: Node, thing: NewThing): string {
+  const bp = pe.map.places.get(bef);
+  if (!bp) throw new EditError('그 블록 앞에는 넣을 수 없어요');
+  const d = bp.diagram;
+  let tHead: Node = bef;
+  if (bef.kind === 'switch' && bef.pairedId) tHead = d.nodes.find((x) => x.id === (bef as SwitchNode).pairedId) ?? bef;
+  const ti = seqInOf(tHead, d);
+  if (!ti) throw new EditError('그 블록 앞에는 넣을 수 없어요');
+  if (wireAt(d, ti.node, ti.term)) throw new EditError('그 블록 앞은 이미 이어져 있어요');
+  const tr = pe.cur(tHead);
+  const c = tr.y + seqInY(tHead); // 실행 순서 줄
+  const w = newShape(thing).w;
+  const outWire = pe.map.newId('w');
+  const b = buildNew(pe.map, thing, Math.round(tr.x - w), Math.round(c - 9), undefined, outWire);
+  pe.ed.append(pe.container(d), b.lines);
+  pe.setWireAttr(ti.node, ti.term, d, outWire);
+  pe.ed.append(pe.container(d), [wireLine(outWire, `${b.outNode}:${b.outTerm}`, `${escapeName(ti.node)}:${rawTermId(pe, d, ti.node, ti.term)}`)]);
+  pe.commit();
+  return b.id;
+}
+
+export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Spot, thing: NewThing): string {
   if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError('내 블록이 자기 자신을 부르게 될 수는 없어요');
   const pe = new ProgramEdit(proj, entry);
+  if ('before' in where) return insertBefore(pe, where.before, thing);
   let d: Diagram;
   let after: Node;
   if ('after' in where) {
@@ -1181,7 +1221,7 @@ function tagAttr(tag: string, name: string, value: string | null): string {
  * 반복 · 스위치 통째는 같은 칸 안에서만. 바뀐 게 없으면 false.
  */
 export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: Spot): boolean {
-  if (n.kind === 'block' && n.tag === 'StartBlock') throw new EditError('시작 블록은 옮길 수 없어요');
+  if (n.kind === 'block' && n.tag === 'StartBlock' && !('before' in where)) throw new EditError('시작 블록은 다른 블록 앞에만 붙일 수 있어요');
   if (n.kind === 'seq' || n.kind === 'comment' || n.kind === 'other') throw new EditError('이것은 옮길 수 없어요');
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(n);
@@ -1458,7 +1498,7 @@ function putBefore(pe: ProgramEdit, a: {
     if (!cross) {
       move(dx, dy);
       moved.add(head.id).add(node.id);
-      pe.setWireAttr(head.id, 'SequenceIn', d1, null);
+      if (seqInOf(head, d0)) pe.setWireAttr(head.id, 'SequenceIn', d1, null);
       pe.setWireAttr(node.id, 'SequenceOut', d1, outWire);
     } else {
       const hr = pe.cur(head);
