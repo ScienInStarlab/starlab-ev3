@@ -1082,7 +1082,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       void all;
       const set = new Set<Node>();
       for (const pb of L.blocks) {
-        if (pb.node.tag === 'StartBlock' || !hit(pb.abs)) continue;
+        if (!hit(pb.abs)) continue; // 시작 블록도 같이 고르고 옮김(지우기에서는 빠짐)
         if (pb.role) {
           // 반복의 횟수 · 끝 조건 블록에 닿으면 그 반복
           const lp = L.loops.find((l) => l.node.index === pb.node || l.node.stop === pb.node);
