@@ -2,8 +2,13 @@
 import { lookupBlock, type Family } from '../blocks/registry';
 import { paramViews } from '../blocks/format';
 import { layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
-import type { BlockNode, LoopNode, Node, Program, SwitchNode } from '../model/types';
+import type { BlockNode, LoopNode, Node, Program, SwitchNode, Term } from '../model/types';
+import type { ParamView } from '../blocks/format';
+import type { Where } from '../ev3file/edit';
 import { h } from './dom';
+import { iconPaths } from './icons';
+import { isPortName } from './param-edit';
+import { SWATCH } from './popover';
 import { s } from './svg';
 
 export const FAMILY_COLOR: Record<Family, string> = {
@@ -15,6 +20,60 @@ export const FAMILY_COLOR: Record<Family, string> = {
   MyBlock: '#39b5e0',
   Unknown: '#9ca3af',
 };
+
+/** 테두리(몸통보다 진한 색) */
+const DARK: Record<Family, string> = {
+  Action: '#2b7d33',
+  FlowControl: '#c2730c',
+  Sensor: '#b99800',
+  DataOperations: '#b32b25',
+  Advanced: '#1d4f87',
+  MyBlock: '#1f8bb0',
+  Unknown: '#6b7280',
+};
+
+export type SlotHit = { kind: 'value' | 'port'; term: Term } | { kind: 'mode' };
+
+/** 값 칸 위 짧은 이름 — 우리 말(LEGO 그림 대신) */
+const SHORT: Record<string, string> = {
+  Speed: '파워', Power: '파워', 'Speed Left': '왼쪽', 'Speed Right': '오른쪽', Steering: '조향', Degrees: '각도', Rotations: '회전', Seconds: '초',
+  'Brake At End': '끝', Comparison: '비교', Comparison2: '비교', Threshold: '기준', 'Threshold Value': '기준', ThresholdDegrees: '기준', ThresholdRotations: '기준', ThresholdSpeed: '기준',
+  Distance: '거리', DistanceInches: '거리', Color: '색', 'Set of colors': '색', Duration: '시간', Volume: '음량', Frequency: 'Hz', Note: '음', 'Play Type': '재생',
+  FileName: '파일', Filename: '파일', Text: '글', X: 'x', Y: 'y', X1: 'x1', Y1: 'y1', X2: 'x2', Y2: 'y2', Row: '줄', Column: '칸', Radius: '반지름', Fill: '채움', 'Clear Screen': '지움',
+  Size: '크기', 'Invert Color': '반전', Width: '폭', Height: '높이', Value: '값', Result: '결과', Amount: '양', Angle: '각도', Rate: '속도', Proximity: '근접', Heading: '방향',
+  Number: '수', Boolean: '참', String: '글', 'Message Title': '제목', 'Receiving Brick Name': '받는', Iterations: '횟수', 'Iterations To Run': '횟수', 'Loop Index': '횟수',
+  'Pressed, Released or Bumped': '상태', Buttons: '버튼', Button: '버튼', Channel: '채널', Timer: '번호', 'Timer Value': '시간', Lower: '아래', Upper: '위', 'Lower Bound': '아래', 'Upper Bound': '위',
+  'Test Value': '값', Equation: '식', a: 'a', b: 'b', Index: '번째', Valid: '유효', Direction: '방향', Change: '바뀜', State: '상태', 'Number of Decimals': '자리', 'Output Result': '결과',
+  Celsius: '°C', Fahrenheit: '°F', Invert: '반대',
+};
+
+function shortLabel(pv: ParamView): string {
+  const n = pv.def?.name ?? pv.id;
+  return SHORT[n] ?? SHORT[pv.label] ?? pv.label;
+}
+
+/** 칸 안 짧은 값 */
+function shortValue(pv: ParamView): string {
+  const n = pv.def?.name ?? pv.id;
+  if (n === 'Brake At End') return pv.text === '브레이크' ? '정지' : pv.text === '멈추지 않고 풀기' ? '풀림' : pv.text;
+  if (n === 'Play Type') return pv.text === '끝까지 기다리기' ? '기다림' : pv.text;
+  if (pv.type === 'String') return pv.text.replace(/^"|"$/g, '');
+  return pv.text;
+}
+
+function swatchOf(pv: ParamView, t: Term): string | null {
+  const n = pv.def?.name ?? pv.id;
+  if (n === 'Color' && t.type !== 'Int32' && SWATCH[pv.text]) return SWATCH[pv.text];
+  return null;
+}
+
+/** 모드 글을 두 줄로(한 줄 max 자) */
+function splitTwo(t: string, max: number): string[] {
+  if (t.length <= max) return [t];
+  const sp = t.lastIndexOf(' ', max + 1);
+  if (sp > 0) return [t.slice(0, sp), clip(t.slice(sp + 1), max)];
+  return [t.slice(0, max), clip(t.slice(max), max)];
+}
 
 const WIRE_COLOR: Record<string, string> = {
   Single: '#d9a400',
@@ -38,6 +97,8 @@ export interface DiagramView {
   view(): ViewState;
   /** 루프 · 스위치 고름 표시 */
   selectStruct(n: LoopNode | SwitchNode | null): void;
+  /** 화면 점(clientX, clientY)에 놓으면 넣을 자리 */
+  whereAt(cx: number, cy: number): Where | null;
 }
 
 export interface DiagramOptions {
@@ -48,6 +109,8 @@ export interface DiagramOptions {
   onSelectStruct?(n: LoopNode | SwitchNode): void;
   /** 고치기 — 블록 · 틀을 끌어 옮기면(그림 단위) */
   onMove?(n: Node, dx: number, dy: number): void;
+  /** 블록 안 칸(값 · 포트 · 모드)을 눌렀을 때 — at 은 그 칸의 화면 자리 */
+  onSlot?(b: BlockNode, what: SlotHit, at: DOMRect): void;
   /** 처음 보기 자리(다시 그릴 때 그대로) */
   view?: { vx: number; vy: number; k: number };
 }
@@ -151,25 +214,80 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const b = pb.node;
     const info = lookupBlock(b.target, opt.myBlocks);
     const { x, y, w, h: hh } = pb.abs;
-    const color = info.supported ? FAMILY_COLOR[info.family] : FAMILY_COLOR.Unknown;
+    const fam: Family = info.supported ? info.family : 'Unknown';
+    const color = FAMILY_COLOR[fam];
+    const ink = fam === 'Sensor' ? '#3f3500' : '#fff';
+    const group = info.myBlock ? 'MyBlock' : info.def?.group ?? (b.tag === 'StartBlock' ? 'StartBlock' : 'Unknown');
     const g = s('g', { class: 'blk' + (info.supported ? '' : ' blk-no'), transform: `translate(${x} ${y})` });
+    // 몸통 + 실행 순서 끼움(왼쪽 홈 · 오른쪽 돌기)
     g.append(
-      s('rect', { class: 'blk-body', width: w, height: hh, rx: 6, fill: info.supported ? '#fff' : '#eef0f2', stroke: color }),
-      s('path', { d: `M0 6 a6 6 0 0 1 6 -6 h${w - 12} a6 6 0 0 1 6 6 v14 h${-w} z`, fill: color }),
+      s('rect', { class: 'blk-body', width: w, height: hh, rx: 5, fill: color, stroke: DARK[fam] }),
+      s('rect', { x: 0, y: 34, width: 5, height: 16, fill: 'rgba(0,0,0,.22)' }),
     );
-    const maxCh = Math.max(3, (w - 10) / 11);
-    const title = pb.role === 'index' ? '반복 횟수' : info.name;
-    g.append(s('text', { class: 'blk-title', x: 5, y: 14 }, clip(title, maxCh)));
-    let ty = 32;
-    if (info.mode && pb.role !== 'index') {
-      g.append(s('text', { class: 'blk-mode', x: 5, y: ty }, clip(info.mode, maxCh)));
-      ty += 13;
+    const seqOut = b.terms.find((t) => t.id === 'SequenceOut');
+    if (seqOut && seqOut.rect.w > 0) g.append(s('rect', { x: w - 5, y: 34, width: 5, height: 16, fill: 'rgba(255,255,255,.45)' }));
+    const pvs = paramViews(b);
+    // 포트(오른쪽 위)
+    const portPv = pvs.find((pv) => pv.dir === 'in' && isPortName(pv.def?.name ?? pv.id, pv.def?.directive));
+    const portTerm = portPv && b.terms.find((t) => t.param && t.id === portPv.id);
+    let portW = 0;
+    if (portPv && portTerm && pb.role !== 'index') {
+      const txt = portPv.wired ? '🔌' : portPv.text;
+      portW = Math.max(22, txt.length * 7 + 10);
+      const pg = s('g', { class: 'hit hit-port', transform: `translate(${w - portW - 4} 4)` },
+        s('rect', { width: portW, height: 17, rx: 3 }),
+        s('text', { x: portW / 2, y: 12.5 }, txt),
+      );
+      hit(pg, b, { kind: 'port', term: portTerm });
+      g.append(pg);
     }
-    for (const pv of paramViews(b)) {
-      if (ty > hh - 4) break;
-      if (pv.dir !== 'in' || !pv.text) continue;
-      g.append(s('text', { class: 'blk-param' + (pv.wired ? ' wired' : ''), x: 5, y: ty }, clip(`${pv.label} ${pv.text}`, maxCh * 1.1)));
-      ty += 12;
+    // 이름(왼쪽 위) · 그림
+    const nameMax = Math.max(2, (w - portW - 12) / 9.5);
+    const title = pb.role === 'index' ? '횟수' : info.name;
+    if (w >= 40) g.append(s('text', { class: 'blk-name', x: 5, y: 14, fill: ink }, clip(title, nameMax)));
+    const isz = Math.min(30, w - 14);
+    const ix = w < 60 ? (w - isz) / 2 : 12;
+    const ig = s('g', { class: 'blk-icon', transform: `translate(${ix} 20) scale(${isz / 32})` });
+    for (const p0 of iconPaths(group)) ig.append(p0.fill ? s('path', { d: p0.d, fill: ink }) : s('path', { d: p0.d, fill: 'none', stroke: ink, 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    g.append(ig);
+    // 모드(왼쪽 아래)
+    if (info.mode && pb.role !== 'index' && w >= 54 && hh >= 84) {
+      const mg = s('g', { class: 'hit hit-mode', transform: 'translate(4 56)' },
+        s('rect', { width: 46, height: 27, rx: 3 }),
+      );
+      const words = splitTwo(info.mode, 5);
+      words.forEach((t, i) => mg.append(s('text', { x: 21, y: words.length === 1 ? 17.5 : 11.5 + i * 11 }, t)));
+      mg.append(s('path', { d: 'M39 21h5l-2.5 3z', class: 'caret' }));
+      hit(mg, b, { kind: 'mode' });
+      g.append(mg);
+    }
+    // 값 칸(파일의 터미널 자리 그대로)
+    for (const t of b.terms) {
+      if (!t.param || t.rect.w <= 0 || t.dir === 'in' && /^InterruptsToListenFor/.test(t.id)) continue;
+      const pv = pvs.find((x) => x.id === t.id);
+      if (!pv) continue;
+      const r = t.rect;
+      const cx = r.x + r.w / 2;
+      g.append(s('text', { class: 'slot-lab', x: cx, y: r.y - 4, fill: ink }, clip(shortLabel(pv), 3.2)));
+      if (t.dir === 'out') {
+        const og = s('g', { class: 'slot-out', transform: `translate(${r.x} ${r.y})` },
+          s('rect', { width: r.w, height: r.h - 6, rx: 2 }),
+          s('path', { d: `M${r.w / 2 - 6} ${r.h - 6}h12l-6 6z` }),
+          s('text', { x: r.w / 2, y: 14 }, t.wire ? '→' : ''),
+        );
+        g.append(og);
+        continue;
+      }
+      const vg = s('g', { class: 'hit hit-val' + (pv.wired ? ' wired' : ''), transform: `translate(${r.x} ${r.y})` },
+        s('rect', { width: r.w, height: r.h, rx: 2 }),
+      );
+      const sw = swatchOf(pv, t);
+      if (pv.wired) vg.append(s('path', { d: `M${r.w / 2 - 5} ${r.h}l5-7 5 7z`, class: 'plug', fill: WIRE_COLOR[t.type] ?? '#6b7280' }));
+      else if (sw) vg.append(s('circle', { cx: r.w / 2, cy: r.h / 2, r: 8, fill: sw, stroke: '#9ca3af' }));
+      else vg.append(s('text', { x: r.w / 2, y: r.h / 2 + 4 }, clip(shortValue(pv), 4.6)));
+      vg.append(s('title', {}, `${pv.label}: ${pv.text}`));
+      hit(vg, b, { kind: 'value', term: t });
+      g.append(vg);
     }
     if (!info.supported) {
       const bw = 34;
@@ -189,6 +307,18 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     // 루프 조건 · 반복 횟수 블록은 루프에 붙어 있어 옮기지 않음
     if (pb.role !== 'index' && pb.role !== 'stop') draggable(g, b, [x, y]);
     return g;
+  }
+
+  /** 블록 안 누르는 칸 — 블록도 고르고 작은 창을 엶 */
+  function hit(el: SVGGElement, b: BlockNode, what: SlotHit) {
+    if (!opt.onSlot) return;
+    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      select(b);
+      opt.onSelect(b);
+      opt.onSlot!(b, what, (el.firstChild as SVGGraphicsElement).getBoundingClientRect());
+    });
   }
 
   function frameClick(g: SVGGElement, n: LoopNode | SwitchNode) {
@@ -307,6 +437,30 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     select(b);
   }
 
+  function whereAt(cx: number, cy: number): Where | null {
+    const r = wrap.getBoundingClientRect();
+    const gx = vx + (cx - r.left) / k;
+    const gy = vy + (cy - r.top) / k;
+    const inside = (a: { x: number; y: number; w: number; h: number }) => gx >= a.x && gx <= a.x + a.w && gy >= a.y && gy <= a.y + a.h;
+    // 블록 위 — 깊은 것 먼저
+    const bs = L.blocks.filter((b) => inside(b.abs)).sort((a, b) => b.depth - a.depth);
+    if (bs.length) {
+      const pb = bs[0];
+      if (pb.role === 'index') {
+        const lp = L.loops.find((l) => l.node.index === pb.node);
+        return lp ? { loopStart: lp.node } : null;
+      }
+      if (pb.role === 'stop') return null;
+      return { after: pb.node };
+    }
+    // 스위치 칸 · 루프 안 빈 곳 — 깊은 구조 먼저
+    const cs: { d: number; w: Where }[] = [];
+    for (const sw of L.switches) for (const c of sw.cases) if (inside(c.abs)) cs.push({ d: sw.depth + 0.5, w: { caseStart: sw.node, caseId: c.c.id } });
+    for (const l of L.loops) if (inside(l.abs)) cs.push({ d: l.depth, w: { loopStart: l.node } });
+    cs.sort((a, b) => b.d - a.d);
+    return cs[0]?.w ?? null;
+  }
+
   function select(b: BlockNode | null) {
     if (selected) blockEls.get(selected)?.classList.remove('sel');
     selected = b;
@@ -374,5 +528,5 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     ({ vx, vy, k } = opt.view);
     requestAnimationFrame(apply);
   } else requestAnimationFrame(fit);
-  return { el: wrap, select, fit, mark, reveal, refresh: render, view: () => ({ vx, vy, k }), selectStruct };
+  return { el: wrap, select, fit, mark, reveal, refresh: render, view: () => ({ vx, vy, k }), selectStruct, whereAt };
 }

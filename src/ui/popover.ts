@@ -1,0 +1,250 @@
+// 블록 위에서 바로 고르는 작은 창 — EV3 Lab 처럼 값 칸 · 포트 · 모드를 누르면 그 자리에 뜸
+import type { ParamView } from '../blocks/format';
+import { groupKo, modeKo, type StdBlockDef } from '../blocks/registry';
+import type { Term } from '../model/types';
+import { h } from './dom';
+import { iconSvg } from './icons';
+import { editKind, portOptions, type Opt } from './param-edit';
+
+export const SWATCH: Record<string, string> = {
+  없음: 'transparent', 검정: '#111827', 파랑: '#1d4ed8', 초록: '#16a34a', 노랑: '#facc15', 빨강: '#dc2626', 흰색: '#ffffff', 갈색: '#8b5a2b',
+  주황: '#f97316',
+};
+
+let closeCur: (() => void) | null = null;
+
+export function closePopover() {
+  closeCur?.();
+}
+
+/** anchor(화면 좌표) 아래에 띄움 — 밖을 누르거나 Esc 면 닫힘 */
+export function popover(anchor: DOMRect, body: HTMLElement, cls = ''): () => void {
+  closeCur?.();
+  const box = h('div', { class: 'pop ' + cls, role: 'dialog' }, body);
+  document.body.append(box);
+  const place = () => {
+    const r = box.getBoundingClientRect();
+    let x = anchor.left + anchor.width / 2 - r.width / 2;
+    let y = anchor.bottom + 6;
+    if (y + r.height > innerHeight - 8) y = Math.max(8, anchor.top - r.height - 6);
+    x = Math.max(8, Math.min(innerWidth - r.width - 8, x));
+    box.style.left = `${x + scrollX}px`;
+    box.style.top = `${y + scrollY}px`;
+  };
+  place();
+  const out = (e: Event) => {
+    if (!box.contains(e.target as Node)) close();
+  };
+  const esc = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    }
+  };
+  const close = () => {
+    box.remove();
+    document.removeEventListener('pointerdown', out, true);
+    document.removeEventListener('keydown', esc, true);
+    window.removeEventListener('resize', close);
+    if (closeCur === close) closeCur = null;
+  };
+  setTimeout(() => document.addEventListener('pointerdown', out, true), 0);
+  document.addEventListener('keydown', esc, true);
+  window.addEventListener('resize', close);
+  closeCur = close;
+  return close;
+}
+
+function tryChange(onChange: (v: string) => void, v: string): boolean {
+  try {
+    onChange(v);
+    return true;
+  } catch (e) {
+    alert((e as Error).message);
+    return false;
+  }
+}
+
+/** 값 칸 — 숫자(슬라이더 · 키패드) · 고르기 · 글자 */
+export function valuePopover(anchor: DOMRect, pv: ParamView, term: Term, onChange: (v: string) => void): boolean {
+  const k = editKind(pv, term);
+  if (!k) return false;
+  const raw = term.value!;
+  const head = h('div', { class: 'pop-title' }, pv.label);
+  if (k.k === 'list') {
+    let close = () => {};
+    const grid = h('div', { class: 'pop-opts' + (k.colors ? ' colors' : '') }, ...k.opts.map(([v, l]) =>
+      h('button', {
+        type: 'button',
+        class: 'pop-opt' + (v === raw ? ' on' : ''),
+        onclick: () => {
+          if (v === raw || tryChange(onChange, v)) close();
+        },
+      }, k.colors ? h('i', { class: 'sw', style: `background:${SWATCH[l] ?? '#ccc'}` }) : null, l),
+    ));
+    close = popover(anchor, h('div', {}, head, grid), 'pop-list');
+    return true;
+  }
+  if (k.k === 'num') {
+    const inp = h('input', { class: 'input input-sm pop-num', type: 'number', step: k.int ? '1' : 'any', value: raw }) as HTMLInputElement;
+    if (k.min !== undefined) inp.min = String(k.min);
+    if (k.max !== undefined) inp.max = String(k.max);
+    const fix = (s: string): string | null => {
+      if (s.trim() === '' || !Number.isFinite(Number(s))) return null;
+      let x = Number(s);
+      if (k.min !== undefined && x < k.min) x = k.min;
+      if (k.max !== undefined && x > k.max) x = k.max;
+      if (k.int) x = Math.round(x);
+      return String(x);
+    };
+    let last = raw;
+    const apply = (s: string) => {
+      const v = fix(s);
+      if (v === null) {
+        inp.value = last;
+        return;
+      }
+      inp.value = v;
+      if (v !== last && tryChange(onChange, v)) last = v;
+    };
+    const kids: (HTMLElement | null)[] = [head];
+    let slider: HTMLInputElement | null = null;
+    if (k.min !== undefined && k.max !== undefined && k.max - k.min <= 2000) {
+      slider = h('input', { type: 'range', class: 'pop-range', min: String(k.min), max: String(k.max), step: k.int || k.max - k.min >= 20 ? '1' : 'any', value: raw }) as HTMLInputElement;
+      slider.addEventListener('input', () => (inp.value = slider!.value));
+      slider.addEventListener('change', () => apply(slider!.value));
+      kids.push(h('div', { class: 'pop-rng' }, h('span', {}, String(k.min)), slider, h('span', {}, String(k.max))));
+    }
+    // 키패드
+    let fresh = true;
+    inp.addEventListener('input', () => (fresh = false));
+    const key = (t: string) => {
+      if (fresh && /^[0-9.]$/.test(t)) inp.value = '';
+      fresh = false;
+      if (t === '⌫') inp.value = inp.value.slice(0, -1);
+      else if (t === '±') inp.value = inp.value.startsWith('-') ? inp.value.slice(1) : '-' + inp.value;
+      else if (t === 'C') inp.value = '';
+      else inp.value += t;
+    };
+    const pad = h('div', { class: 'pop-pad' }, ...['7', '8', '9', '⌫', '4', '5', '6', 'C', '1', '2', '3', '±', '0', '.'].map((t) =>
+      h('button', { type: 'button', onclick: () => key(t) }, t)),
+      h('button', { type: 'button', class: 'ok', onclick: () => { apply(inp.value); close(); } }, '확인'),
+    );
+    inp.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        apply(inp.value);
+        close();
+      }
+    });
+    inp.addEventListener('change', () => {
+      apply(inp.value);
+      if (slider) slider.value = inp.value;
+    });
+    kids.push(inp, pad);
+    const close = popover(anchor, h('div', {}, ...kids), 'pop-numbox');
+    inp.focus();
+    inp.select();
+    return true;
+  }
+  const inp = h('input', { class: 'input input-sm', type: 'text', value: raw }) as HTMLInputElement;
+  const close = popover(anchor, h('div', {}, head, inp, h('p', { class: 'pop-hint' }, 'Enter 로 확인')), 'pop-text');
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      if (inp.value === raw || tryChange(onChange, inp.value)) close();
+    }
+  });
+  inp.focus();
+  inp.select();
+  return true;
+}
+
+/** 포트 — A B C D / 1 2 3 4 / 두 모터(왼쪽 · 오른쪽) */
+export function portPopover(anchor: DOMRect, raw: string, onChange: (v: string) => void): boolean {
+  const opts = portOptions(raw);
+  if (!opts) return false;
+  let close = () => {};
+  const m = raw.match(/^(\d+)\.([A-D])\+([A-D])$/);
+  if (m) {
+    // 두 모터 — 왼쪽 · 오른쪽 따로 고름
+    let a = m[2], b = m[3];
+    const row = (which: 'a' | 'b') => h('div', { class: 'pop-ports' }, h('span', { class: 'pop-side' }, which === 'a' ? '왼쪽' : '오른쪽'), ...'ABCD'.split('').map((p) =>
+      h('button', {
+        type: 'button',
+        class: 'pop-port' + ((which === 'a' ? a : b) === p ? ' on' : ''),
+        disabled: (which === 'a' ? b : a) === p,
+        onclick: () => {
+          if (which === 'a') a = p;
+          else b = p;
+          if (tryChange(onChange, `${m[1]}.${a}+${b}`)) close();
+        },
+      }, p)));
+    close = popover(anchor, h('div', {}, h('div', { class: 'pop-title' }, '모터 포트'), row('a'), row('b')), 'pop-portbox');
+    return true;
+  }
+  close = popover(anchor, h('div', {}, h('div', { class: 'pop-title' }, '포트'), h('div', { class: 'pop-ports' }, ...opts.map(([v, l]: Opt) =>
+    h('button', {
+      type: 'button',
+      class: 'pop-port' + (v === raw ? ' on' : ''),
+      onclick: () => {
+        if (v === raw || tryChange(onChange, v)) close();
+      },
+    }, l)))), 'pop-portbox');
+  return true;
+}
+
+const IFACE_KO: Record<string, string> = { Measure: '측정', Compare: '비교', Change: '바뀜', Update: '바꾸기', Selector: '측정', MultiMeasure: '측정', MultiMeasureSlice: '측정' };
+
+/** 모드 — 무리가 여럿이면(대기 · 반복 · 스위치) 왼쪽에 무리, 오른쪽에 그 무리의 모드 */
+export function modePopover(anchor: DOMRect, choices: StdBlockDef[], current: string, onPick: (vix: string) => void): boolean {
+  if (!choices.length) return false;
+  const groups: string[] = [];
+  for (const d of choices) if (!groups.includes(d.group)) groups.push(d.group);
+  const cur = choices.find((d) => d.vix === current);
+  let gNow = cur?.group ?? groups[0];
+  let close = () => {};
+  const right = h('div', { class: 'pop-modes' });
+  const showModes = () => {
+    right.textContent = '';
+    const mine = choices.filter((d) => d.group === gNow);
+    const sec = (d: StdBlockDef) => (d.interface ? IFACE_KO[d.interface] ?? d.interface : '');
+    const secs: string[] = [];
+    for (const d of mine) if (!secs.includes(sec(d))) secs.push(sec(d));
+    for (const f of secs) {
+      if (secs.length > 1) right.append(h('div', { class: 'pop-sec' }, f || '그 밖'));
+      for (const d of mine.filter((x) => sec(x) === f))
+        right.append(h('button', {
+          type: 'button',
+          class: 'pop-mode' + (d.vix === current ? ' on' : ''),
+          title: d.vix,
+          onclick: () => {
+            close();
+            if (d.vix !== current) onPick(d.vix);
+          },
+        }, modeKo(d)));
+    }
+  };
+  const body = h('div', { class: 'pop-modewrap' });
+  if (groups.length > 1) {
+    const left = h('div', { class: 'pop-groups' });
+    for (const g of groups) {
+      const b = h('button', { type: 'button', class: 'pop-group' + (g === gNow ? ' on' : '') }) as HTMLButtonElement;
+      b.innerHTML = iconSvg(g, 'currentColor', 18);
+      b.append(groupKo(g));
+      const pick = () => {
+        gNow = g;
+        left.querySelectorAll('.pop-group').forEach((x) => x.classList.toggle('on', x === b));
+        showModes();
+      };
+      b.addEventListener('click', pick);
+      b.addEventListener('pointerenter', pick);
+      left.append(b);
+    }
+    body.append(left);
+  }
+  body.append(right);
+  showModes();
+  close = popover(anchor, h('div', {}, h('div', { class: 'pop-title' }, '모드'), body), 'pop-modebox');
+  return true;
+}

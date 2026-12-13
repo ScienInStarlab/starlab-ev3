@@ -26,6 +26,8 @@ interface Patch {
   end: number;
   text: string;
   seq: number;
+  /** 이 범위 안의 다른 조각은 버림(지우기 · 바꿔 넣기) */
+  cover?: boolean;
 }
 
 /** 요소의 끝(닫는 태그 뒤) — 자기 닫힘이면 '>' 뒤 */
@@ -137,7 +139,16 @@ export class TextEdit {
     while (s > 0 && /[ \t]/.test(this.xml[s - 1])) s--;
     if (this.xml[s - 1] === '\n') s--;
     if (this.xml[s - 1] === '\r') s--;
-    this.add(s, end, '');
+    this.add(s, end, '').cover = true;
+  }
+
+  /** 요소를 새 XML 줄들로 바꿈(첫 줄은 그 자리, 다음 줄부터 같은 들여쓰기) */
+  replace(el: Element, lines: string[]) {
+    const at = this.start(el);
+    const end = elemEnd(this.xml, at);
+    const nl = this.xml.includes('\r\n') ? '\r\n' : '\n';
+    const ind = this.indentOf(el);
+    this.add(at, end, lines.map((l, i) => (i ? nl + ind : '') + l).join('')).cover = true;
   }
 
   /** 들여쓰기 — 요소 시작 줄의 앞 빈칸 */
@@ -165,7 +176,7 @@ export class TextEdit {
   result(): string {
     let out = this.xml;
     // 지우는 범위 안의 조각은 버림
-    const big = this.patches.filter((p) => p.end > p.at && p.text === '');
+    const big = this.patches.filter((p) => p.end > p.at && p.cover);
     const keep = this.patches.filter((p) => !big.some((r) => r !== p && p.at >= r.at && p.end <= r.end && (p.at > r.at || p.end < r.end || p.seq > r.seq)));
     const ps = keep.sort((a, b) => b.at - a.at || b.seq - a.seq);
     let last = Infinity;
@@ -287,7 +298,12 @@ function termLine(id: string, dir: 'Input' | 'Output', type: string, bounds: str
 /** 표준 블록 하나(ConfigurableMethodCall · ConfigurableWaitFor · PairedConfigurableMethodCall) */
 export function blockXml(
   def: StdBlockDef,
-  o: { id: string; x: number; y: number; tag?: string; seqIn?: string; seqOut?: string; extra?: string; noSeqOut?: boolean },
+  o: {
+    id: string; x: number; y: number; tag?: string; seqIn?: string; seqOut?: string; extra?: string; noSeqOut?: boolean;
+    /** 파라미터 이름 → 넣을 값 · 와이어(모드 바꾸기에서 이어받음) */
+    values?: Record<string, string>;
+    wires?: Record<string, string>;
+  },
 ): { lines: string[]; w: number; h: number } {
   const tag = o.tag ?? 'ConfigurableMethodCall';
   const inWait = tag === 'ConfigurableWaitFor';
@@ -300,9 +316,10 @@ export function blockXml(
   for (const p of params) {
     const vis = !hiddenParam(p, def, inWait);
     const b = vis ? `${54 + 31 * slot++} 56 30 27` : '0 0 0 0';
-    const val = p.dir === 'Input' ? ` ConfiguredValue="${escAttr(p.default ?? defaultFor(p))}"` : '';
+    const v0 = o.values?.[p.name];
+    const val = p.dir === 'Input' ? ` ConfiguredValue="${escAttr(v0 ?? p.default ?? defaultFor(p))}"` : '';
     body.push(`<ConfigurableMethodTerminal${val}>`);
-    body.push('    ' + termLine(p.name, p.dir, dataType(p), b));
+    body.push('    ' + termLine(p.name, p.dir, dataType(p), b, o.wires?.[p.name]));
     body.push('</ConfigurableMethodTerminal>');
   }
   const w = slot === 0 ? 75 : 70 + 31 * slot;
@@ -908,4 +925,108 @@ export function lastInChain(p: Program): Node | undefined {
     n = nn;
   }
   return n;
+}
+
+// ───────────────────────── 모드 바꾸기 ─────────────────────────
+
+/** 블록이 어떤 자리에 있나 — 모드 고르기 목록이 달라짐 */
+export type ModeSlot = 'block' | 'wait' | 'loop' | 'switch' | 'fixed';
+
+export function modeSlot(p: Program, b: BlockNode): ModeSlot {
+  if (/^(StartBlock|LoopIndex)/.test(b.target.replace(/\.vix$/, '')) || b.tag === 'StartBlock') return 'fixed';
+  if (b.tag === 'ConfigurableWaitFor') return 'wait';
+  if (b.tag === 'PairedConfigurableMethodCall') return 'switch';
+  const m = new ProgramMap(p);
+  if (!m.places.get(b)) return [...m.places.keys()].some((x) => x.kind === 'loop' && x.stop === b) ? 'loop' : 'fixed';
+  return 'block';
+}
+
+function switchType(def: StdBlockDef): string {
+  const sel = def.interface === 'Selector' || /Numeric/.test(def.vix);
+  return /String/.test(def.vix) ? 'String' : sel ? 'Int32' : 'Boolean';
+}
+
+/** 이 블록 자리에서 고를 수 있는 다른 모드(같은 무리 · 같은 꼴) */
+export function modeChoices(p: Program, b: BlockNode): StdBlockDef[] {
+  const slot = modeSlot(p, b);
+  if (slot === 'fixed') return [];
+  const cur = lookupBlock(b.target).def;
+  const all = allStdBlocks().filter((d) => !/^neverUsed/.test(d.vix));
+  if (slot === 'block') {
+    if (!cur) return [];
+    return all.filter((d) => d.group === cur.group && d.interface !== 'Change' && !/^(LoopCondition|CaseSelector|Wait)$/.test(d.group));
+  }
+  if (slot === 'wait') return all.filter((d) => d.group === 'Wait' || d.interface === 'Compare' || d.interface === 'Change');
+  if (slot === 'loop') return all.filter((d) => d.group === 'LoopCondition' || d.interface === 'Compare');
+  const sw = new ProgramMap(p);
+  const place = sw.places.get(b);
+  const s = place?.diagram.nodes.find((x) => x.kind === 'switch' && x.pairedId === b.id) as SwitchNode | undefined;
+  const dt = s?.dataType ?? 'Boolean';
+  return all.filter((d) => (d.group === 'CaseSelector' || d.interface === 'Compare' || d.interface === 'Selector') && switchType(d) === dt);
+}
+
+/** 블록을 같은 자리의 다른 모드로 — 이름이 같은 값 · 와이어는 이어받고, 폭이 바뀌면 뒤를 밀거나 당김 */
+export function changeMode(proj: Ev3Project, entry: ProgramEntry, b: BlockNode, vix: string): void {
+  const p = entry.program;
+  if (!p) throw new EditError('읽지 못한 프로그램은 고칠 수 없어요');
+  if (!modeChoices(p, b).some((d) => d.vix === vix)) throw new EditError('이 자리에서는 그 모드로 바꿀 수 없어요');
+  const def = defOf(vix);
+  const pe = new ProgramEdit(proj, entry);
+  const place = pe.map.places.get(b);
+  const loop = place ? undefined : ([...pe.map.places.keys()].find((x) => x.kind === 'loop' && x.stop === b) as LoopNode | undefined);
+  const d = place?.diagram ?? loop?.body;
+  if (!d) throw new EditError('바꿀 블록을 찾지 못했어요');
+  const values: Record<string, string> = {};
+  const wires: Record<string, string> = {};
+  const dropped: { w: Wire; term: string }[] = [];
+  for (const t of b.terms) {
+    if (!t.param) continue;
+    const pd = def.params.find((x) => x.name === t.id || x.name === t.canon);
+    const fits = pd && (pd.dir === 'Input') === (t.dir === 'in') && (t.dir === 'in' ? typesFit(t.type, pd.type || 'Single') || typesFit(pd.type || 'Single', t.type) : typesFit(pd.type || 'Single', t.type));
+    if (pd && t.value !== undefined && t.dir === 'in') values[pd.name] = t.value;
+    if (t.wire) {
+      const w = wireAt(d, b.id, t.id);
+      if (pd && fits && w) wires[pd.name] = t.wire;
+      else if (w) dropped.push({ w, term: t.id });
+    }
+  }
+  const sIn = b.terms.find((t) => t.id === 'SequenceIn');
+  const sOut = b.terms.find((t) => t.id === 'SequenceOut');
+  const r = blockXml(def, {
+    id: b.id,
+    x: b.rect.x,
+    y: b.rect.y,
+    tag: b.tag,
+    seqIn: sIn?.wire,
+    seqOut: sOut?.wire,
+    noSeqOut: !!sOut && sOut.rect.w === 0,
+    extra: b.tag === 'PairedConfigurableMethodCall' ? ` PairedStructure="${escAttr(b.paired ?? '')}"` : '',
+    values,
+    wires,
+  });
+  // 끊기는 와이어 — 다른 끝만 고침(이 블록 쪽은 새 XML 로 바뀜)
+  for (const { w, term } of dropped) {
+    const rest = endpoints(w).filter((e) => !(e.node === b.id && e.term === term));
+    if (rest.length <= 1) {
+      pe.ed.remove(pe.el(w));
+      for (const e of rest) safeWire(pe, d, e, null);
+    } else pe.ed.setAttr(pe.el(w), 'Joints', rawJoints(pe, d, rest));
+  }
+  pe.ed.replace(pe.el(b), r.lines);
+  const dw = r.w - b.rect.w;
+  const moved = new Set<string>([b.id]);
+  if (dw) {
+    if (loop) growStructure(pe, loop, dw, moved);
+    else if (b.tag === 'PairedConfigurableMethodCall') {
+      const s = d.nodes.find((x) => x.kind === 'switch' && x.pairedId === b.id);
+      if (s) shiftChain(pe, d, s.id, dw, moved);
+    } else {
+      const o = seqOutOf(b);
+      const w = o && wireAt(d, o.node, o.term);
+      const nx = w && endpoints(w).find((e) => !(e.node === o!.node && e.term === o!.term));
+      if (nx) shiftChain(pe, d, nx.node, dw, moved);
+    }
+  }
+  straighten(pe, d, moved);
+  pe.commit();
 }

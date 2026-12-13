@@ -3,9 +3,9 @@ import type { ParamView } from '../blocks/format';
 import type { Term } from '../model/types';
 import { h } from './dom';
 
-type Opt = [value: string, label: string];
+export type Opt = [value: string, label: string];
 
-const COLORS = ['없음', '검정', '파랑', '초록', '노랑', '빨강', '흰색', '갈색'];
+export const COLORS = ['없음', '검정', '파랑', '초록', '노랑', '빨강', '흰색', '갈색'];
 const LISTS: Record<string, Opt[]> = {
   'Brake At End': [['True', '브레이크'], ['False', '멈추지 않고 풀기']],
   'Pressed, Released or Bumped': [['0', '놓음'], ['1', '눌림'], ['2', '눌렀다 뗌']],
@@ -35,6 +35,42 @@ function isPort(name: string, directive?: string): boolean {
   return /^(MotorPort|Ports|Port)$/.test(name) || (!!directive && /Port/.test(directive));
 }
 
+export type EditKind =
+  | { k: 'list'; opts: Opt[]; colors?: boolean }
+  | { k: 'num'; min?: number; max?: number; int: boolean }
+  | { k: 'text' };
+
+/** 이 칸을 어떻게 고르나 — 와이어 · 고칠 수 없는 칸은 null */
+export function editKind(pv: ParamView, term: Term): EditKind | null {
+  if (pv.dir !== 'in' || pv.wired || term.value === undefined || !term.param) return null;
+  const raw = term.value;
+  if (/Wired/.test(raw)) return null;
+  const name = pv.def?.name ?? term.id;
+  let opts: Opt[] | null = null;
+  let colors = false;
+  if (isPort(name, pv.def?.directive)) opts = portOptions(raw);
+  else if (LISTS[name]) opts = LISTS[name];
+  else if (/^Comparison/.test(name) && /^\d$/.test(raw)) opts = CMP;
+  else if (name === 'Color' && /^\d$/.test(raw)) {
+    opts = term.type === 'Int32' ? LED : COLORS.map((c, i) => [String(i), c]);
+    colors = term.type !== 'Int32';
+  } else if (term.type === 'Boolean' || raw === 'True' || raw === 'False') opts = [['True', '참'], ['False', '거짓']];
+  if (opts) {
+    if (!opts.some((o) => o[0] === raw)) opts = [[raw, raw], ...opts];
+    return { k: 'list', opts, colors };
+  }
+  if (/^(Single|Int32|Double|Int16|UInt8|Int8|UInt32)$/.test(term.type) && /^-?\d*\.?\d+(e-?\d+)?$/i.test(raw)) {
+    const mn = pv.def?.min !== undefined ? Number(pv.def.min) : undefined;
+    const mx = pv.def?.max !== undefined ? Number(pv.def.max) : undefined;
+    return { k: 'num', min: Number.isFinite(mn) ? mn : undefined, max: Number.isFinite(mx) ? mx : undefined, int: /Int/.test(term.type) };
+  }
+  return { k: 'text' };
+}
+
+export function isPortName(name: string, directive?: string): boolean {
+  return isPort(name, directive);
+}
+
 export interface ParamEditor {
   el: HTMLElement;
 }
@@ -47,7 +83,6 @@ export function paramEditor(pv: ParamView, term: Term, onChange: (v: string) => 
   if (pv.dir !== 'in' || pv.wired || term.value === undefined || !term.param) return null;
   const raw = term.value;
   if (/^Wired_/.test(raw) || /Wired/.test(raw)) return null;
-  const name = pv.def?.name ?? term.id;
   const commit = (el: HTMLInputElement | HTMLSelectElement, v: string) => {
     if (v === term.value) return;
     const prev = term.value!;
@@ -59,21 +94,16 @@ export function paramEditor(pv: ParamView, term: Term, onChange: (v: string) => 
     }
   };
 
-  let opts: Opt[] | null = null;
-  if (isPort(name, pv.def?.directive)) opts = portOptions(raw);
-  else if (LISTS[name]) opts = LISTS[name];
-  else if (/^Comparison/.test(name) && /^\d$/.test(raw)) opts = CMP;
-  else if (name === 'Color' && /^\d$/.test(raw)) opts = term.type === 'Int32' ? LED : COLORS.map((c, i) => [String(i), c]);
-  else if (term.type === 'Boolean' || raw === 'True' || raw === 'False') opts = [['True', '참'], ['False', '거짓']];
-
+  const kind = editKind(pv, term);
+  if (!kind) return null;
+  const opts: Opt[] | null = kind.k === 'list' ? kind.opts : null;
   if (opts) {
-    if (!opts.some((o) => o[0] === raw)) opts = [[raw, raw], ...opts];
     const sel = h('select', { class: 'input input-sm pe' }, ...opts.map(([v, l]) => h('option', { value: v, selected: v === raw }, l)));
     sel.addEventListener('change', () => commit(sel, sel.value));
     return sel;
   }
 
-  const numeric = /^(Single|Int32|Double|Int16|UInt8|Int8|UInt32)$/.test(term.type) && /^-?\d*\.?\d+(e-?\d+)?$/i.test(raw);
+  const numeric = kind.k === 'num';
   const inp = h('input', { class: 'input input-sm pe', type: numeric ? 'number' : 'text', value: raw, step: 'any' }) as HTMLInputElement;
   if (numeric) {
     if (pv.def?.min !== undefined) inp.min = pv.def.min;
