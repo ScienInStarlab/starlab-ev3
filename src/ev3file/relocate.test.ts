@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { compileProgram } from '../compiler/compile';
 import { layoutProgram } from '../model/layout';
 import type { Diagram, LoopNode, Node } from '../model/types';
-import { insertAfter, lastInChain, relocate } from './edit';
+import { insertAfter, lastInChain, moveNode, relocate } from './edit';
 import { buildProject, readProject, type Ev3Project, type ProgramEntry } from './project';
 import { newProject } from './template';
 
@@ -71,9 +71,20 @@ describe('실행 순서 옮기기', () => {
     expect(names()).toEqual(['StartBlock.vix', 'MediumMotorStop.vix', 'TimeCompare.vix', 'MoveUnlimited.vix', 'loop']);
 
     // 같은 자리 = 바뀐 것 없음
-    const w2 = root().nodes.find((n) => tgt(n) === 'TimeCompare.vix')!;
-    const mv2 = root().nodes.find((n) => tgt(n) === 'MoveUnlimited.vix')!;
+    let w2 = root().nodes.find((n) => tgt(n) === 'TimeCompare.vix')!;
+    let mv2 = root().nodes.find((n) => tgt(n) === 'MoveUnlimited.vix')!;
     expect(relocate(proj, e, mv2, { after: w2 })).toBe(false);
+    // 떼어 놓았다가 다시 앞 블록에 붙이기
+    moveNode(proj, e, mv2, 200, 80);
+    mv2 = root().nodes.find((n) => tgt(n) === 'MoveUnlimited.vix')!;
+    w2 = root().nodes.find((n) => tgt(n) === 'TimeCompare.vix')!;
+    expect(mv2.rect.x).not.toBe(w2.rect.x + w2.rect.w);
+    expect(relocate(proj, e, mv2, { after: w2 })).toBe(true);
+    ok(proj, e, '다시 붙이기');
+    w2 = root().nodes.find((n) => tgt(n) === 'TimeCompare.vix')!;
+    mv2 = root().nodes.find((n) => tgt(n) === 'MoveUnlimited.vix')!;
+    expect(mv2.rect.x).toBe(w2.rect.x + w2.rect.w);
+    expect(mv2.rect.y).toBe(w2.rect.y);
 
     // 루프 안으로
     const lp = root().nodes.find((n) => n.kind === 'loop') as LoopNode;

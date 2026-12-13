@@ -1146,8 +1146,28 @@ export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: 
   const next = wout && endpoints(wout).find((e) => !gone.has(e.node));
   const out = seqOutOf(src);
   if (!out) throw new EditError('이 블록 뒤로는 옮길 수 없어요');
-  // 이미 그 자리
-  if (prev && prev.node === out.node && prev.term === out.term && !cross) return false;
+  // 이미 그 뒤 — 떨어져 있으면 앞 블록에 딱 붙임(뒤에 붙어 있던 블록도 같이)
+  if (prev && prev.node === out.node && prev.term === out.term && !cross) {
+    const sr0 = pe.cur(src);
+    const st = 'terms' in src ? src.terms.find((t) => t.id === out.term) : undefined;
+    const sy = sr0.y + (st ? st.rect.y + st.rect.h / 2 : 42);
+    const hin = head.kind === 'block' || head.kind === 'loop' || head.kind === 'switch' ? head.terms.find((t) => t.id === 'SequenceIn') : undefined;
+    const h0 = pe.cur(head);
+    const ddx = sr0.x + sr0.w - h0.x;
+    const ddy = sy - (hin ? hin.rect.y + hin.rect.h / 2 : 42) - h0.y;
+    if (!ddx && !ddy) return false;
+    const n0 = pe.cur(node);
+    // 뒤 블록이 붙어 있었으면 같이 밂
+    const nx = next && d0.nodes.find((x) => x.id === next.node);
+    const glued = nx && nx.kind !== 'seq' && Math.abs(nx.rect.x - (n0.x + n0.w)) <= 2;
+    pe.setBounds(head, { ...h0, x: h0.x + ddx, y: h0.y + ddy });
+    if (paired) pe.setBounds(node, { ...n0, x: n0.x + ddx, y: n0.y + ddy });
+    const mv = new Set<string>([head.id, node.id]);
+    if (glued && next) shiftChain(pe, d0, next.node, ddx, mv);
+    straighten(pe, d0, mv);
+    pe.commit();
+    return true;
+  }
 
   const width = pe.cur(node).w + (paired ? pe.cur(paired).w : 0);
   const moved = new Set<string>();
