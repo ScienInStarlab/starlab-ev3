@@ -4,7 +4,7 @@ import { paramViews } from '../blocks/format';
 import { layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
 import type { BlockNode, LoopNode, Node, Program, SwitchNode, Term } from '../model/types';
 import type { ParamView } from '../blocks/format';
-import { casePatternLabel, prevOf, reachable, switchKind, type Spot, type Where } from '../ev3file/edit';
+import { casePatternLabel, prevOf, reachable, switchKind, typesFit, type Spot, type Where } from '../ev3file/edit';
 
 /** 놓을 자리 — before: 앞이 비어 있는 블록 바로 앞에 붙임 */
 type DropAt = (Where | { before: Node }) & { front?: Node };
@@ -87,6 +87,21 @@ const WIRE_COLOR: Record<string, string> = {
   String: '#e07b00',
 };
 
+/** 값 꼴마다 플러그 꼭지 모양 — 논리 = 삼각형, 숫자 = 반원, 글자 = 네모, 배열 = 두 개(직접 그린 단순한 도형)
+ *  cx · y 에서 아래로(down) 또는 위로 튀어나옴 */
+export function plugPath(type: string, cx: number, y: number, down = true): string {
+  const arr = /\[\]$/.test(type);
+  const base = type.replace('[]', '');
+  const kind = base === 'Boolean' ? 'tri' : base === 'String' ? 'sq' : 'round';
+  const one = (x: number, r: number) => {
+    const d = down ? 1 : -1;
+    if (kind === 'tri') return `M${x - r} ${y}L${x} ${y + d * r * 1.15}L${x + r} ${y}Z`;
+    if (kind === 'sq') return `M${x - r * 0.8} ${y}h${r * 1.6}v${d * r * 1.1}h${-r * 1.6}Z`;
+    return `M${x - r} ${y}A${r} ${r} 0 0 ${down ? 0 : 1} ${x + r} ${y}Z`;
+  };
+  return arr ? one(cx - 5, 4.5) + one(cx + 5, 4.5) : one(cx, 6);
+}
+
 export interface DiagramView {
   el: HTMLElement;
   select(b: BlockNode | null): void;
@@ -128,6 +143,8 @@ export interface DiagramOptions {
   onCutWire?(wireId: string): void;
   /** 뒤 블록 n 은 그대로, 앞 블록들을 그 왼쪽에 붙임 */
   onSnapPrev?(n: Node): void;
+  /** 출력 칸에서 끌어 입력 칸에 놓음 — 데이터 와이어 잇기 */
+  onConnect?(src: BlockNode, srcTerm: Term, dst: BlockNode, dstTerm: Term): void;
   /** 블록 안 칸(값 · 포트 · 모드)을 눌렀을 때 — at 은 그 칸의 화면 자리 */
   onSlot?(b: BlockNode, what: SlotHit, at: DOMRect): void;
   /** 처음 보기 자리(다시 그릴 때 그대로) */
@@ -492,11 +509,22 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const cx = r.x + r.w / 2;
       g.append(s('text', { class: 'slot-lab', x: cx, y: r.y - 4 }, clip(shortLabel(pv), 3.2)));
       if (t.dir === 'out') {
-        const og = s('g', { class: 'slot-out', transform: `translate(${r.x} ${r.y})` },
+        const col = WIRE_COLOR[t.type.replace('[]', '')] ?? '#6b7280';
+        const og = s('g', { class: 'slot-out' + (opt.onConnect ? ' can-drag' : ''), transform: `translate(${r.x} ${r.y})` },
           s('rect', { width: r.w, height: r.h - 6, rx: 2 }),
-          s('path', { d: `M${r.w / 2 - 6} ${r.h - 6}h12l-6 6z` }),
+          s('path', { d: plugPath(t.type, r.w / 2, r.h - 6), class: 'out-plug', fill: t.wire ? col : undefined }),
           s('text', { x: r.w / 2, y: 14 }, t.wire ? '→' : ''),
         );
+        og.append(s('title', {}, `${pv.label} — 끌어서 다른 블록의 입력 칸에 놓으면 와이어로 이어져요`));
+        if (opt.onConnect) {
+          const sx0 = x + r.x + r.w / 2, sy0 = y + r.y + r.h;
+          og.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            if (e.button !== 0) return;
+            dragWire(e, b, t, [sx0, sy0], col);
+          });
+          og.addEventListener('click', (e) => e.stopPropagation());
+        }
         g.append(og);
         continue;
       }
@@ -504,11 +532,12 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         s('rect', { width: r.w, height: r.h, rx: 2 }),
       );
       const sw = swatchOf(pv, t);
-      if (pv.wired) vg.append(s('path', { d: `M${r.w / 2 - 5} ${r.h}l5-7 5 7z`, class: 'plug', fill: WIRE_COLOR[t.type] ?? '#6b7280' }));
+      if (pv.wired) vg.append(s('path', { d: plugPath(t.type, r.w / 2, r.h, false), class: 'plug', fill: WIRE_COLOR[t.type.replace('[]', '')] ?? '#6b7280' }));
       else if (sw) vg.append(s('circle', { cx: r.w / 2, cy: r.h / 2, r: 8, fill: sw, stroke: '#9ca3af' }));
       else vg.append(s('text', { x: r.w / 2, y: r.h / 2 + 4 }, clip(shortValue(pv), 4.6)));
       vg.append(s('title', {}, `${pv.label}: ${pv.text}`));
       hit(vg, b, { kind: 'value', term: t });
+      if (t.type !== 'seq') inSlots.push({ b, t, el: vg, x: x + r.x, y: y + r.y, w: r.w, h: r.h });
       g.append(vg);
     }
     if (!info.supported) {
@@ -559,6 +588,55 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       selectStruct(n);
       opt.onSelectStruct?.(n);
     });
+  }
+
+  /** 그린 입력 칸들(데이터 와이어를 놓을 곳) */
+  let inSlots: { b: BlockNode; t: Term; el: SVGGElement; x: number; y: number; w: number; h: number }[] = [];
+
+  /** 출력 칸에서 끌기 — 선이 마우스를 따라오고, 맞는 입력 칸에 놓으면 이음 */
+  function dragWire(e: PointerEvent, src: BlockNode, st: Term, from: number[], col: string) {
+    const sx = e.clientX, sy = e.clientY;
+    let cord: SVGElement | null = null;
+    const fits = inSlots.filter((x) => x.b !== src && typesFit(st.type, x.t.type));
+    let target: (typeof fits)[number] | null = null;
+    const toWorld = (ev: PointerEvent) => {
+      const r = wrap.getBoundingClientRect();
+      return [vx + (ev.clientX - r.left) / k, vy + (ev.clientY - r.top) / k];
+    };
+    const mv = (ev: PointerEvent) => {
+      if (!cord && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 4) return;
+      let [px, py] = toWorld(ev);
+      if (!cord) {
+        cord = s('path', { class: 'wire wire-drag', stroke: col, 'stroke-width': /\[\]$/.test(st.type) ? 5 : 2.5 });
+        svg.append(cord);
+        for (const f of fits) f.el.classList.add('wire-fit');
+        hintEl.textContent = fits.length ? '이을 입력 칸(파란 테두리)에 놓으세요' : '이 값을 받을 수 있는 입력 칸이 없어요';
+        hintEl.style.display = '';
+      }
+      const pad = 8 / Math.min(1, k);
+      const hitS = fits.find((f) => px >= f.x - pad && px <= f.x + f.w + pad && py >= f.y - pad && py <= f.y + f.h + pad) ?? null;
+      if (hitS !== target) {
+        target?.el.classList.remove('wire-hot');
+        target = hitS;
+        target?.el.classList.add('wire-hot');
+      }
+      if (target) {
+        px = target.x + target.w / 2;
+        py = target.y + target.h;
+      }
+      const my = Math.max(from[1], py) + 18;
+      cord.setAttribute('d', `M${from[0]} ${from[1]} C${from[0]} ${my} ${px} ${my} ${px} ${py}`);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv);
+      window.removeEventListener('pointerup', up);
+      hintEl.style.display = 'none';
+      (cord as SVGElement | null)?.remove();
+      for (const f of fits) f.el.classList.remove('wire-fit', 'wire-hot');
+      if (cord && target) opt.onConnect!(src, st, target.b, target.t);
+    };
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', up);
   }
 
   /** 플러그 뽑기 — 뒤 블록 쪽 점을 잡아 끄는 동안 선 끝이 따라오고, 놓으면 끊음 */
@@ -782,6 +860,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         if (arr) wiresG.append(s('path', { class: 'wire', d, stroke: '#fff', 'stroke-width': 1.5 }));
       }
     }
+    inSlots = [];
     for (const b of L.blocks) nodes.append(drawBlock(b));
     svg.append(frames, wiresG, nodes, joints);
     if (selected) select(selected);

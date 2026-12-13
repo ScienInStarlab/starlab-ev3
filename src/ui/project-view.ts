@@ -475,6 +475,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         if (same) redraw();
       },
       onSlot: (b, what, at) => slot(b, what, at),
+      onConnect: (src, st, dst, dt) => edit(() => wireConnect(proj, current!, src, st, dst, dt), () => redraw(dst.id)),
       onOpenMyBlock: (name) => {
         const t = proj.programs.find((x) => x.myBlock && x.name === name);
         if (t) open(t);
