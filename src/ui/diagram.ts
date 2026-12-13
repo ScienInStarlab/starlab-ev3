@@ -89,17 +89,19 @@ const WIRE_COLOR: Record<string, string> = {
 
 /** 값 꼴마다 플러그 꼭지 모양 — 논리 = 삼각형, 숫자 = 반원, 글자 = 네모, 배열 = 두 개(직접 그린 단순한 도형)
  *  cx · y 에서 아래로(down) 또는 위로 튀어나옴 */
-export function plugPath(type: string, cx: number, y: number, down = true): string {
+export function plugPath(type: string, cx: number, y: number, down = true, open = false, size = 6): string {
   const arr = /\[\]$/.test(type);
   const base = type.replace('[]', '');
   const kind = base === 'Boolean' ? 'tri' : base === 'String' ? 'sq' : 'round';
   const one = (x: number, r: number) => {
     const d = down ? 1 : -1;
-    if (kind === 'tri') return `M${x - r} ${y}L${x} ${y + d * r * 1.15}L${x + r} ${y}Z`;
-    if (kind === 'sq') return `M${x - r * 0.8} ${y}h${r * 1.6}v${d * r * 1.1}h${-r * 1.6}Z`;
-    return `M${x - r} ${y}A${r} ${r} 0 0 ${down ? 0 : 1} ${x + r} ${y}Z`;
+    const z = open ? '' : 'Z';
+    if (kind === 'tri') return `M${x - r} ${y}L${x} ${y + d * r * 1.15}L${x + r} ${y}${z}`;
+    if (kind === 'sq') return `M${x - r * 0.75} ${y}v${d * r * 1.05}h${r * 1.5}v${-d * r * 1.05}${z}`;
+    return `M${x - r} ${y}A${r} ${r} 0 0 ${down ? 0 : 1} ${x + r} ${y}${z}`;
   };
-  return arr ? one(cx - 5, 4.5) + one(cx + 5, 4.5) : one(cx, 6);
+  const r2 = size * 0.75;
+  return arr ? one(cx - r2 - 0.5, r2) + one(cx + r2 + 0.5, r2) : one(cx, size);
 }
 
 export interface DiagramView {
@@ -507,12 +509,14 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       if (!pv) continue;
       const r = t.rect;
       const cx = r.x + r.w / 2;
-      g.append(s('text', { class: 'slot-lab', x: cx, y: r.y - 4 }, clip(shortLabel(pv), 3.2)));
+      // 입력 칸은 위에 자료형 볼록이 있어 이름을 조금 위로
+      const bumpOn = t.dir === 'in' && t.type !== 'seq';
+      g.append(s('text', { class: 'slot-lab', x: cx, y: r.y - (bumpOn ? 8 : 4) }, clip(shortLabel(pv), 3.2)));
       if (t.dir === 'out') {
         const col = WIRE_COLOR[t.type.replace('[]', '')] ?? '#6b7280';
         const og = s('g', { class: 'slot-out' + (opt.onConnect ? ' can-drag' : ''), transform: `translate(${r.x} ${r.y})` },
           s('rect', { width: r.w, height: r.h - 6, rx: 2 }),
-          s('path', { d: plugPath(t.type, r.w / 2, r.h - 6), class: 'out-plug', fill: t.wire ? col : undefined }),
+          s('path', { d: plugPath(t.type, r.w / 2, r.h - 6, true, true, 5), class: 'out-plug', fill: t.wire ? col : undefined }),
           s('text', { x: r.w / 2, y: 14 }, t.wire ? '→' : ''),
         );
         og.append(s('title', {}, `${pv.label} — 끌어서 다른 블록의 입력 칸에 놓으면 와이어로 이어져요`));
@@ -530,9 +534,11 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       }
       const vg = s('g', { class: 'hit hit-val' + (pv.wired ? ' wired' : ''), transform: `translate(${r.x} ${r.y})` },
         s('rect', { width: r.w, height: r.h, rx: 2 }),
+        // 위쪽 볼록 — 자료형 모양(논리 삼각형 · 숫자 반원 · 글자 네모 · 배열 두 개)
+        s('path', { d: plugPath(t.type, r.w / 2, 0.5, false, true, 5), class: 'in-bump' }),
       );
       const sw = swatchOf(pv, t);
-      if (pv.wired) vg.append(s('path', { d: plugPath(t.type, r.w / 2, r.h, false), class: 'plug', fill: WIRE_COLOR[t.type.replace('[]', '')] ?? '#6b7280' }));
+      if (pv.wired) vg.append(s('path', { d: `M${r.w / 2} ${r.h}V${r.h / 2}`, class: 'plug-in', stroke: WIRE_COLOR[t.type.replace('[]', '')] ?? '#6b7280', 'stroke-width': /\[\]$/.test(t.type) ? 5 : 2.5 }));
       else if (sw) vg.append(s('circle', { cx: r.w / 2, cy: r.h / 2, r: 8, fill: sw, stroke: '#9ca3af' }));
       else vg.append(s('text', { x: r.w / 2, y: r.h / 2 + 4 }, clip(shortValue(pv), 4.6)));
       vg.append(s('title', {}, `${pv.label}: ${pv.text}`));
