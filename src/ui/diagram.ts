@@ -752,8 +752,9 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     for (const c of ps.cases) {
       layer.append(s('rect', { class: 'sw-case', x: c.abs.x, y: c.abs.y, width: c.abs.w, height: c.abs.h, rx: 4 }));
       if (sw.flat) {
-        layer.append(radio(c.abs.x + 9, c.abs.y + 9, c.c.id));
-        layer.append(s('text', { class: 'sw-pat', x: c.abs.x + 18, y: c.abs.y + 13 }, casePatternLabel(kind, c.c.pattern)));
+        // 비교(참/거짓) = if 처럼 두 칸, 기본 칸 없음 · 측정 = switch-case 처럼 여러 칸 + 기본 칸
+        if (kind !== 'bool') layer.append(radio(c.abs.x + 9, c.abs.y + 9, c.c.id));
+        layer.append(s('text', { class: 'sw-pat', x: c.abs.x + (kind !== 'bool' ? 18 : 8), y: c.abs.y + 13 }, casePatternLabel(kind, c.c.pattern)));
       }
     }
     if (!sw.flat && sw.cases.length) {
@@ -761,14 +762,15 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       let tx = x + 8;
       for (const c of sw.cases) {
         const label = casePatternLabel(kind, c.pattern);
-        const tw = Math.max(44, label.length * 8 + 26);
+        const dflt = kind !== 'bool';
+        const tw = Math.max(dflt ? 44 : 34, label.length * 8 + (dflt ? 26 : 14));
         const on = c.id === ps.shown;
         const tab = s('g', { class: 'sw-tab' + (on ? ' on' : ''), transform: `translate(${tx} ${y - 16})` },
           s('rect', { width: tw, height: 18, rx: 5 }),
-          s('text', { x: tw / 2 + 6, y: 13 }, label),
+          s('text', { x: dflt ? tw / 2 + 6 : tw / 2, y: 13 }, label),
           s('title', {}, '이 칸 보기'),
         );
-        tab.append(radio(9, 9, c.id));
+        if (dflt) tab.append(radio(9, 9, c.id));
         tab.addEventListener('click', (e) => {
           e.stopPropagation();
           shownCase.set(sw, c.id);
