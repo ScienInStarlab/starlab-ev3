@@ -286,18 +286,39 @@ function motor(kind: 'on' | 'deg' | 'rot' | 'time' | 'stop'): Emitter {
         return;
       }
       if (kind === 'time') {
-        const ms = toW(u, mulF(u, u.inF(n, 'Seconds'), 1000));
-        c.op('OUTPUT_TIME_SPEED', p.layer, p.nos, toB(u, speed), 0, ms, 0, brake(u, n));
-        c.op('OUTPUT_READY', p.layer, p.nos);
+        const ms = msOf(u, n);
+        skipZero(u, ms, () => {
+          c.op('OUTPUT_TIME_SPEED', p.layer, p.nos, toB(u, speed), 0, ms, 0, brake(u, n));
+          c.op('OUTPUT_READY', p.layer, p.nos);
+        });
         return;
       }
-      // 도 · 바퀴 — 음수면 방향을 바꿈(펌웨어 STEP 은 양수만)
+      // 도 · 바퀴 — 음수면 방향을 바꿈(펌웨어 STEP 은 양수만), 0 이면 바로 끝(펌웨어는 0 = 계속)
       let deg = kind === 'rot' ? mulF(u, u.inF(n, 'Rotations'), 360) : u.inF(n, 'Degrees');
       [speed, deg] = signFix(u, speed, deg);
-      c.op('OUTPUT_STEP_SPEED', p.layer, p.nos, toB(u, speed), 0, toW(u, deg), 0, brake(u, n));
-      c.op('OUTPUT_READY', p.layer, p.nos);
+      const steps = toW(u, deg);
+      skipZero(u, steps, () => {
+        c.op('OUTPUT_STEP_SPEED', p.layer, p.nos, toB(u, speed), 0, steps, 0, brake(u, n));
+        c.op('OUTPUT_READY', p.layer, p.nos);
+      });
     },
   };
+}
+
+/** 초 → ms(DATA32), 음수는 0 */
+function msOf(u: Unit, n: BlockNode): Arg {
+  return toW(u, clampF(u, mulF(u, u.inF(n, 'Seconds'), 1000), 0, 2147483000));
+}
+/** 정수 값이 0 이면 body 를 건너뜀 — 펌웨어 시간 · 거리 0 은 '계속 돎', EV3 Lab 은 바로 끝 */
+function skipZero(u: Unit, v: Arg, body: () => void): void {
+  if (typeof v === 'number') {
+    if (v !== 0) body();
+    return;
+  }
+  const skip = u.c.label();
+  u.c.op('JR_EQ32', v, 0, { lab: skip });
+  body();
+  u.c.mark(skip);
 }
 
 /** 거리가 음수면 속도 부호를 바꾸고 거리는 양수로 */
@@ -351,21 +372,21 @@ function syncRun(
     return;
   }
   if (kind === 'time') {
-    const ms = toW(u, mulF(u, u.inF(n, 'Seconds'), 1000));
-    c.op('OUTPUT_TIME_SYNC', p.layer, p.nos, toB(u, speed), turn, ms, brake(u, n));
-    c.op('OUTPUT_READY', p.layer, p.nos);
+    const ms = msOf(u, n);
+    skipZero(u, ms, () => {
+      c.op('OUTPUT_TIME_SYNC', p.layer, p.nos, toB(u, speed), turn, ms, brake(u, n));
+      c.op('OUTPUT_READY', p.layer, p.nos);
+    });
     return;
   }
   let deg = kind === 'rot' ? mulF(u, u.inF(n, 'Rotations'), 360) : u.inF(n, 'Degrees');
   [speed, deg] = signFix(u, speed, deg);
-  // 거리 0 은 펌웨어에서 '계속' — EV3 Lab 은 바로 끝: 건너뜀
-  const skip = c.label();
-  if (typeof deg !== 'number') c.op('JR_EQF', deg, 0, { lab: skip });
-  if (typeof deg !== 'number' || deg !== 0) {
-    c.op('OUTPUT_STEP_SYNC', p.layer, p.nos, toB(u, speed), turn, toW(u, deg), brake(u, n));
+  // 거리 0 은 펌웨어에서 '계속' — EV3 Lab 은 바로 끝: 건너뜀(0.4도처럼 정수로 0 이 되는 값도)
+  const steps = toW(u, deg);
+  skipZero(u, steps, () => {
+    c.op('OUTPUT_STEP_SYNC', p.layer, p.nos, toB(u, speed), turn, steps, brake(u, n));
     c.op('OUTPUT_READY', p.layer, p.nos);
-  }
-  c.mark(skip);
+  });
 }
 
 /** 탱크 주행 — 왼쪽 · 오른쪽 속도 → 빠른 쪽 속도 + turn(느린 쪽 비율) */
@@ -1043,6 +1064,7 @@ export const BLOCKS: Record<string, Emitter> = {
         const no = u.c.label();
         u.c.op('JR_FALSE', r, { lab: no });
         u.c.op('INPUT_DEVICE.CLR_CHANGES', p.layer, p.no);
+        if (o) u.c.op('MOVEF_F', 2, o); // 매뉴얼: 0 뗌 · 1 누름 · 2 눌렀다 뗌
         u.c.mark(no);
       } else u.c.op(how === 0 ? 'CP_EQF' : 'CP_NEQF', v, 0, r);
       return r;
@@ -1280,6 +1302,32 @@ export const BLOCKS: Record<string, Emitter> = {
       // 같은 프로그램의 둘러싼 루프면 바로 그 끝으로
       const own = [...u.loops].reverse().find((l) => l.name === name);
       if (own) u.c.op('JR', { lab: own.exit });
+    },
+  },
+  InvertMotor: {
+    emit(u, n) {
+      const p = u.port(n, 'MotorPort');
+      const inv = u.inB(n, 'Invert');
+      // 펌웨어 극성: −1 거꾸로 · 1 원래대로
+      let pol: Arg;
+      if (typeof inv === 'number') pol = inv ? -1 : 1;
+      else {
+        const f = u.tmp('F');
+        u.c.op('MOVE8_F', inv, f);
+        u.c.op('MULF', f, -2, f);
+        u.c.op('ADDF', f, 1, f);
+        pol = toB(u, f);
+      }
+      u.c.op('OUTPUT_POLARITY', p.layer, p.nos, pol);
+    },
+  },
+  RawSensorValue: {
+    emit(u, n) {
+      const p = u.port(n, 'Port Number');
+      const w = u.tmp('W');
+      u.c.op('INPUT_DEVICE.GET_RAW', p.layer, p.no, w);
+      const o = u.outIf(n, 'Raw Value', 'F');
+      if (o) u.c.op('MOVE32_F', w, o);
     },
   },
   StopBlock: {
