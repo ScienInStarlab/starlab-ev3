@@ -561,6 +561,47 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     });
   }
 
+  /** 플러그 뽑기 — 뒤 블록 쪽 점을 잡아 끄는 동안 선 끝이 따라오고, 놓으면 끊음 */
+  function unplug(e: PointerEvent, wireId: string, from: number[], at: number[]) {
+    const sx = e.clientX, sy = e.clientY;
+    let cord: SVGElement | null = null;
+    let plugEl: SVGElement | null = null;
+    const orig = [...svg.querySelectorAll('.wire-seq')].filter((el) => el.getAttribute('data-w') === wireId) as SVGElement[];
+    const toWorld = (ev: PointerEvent) => {
+      const r = wrap.getBoundingClientRect();
+      return [vx + (ev.clientX - r.left) / k, vy + (ev.clientY - r.top) / k];
+    };
+    const mv = (ev: PointerEvent) => {
+      if (!cord && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
+      const [x, y] = toWorld(ev);
+      if (!cord) {
+        cord = s('path', { class: 'wire-seq unplugging' });
+        plugEl = s('circle', { class: 'seq-joint unplug-end', r: 6.5 });
+        svg.append(cord, plugEl);
+        for (const el of orig) el.style.opacity = '0.15';
+        hintEl.textContent = '놓으면 연결이 끊어져요';
+        hintEl.style.display = '';
+      }
+      const mx = (from[0] + x) / 2;
+      cord.setAttribute('d', `M${from[0]} ${from[1]} C${mx} ${from[1]} ${mx} ${y} ${x} ${y}`);
+      plugEl!.setAttribute('cx', String(x));
+      plugEl!.setAttribute('cy', String(y));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv);
+      window.removeEventListener('pointerup', up);
+      hintEl.style.display = 'none';
+      const pulled = !!cord;
+      cord?.remove();
+      plugEl?.remove();
+      for (const el of orig) el.style.opacity = '';
+      void at;
+      if (pulled) opt.onCutWire!(wireId);
+    };
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', up);
+  }
+
   /** 이 실행 순서 선이 들어가는 뒤 블록(스위치면 스위치) — 선 끝 가까이 있는 것 */
   function rearOf(wireId: string, pt: number[]): Node | undefined {
     const near = (a: { x: number; y: number; h: number }) => Math.abs(a.x - pt[0]) < 30 && pt[1] >= a.y - 4 && pt[1] <= a.y + a.h + 4;
@@ -700,23 +741,28 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const lastL = w.lines[w.lines.length - 1];
         const last = lastL?.[lastL.length - 1];
         for (const pt of [first, last]) if (pt) joints.append(s('circle', { class: 'seq-joint', cx: pt[0], cy: pt[1], r: 6.5 }));
-        // 연결선이 보이면(떨어져 있으면) — 뒤 블록 쪽 점을 두 번 누르면 앞 블록들이 와서 붙음
+        // 뒤 블록 쪽 점 — 플러그처럼 잡아 끌었다 놓으면 연결이 끊어짐,
+        // 연결선이 보이면(떨어져 있으면) 두 번 누르면 앞 블록들이 와서 붙음
         const len = w.lines.reduce((n0, l) => n0 + l.slice(1).reduce((m, q, i) => m + Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), 0), 0);
-        const rear = last && len > 4 && opt.onSnapPrev ? rearOf(w.id, last) : undefined;
-        if (rear) {
-          const hit = s('circle', { class: 'seq-joint-hit', cx: last![0], cy: last![1], r: 11 });
-          hit.append(s('title', {}, '두 번 누르면 앞 블록들이 와서 붙어요'));
-          hit.addEventListener('pointerdown', (e) => e.stopPropagation());
+        const rear = last ? rearOf(w.id, last) : undefined;
+        if (rear && last && first && (opt.onCutWire || opt.onSnapPrev)) {
+          const hit = s('circle', { class: 'seq-joint-hit', cx: last[0], cy: last[1], r: 11 });
+          hit.append(s('title', {}, len > 4 ? '끌어서 놓으면 연결이 끊어져요 · 두 번 누르면 앞 블록들이 와서 붙어요' : '끌어서 놓으면 연결이 끊어져요'));
           hit.addEventListener('click', (e) => e.stopPropagation());
           hit.addEventListener('dblclick', (e) => {
             e.stopPropagation();
-            opt.onSnapPrev!(rear);
+            if (len > 4) opt.onSnapPrev?.(rear);
+          });
+          hit.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            if (e.button !== 0 || !opt.onCutWire) return;
+            unplug(e, w.id, first, last);
           });
           joints.append(hit);
         }
       }
       if (w.seq) {
-        const vis = s('path', { class: 'wire-seq', d });
+        const vis = s('path', { class: 'wire-seq', d, 'data-w': w.id });
         wiresG.append(vis);
         if (opt.onCutWire) {
           const hp = s('path', { class: 'wire-hit', d });

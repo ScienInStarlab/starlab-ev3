@@ -453,9 +453,16 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         });
         if (same) redraw();
       },
-      onSnapNext: (n) => edit(() => {
-        if (!snapNext(proj, current!, n)) throw new EditError('이미 붙어 있거나 이어진 블록이 없어요');
-      }),
+      onSnapNext: (n) => {
+        let same = false;
+        edit(() => {
+          if (!snapNext(proj, current!, n)) {
+            same = true;
+            throw new EditError('');
+          }
+        });
+        if (same) redraw();
+      },
       onRelocate: (n, where) => {
         // 이미 그 자리면 바꾼 것 없이 다시 그림(끌던 그림을 제자리로)
         let same = false;

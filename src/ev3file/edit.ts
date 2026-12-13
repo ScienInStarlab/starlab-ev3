@@ -1584,7 +1584,7 @@ export function snapPrev(proj: Ev3Project, entry: ProgramEntry, n: Node): boolea
   return true;
 }
 
-/** 실행 순서로 이어진 다음 블록을 이 블록 오른쪽에 딱 붙임(뒤에 붙어 있던 블록도 같이). 바뀐 게 없으면 false */
+/** 앞 블록 n 은 그대로 두고, 실행 순서로 이어진 뒤 블록(과 그 뒤에 이어진 블록들 모두)을 n 오른쪽에 딱 붙임. 바뀐 게 없으면 false */
 export function snapNext(proj: Ev3Project, entry: ProgramEntry, n: Node): boolean {
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(n);
@@ -1593,10 +1593,42 @@ export function snapNext(proj: Ev3Project, entry: ProgramEntry, n: Node): boolea
   const out = seqOutOf(n);
   const w = out && wireAt(d, out.node, out.term);
   const to = w && endpoints(w).find((e) => !(e.node === out!.node && e.term === out!.term));
-  let next = to && d.nodes.find((x) => x.id === to.node);
-  if (!next || next.kind === 'seq' || next.kind === 'comment') return false;
-  if (next.kind === 'block' && next.tag === 'PairedConfigurableMethodCall') next = d.nodes.find((x) => x.kind === 'switch' && x.pairedId === next!.id) ?? next;
-  return relocate(proj, entry, next, { after: n });
+  const first = to && d.nodes.find((x) => x.id === to.node);
+  if (!out || !first || first.kind === 'seq' || first.kind === 'comment' || first.kind === 'other') return false;
+  const nr = pe.cur(n);
+  const ot = 'terms' in n ? n.terms.find((t) => t.id === out.term) : undefined;
+  const ny = nr.y + (ot ? ot.rect.y + ot.rect.h / 2 : 42);
+  const fr = pe.cur(first);
+  const dx = nr.x + nr.w - fr.x;
+  const dy = ny - (fr.y + seqInY(first));
+  if (!dx && !dy) return false;
+  // 뒤로 이어진 블록들 모두(스위치는 짝 조건 블록과 함께)
+  const moved = new Set<string>();
+  let cur: Node | undefined = first;
+  while (cur && !moved.has(cur.id)) {
+    let tail: Node = cur;
+    const grp: Node[] = [cur];
+    if (cur.kind === 'block' && cur.tag === 'PairedConfigurableMethodCall') {
+      const sw = d.nodes.find((x) => x.kind === 'switch' && x.pairedId === cur!.id);
+      if (sw) {
+        grp.push(sw);
+        tail = sw;
+      }
+    }
+    for (const g of grp) {
+      const r = pe.cur(g);
+      pe.setBounds(g, { ...r, x: r.x + dx, y: r.y + dy });
+      moved.add(g.id);
+    }
+    const o = seqOutOf(tail);
+    const ow = o && wireAt(d, o.node, o.term);
+    const t2 = ow && endpoints(ow).find((e) => !(e.node === o!.node && e.term === o!.term));
+    const nx: Node | undefined = t2 ? d.nodes.find((x) => x.id === t2.node) : undefined;
+    cur = nx && nx.kind !== 'seq' && nx.kind !== 'comment' && nx.kind !== 'other' ? nx : undefined;
+  }
+  straighten(pe, d, moved);
+  pe.commit();
+  return true;
 }
 
 // ───────────────────────── 끊긴 블록 · 와이어 끊기 ─────────────────────────
