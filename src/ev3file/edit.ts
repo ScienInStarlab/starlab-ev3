@@ -1345,3 +1345,71 @@ export function snapNext(proj: Ev3Project, entry: ProgramEntry, n: Node): boolea
   if (next.kind === 'block' && next.tag === 'PairedConfigurableMethodCall') next = d.nodes.find((x) => x.kind === 'switch' && x.pairedId === next!.id) ?? next;
   return relocate(proj, entry, next, { after: n });
 }
+
+// ───────────────────────── 끊긴 블록 · 와이어 끊기 ─────────────────────────
+
+/** 시작 블록에서 실행 순서로 닿는 노드 Id — 닿지 않는 블록은 실행되지 않음(EV3 Lab 과 같음) */
+export function reachable(p: Program): Set<string> {
+  const got = new Set<string>();
+  const seen = new Map<Diagram, Set<string>>();
+  const walk = (d: Diagram, from: string | undefined) => {
+    let vis = seen.get(d);
+    if (!vis) seen.set(d, (vis = new Set()));
+    const todo: string[] = from ? [from] : [];
+    while (todo.length) {
+      const id = todo.pop()!;
+      if (vis.has(id)) continue;
+      vis.add(id);
+      let n = d.nodes.find((x) => x.id === id);
+      if (n && n.kind !== 'seq') got.add(n.id);
+      if (n && n.kind === 'block' && n.tag === 'PairedConfigurableMethodCall') {
+        const sw = d.nodes.find((x) => x.kind === 'switch' && x.pairedId === n!.id);
+        if (sw) {
+          got.add(sw.id);
+          n = sw;
+        }
+      }
+      if (n?.kind === 'loop') {
+        if (n.index) got.add(n.index.id);
+        if (n.stop) got.add(n.stop.id);
+        walk(n.body, n.index?.id);
+        // 반복 횟수 블록 없이 시작하는 칸 — 들어오는 순서 선이 없는 블록부터
+        if (!n.index) for (const x of n.body.nodes) if (x.kind !== 'seq' && !seqInWired(n.body, x)) walk(n.body, x.id);
+      } else if (n?.kind === 'switch') {
+        // 칸의 들어오는 곳(이름이 Output · 예전 꼴은 다른 번호) — 칸 안 순서 노드 모두에서 시작
+        for (const c of n.cases) for (const q of c.nodes) if (q.kind === 'seq') walk(c, q.id);
+      }
+      // 나가는 선의 모든 끝(갈라져 함께 도는 순서 포함) — 칸 입구(순서 노드)는 그 노드에서 나가는 선 모두
+      const o = !n || n.kind === 'seq' ? null : seqOutOf(n);
+      for (const w of d.wires) {
+        const eps = endpoints(w);
+        const src = eps[0];
+        if (!src) continue;
+        if (o ? !(src.node === o.node && src.term === o.term) : src.node !== id || /SequenceIn|^Input$/.test(src.term)) continue;
+        for (const e of eps.slice(1)) todo.push(e.node);
+      }
+    }
+  };
+  for (const st of p.root.nodes.filter((x) => x.kind === 'block' && x.tag === 'StartBlock')) walk(p.root, st.id);
+  return got;
+}
+
+function seqInWired(d: Diagram, n: Node): boolean {
+  const i = seqInOf(n, d);
+  return !!i && !!wireAt(d, i.node, i.term);
+}
+
+/** 와이어 하나를 끊음(실행 순서 선이면 그 뒤 블록들이 떨어져 실행되지 않음) */
+export function cutWire(proj: Ev3Project, entry: ProgramEntry, wireId: string): void {
+  const pe = new ProgramEdit(proj, entry);
+  const ds: Diagram[] = [pe.map.p.root, ...pe.map.parentDiagram.keys()];
+  for (const d of ds) {
+    const w = d.wires.find((x) => x.id === wireId);
+    if (!w) continue;
+    for (const e of endpoints(w)) safeWire(pe, d, e, null);
+    pe.ed.remove(pe.el(w));
+    pe.commit();
+    return;
+  }
+  throw new EditError('그 선을 찾지 못했어요');
+}

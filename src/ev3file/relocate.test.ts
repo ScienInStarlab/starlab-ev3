@@ -149,3 +149,31 @@ describe('실행 순서 옮기기', () => {
     expect(n).toBeGreaterThan(5);
   }, 120000);
 });
+
+describe('실행 순서 선 끊기', () => {
+  it('끊으면 뒤 블록이 떨어지고(실행 안 됨) 다시 붙이면 이어짐', async () => {
+    const { cutWire, reachable } = await import('./edit');
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    for (const vix of ['MoveUnlimited.vix', 'MediumMotorStop.vix', 'MoveUnlimited.vix']) insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix });
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopNever.vix' });
+    const root = () => e.program!.root;
+    expect(root().nodes.filter((n) => n.kind !== 'seq').every((n) => reachable(e.program!).has(n.id))).toBe(true);
+    // 둘째 블록으로 들어가는 선 끊기
+    const second = order(root())[2];
+    const w = root().wires.find((x) => x.joints.some((j) => (j as { node?: string }).node === second.id && (j as { term?: string }).term === 'SequenceIn'))!;
+    cutWire(proj, e, w.id);
+    ok(proj, e, '끊기');
+    const r = reachable(e.program!);
+    expect(order(root()).map(tgt)).toEqual(['StartBlock.vix', 'MoveUnlimited.vix']);
+    const loose = root().nodes.filter((n) => n.kind !== 'seq' && !r.has(n.id)).map(tgt);
+    expect(loose).toEqual(expect.arrayContaining(['MediumMotorStop.vix', 'loop']));
+    expect(compileProgram(proj, e.file).errors).toEqual([]);
+    // 떨어진 블록을 앞 블록 위에 놓으면 다시 이어짐(뒤 블록은 떨어진 채)
+    const first = order(root())[1];
+    const st = root().nodes.find((n) => n.id === second.id)!;
+    expect(relocate(proj, e, st, { after: first })).toBe(true);
+    ok(proj, e, '다시 잇기');
+    expect(order(root()).map(tgt)).toEqual(['StartBlock.vix', 'MoveUnlimited.vix', 'MediumMotorStop.vix']);
+  });
+});

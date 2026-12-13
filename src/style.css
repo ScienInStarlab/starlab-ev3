@@ -443,4 +443,8 @@ html.in-project #app { height: 100vh; }
 .drop-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #1e3a8a; color: #fff; font-size: 12.5px; padding: 5px 12px; border-radius: 999px; pointer-events: none; z-index: 5; }
 .seq-zone { cursor: pointer; }
 .seq-zone:hover { fill: rgba(37, 99, 235, .15); }
+.wire-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
+.wires .wire-seq.sel { stroke: #2563eb; }
+.blk-loose { opacity: .5; }
+.cut-btn { position: absolute; z-index: 6; background: #fff; border: 1px solid #2563eb; color: #1e3a8a; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 .bracket { fill: var(--c-flow); stroke: #c2730c; stroke-width: 1; pointer-events: none; }
