@@ -120,7 +120,7 @@ html.dropping body::after {
 main.wide { max-width: none; padding: 0; display: flex; }
 html.in-project footer { display: none; }
 html.in-project #app { height: 100vh; }
-.proj { flex: 1; display: flex; min-height: 0; height: calc(100vh - 56px); }
+.proj { flex: 1; display: flex; min-height: 0; min-width: 0; height: calc(100vh - 56px); }
 .side {
   width: 270px; flex: none; overflow-y: auto; background: var(--panel);
   border-right: 1px solid var(--line); padding: 14px;
@@ -207,11 +207,21 @@ html.in-project #app { height: 100vh; }
 .blk:hover .blk-body { stroke-width: 3; }
 .blk.sel .blk-body { stroke: #111827 !important; stroke-width: 3.5; }
 .blk.blk-err .blk-body { stroke: #dc2626 !important; stroke-width: 4; stroke-dasharray: 6 3; }
-.blk-title { font-size: 11.5px; font-weight: 700; fill: #fff; }
-.blk-mode { font-size: 10.5px; fill: #111827; font-weight: 600; }
-.blk-param { font-size: 10px; fill: #374151; }
-.blk-param.wired { fill: #a16207; }
-.blk-no .blk-title { fill: #374151; }
+.blk-name { font-size: 10px; font-weight: 700; pointer-events: none; }
+.blk-icon { pointer-events: none; }
+.slot-lab { font-size: 9px; text-anchor: middle; font-weight: 600; pointer-events: none; opacity: .92; }
+.hit { cursor: pointer; }
+.hit rect { fill: #fff; stroke: rgba(0,0,0,.25); stroke-width: 1; }
+.hit:hover rect { stroke: #111827; stroke-width: 1.5; }
+.hit text { font-size: 10px; fill: #111827; text-anchor: middle; font-weight: 600; pointer-events: none; }
+.hit-mode text { font-size: 9.5px; }
+.hit-mode .caret { fill: #6b7280; }
+.hit-port text { font-size: 10.5px; font-weight: 700; }
+.hit-val.wired rect { fill: #f3f4f6; }
+.slot-out rect { fill: rgba(255,255,255,.55); stroke: rgba(0,0,0,.25); }
+.slot-out path { fill: rgba(0,0,0,.35); }
+.slot-out text { font-size: 11px; text-anchor: middle; fill: #111827; }
+.blk-no .blk-name { fill: #374151; }
 .badge-no { fill: #dc2626; }
 .badge-no-t { font-size: 9.5px; fill: #fff; text-anchor: middle; font-weight: 700; }
 .loop { fill: rgba(243, 154, 30, 0.06); stroke: var(--c-flow); stroke-width: 3; }
@@ -362,3 +372,47 @@ html.in-project #app { height: 100vh; }
 .pal-btns { display: flex; flex-wrap: wrap; }
 .pal-item { margin: 0 6px 6px 0; border: 1px solid #e2e8f0; border-left: 4px solid; border-radius: 6px; background: #f8fafc; padding: 4px 8px; font-size: 13px; cursor: pointer; }
 .pal-item:hover { background: #eef2ff; }
+
+/* 블록 위 작은 창 — 값 · 포트 · 모드 */
+.pop { position: absolute; z-index: 60; background: #fff; border: 1px solid #d1d5db; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 10px; max-width: 360px; }
+.pop-title { font-size: 12px; font-weight: 700; color: #6b7280; margin-bottom: 8px; }
+.pop-opts { display: flex; flex-wrap: wrap; max-width: 300px; }
+.pop-opt, .pop-port, .pop-mode, .pop-group, .pop-pad button { border: 1px solid #d1d5db; background: #fff; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; }
+.pop-opt { height: 34px; padding: 0 10px; margin: 0 6px 6px 0; display: inline-flex; align-items: center; }
+.pop-opt.on, .pop-port.on, .pop-mode.on, .pop-group.on { background: #111827; color: #fff; border-color: #111827; }
+.pop-opt:hover, .pop-port:hover, .pop-mode:hover { border-color: #111827; }
+.pop-opt .sw { width: 16px; height: 16px; border-radius: 50%; border: 1px solid #9ca3af; margin-right: 6px; display: inline-block; }
+.pop-ports { display: flex; align-items: center; margin-bottom: 6px; }
+.pop-port { width: 40px; height: 34px; margin-right: 6px; font-weight: 700; }
+.pop-port:disabled { opacity: .3; cursor: default; }
+.pop-side { width: 48px; font-size: 12px; color: #6b7280; }
+.pop-rng { display: flex; align-items: center; margin-bottom: 8px; font-size: 11px; color: #6b7280; }
+.pop-range { flex: 1; margin: 0 8px; }
+.pop-num { width: 100%; margin-bottom: 8px; font-size: 16px; text-align: right; }
+.pop-pad { display: grid; grid-template-columns: repeat(4, 48px); grid-auto-rows: 34px; grid-gap: 6px; }
+.pop-pad .ok { grid-column: span 2; background: #111827; color: #fff; border-color: #111827; }
+.pop-hint { font-size: 11px; color: #6b7280; margin: 6px 0 0; }
+.pop-modewrap { display: flex; max-height: 340px; }
+.pop-groups { display: flex; flex-direction: column; overflow-y: auto; margin-right: 8px; padding-right: 8px; border-right: 1px solid #e5e7eb; }
+.pop-group { flex: none; display: flex; align-items: center; height: 34px; padding: 0 8px; margin-bottom: 4px; white-space: nowrap; text-align: left; }
+.pop-group svg { margin-right: 6px; flex: none; }
+.pop-modes { display: flex; flex-direction: column; overflow-y: auto; min-width: 140px; }
+.pop-mode { flex: none; height: 34px; padding: 0 10px; margin-bottom: 4px; text-align: left; white-space: nowrap; }
+.pop-sec { font-size: 11px; font-weight: 700; color: #9ca3af; margin: 6px 0 4px; }
+.pop-sec:first-child { margin-top: 0; }
+
+/* 아래쪽 팔레트 — EV3 Lab 처럼 블록 그림 줄 + 색 탭 */
+.pbar { flex: none; background: #fff; border-top: 1px solid var(--line); }
+.pb-row { display: flex; overflow-x: auto; padding: 8px 10px 6px; min-height: 86px; border-top: 4px solid var(--fc); align-items: flex-start; }
+.pb-tile { flex: none; width: 66px; height: 70px; margin-right: 6px; border: 0; border-radius: 6px; background: var(--fc); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: grab; font: inherit; padding: 4px 2px; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); }
+.pb-tile:hover { filter: brightness(1.08); }
+.pb-tile span { font-size: 10.5px; line-height: 1.15; margin-top: 4px; text-align: center; word-break: keep-all; }
+.pb-tile.off { opacity: .5; cursor: not-allowed; }
+.pb-row.dark-ink .pb-tile { color: #3f3500; }
+.pb-note { font-size: 13px; color: var(--muted); margin: 8px; }
+.pb-tabs { display: flex; padding: 0 10px 8px; }
+.pb-tab { height: 34px; padding: 0 12px; margin-right: 4px; border: 0; border-radius: 0 0 8px 8px; background: var(--fc); color: #fff; opacity: .55; display: inline-flex; align-items: center; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pb-tab[data-fam="Sensor"] { color: #3f3500; }
+.pb-tab svg { margin-right: 6px; }
+.pb-tab.on { opacity: 1; }
+@media (max-width: 900px) { .pb-tab span { display: none; } .pb-tab svg { margin-right: 0; } }

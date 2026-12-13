@@ -4,6 +4,7 @@ import type { Family } from '../blocks/types';
 import type { NewThing } from '../ev3file/edit';
 import { FAMILY_COLOR } from './diagram';
 import { h } from './dom';
+import { iconSvg } from './icons';
 
 /** 넣지 않는 것(구조에 딸린 것 · 직접 고르는 하드웨어 페이지 등) */
 const SKIP_GROUP = new Set(['StartBlock', 'LoopIndex', 'LoopCondition', 'CaseSelector', 'SwitchNonTabbed', 'Wait', 'CommentBlock', 'HWPageManualInput', 'HWPageManualOutput']);
@@ -118,4 +119,106 @@ export function openPalette(title: string, onPick: (t: NewThing) => void): void 
   document.body.append(back);
   render();
   q.focus();
+}
+
+// ───────────────────────── 아래쪽 팔레트(EV3 Lab 배치) ─────────────────────────
+
+export interface PaletteTile {
+  group: string;
+  name: string;
+  thing: NewThing;
+}
+
+/** 탭 순서 · 탭 안 무리 순서 = EV3 Lab 과 같게 */
+export const TABS: { fam: Family; name: string }[] = [
+  { fam: 'Action', name: '동작' },
+  { fam: 'FlowControl', name: '흐름' },
+  { fam: 'Sensor', name: '센서' },
+  { fam: 'DataOperations', name: '데이터' },
+  { fam: 'Advanced', name: '고급' },
+  { fam: 'MyBlock', name: '내 블록' },
+];
+
+/** 무리를 넣을 때 처음 모드(EV3 Lab 처럼 회전수 · 측정 먼저) */
+const FIRST: Record<string, string> = {
+  Move: 'MoveDistanceRotations.vix',
+  MoveTank: 'MoveTankDistanceRotations.vix',
+  Wait: 'TimeCompare.vix',
+  LoopCondition: 'StopNever.vix',
+  CaseSelector: 'TouchCompare.vix',
+};
+
+export function tilesOf(fam: Family): PaletteTile[] {
+  const defs = allStdBlocks().filter((d) => !/^neverUsed/.test(d.vix));
+  if (fam === 'FlowControl') {
+    const out: PaletteTile[] = [];
+    const has = (v: string) => defs.some((d) => d.vix === v);
+    if (has(FIRST.Wait)) out.push({ group: 'Wait', name: groupKo('Wait'), thing: { kind: 'wait', vix: FIRST.Wait } });
+    if (has(FIRST.LoopCondition)) out.push({ group: 'LoopCondition', name: groupKo('LoopCondition'), thing: { kind: 'loop', vix: FIRST.LoopCondition } });
+    if (has(FIRST.CaseSelector)) out.push({ group: 'CaseSelector', name: '스위치', thing: { kind: 'switch', vix: FIRST.CaseSelector } });
+    const intr = defs.find((d) => d.group === 'Interrupt');
+    if (intr) out.push({ group: 'Interrupt', name: groupKo('Interrupt'), thing: { kind: 'block', vix: intr.vix } });
+    return out;
+  }
+  const groups: string[] = [];
+  for (const d of defs) if (d.family === fam && !SKIP_GROUP.has(d.group) && d.group !== 'Interrupt' && !groups.includes(d.group)) groups.push(d.group);
+  return groups.map((g) => {
+    const mine = defs.filter((d) => d.group === g && d.interface !== 'Change');
+    const pick = mine.find((d) => d.vix === FIRST[g]) ?? mine.find((d) => /Rotations/.test(d.mode)) ?? mine.find((d) => d.interface === 'Measure' || !d.interface) ?? mine[0];
+    return { group: g, name: groupKo(g), thing: { kind: 'block' as const, vix: pick.vix } };
+  });
+}
+
+export interface PaletteBarOptions {
+  onPick(t: NewThing): void;
+  /** 내 블록 탭에 보일 이름들(아직 넣기는 안 됨) */
+  myBlocks: string[];
+}
+
+/** 프로그램 그림 아래 팔레트 — 색 탭을 누르면 블록 그림 줄, 누르면 넣고 · 끌어 놓으면 그 자리에 */
+export function paletteBar(o: PaletteBarOptions): HTMLElement {
+  const tabsEl = h('div', { class: 'pb-tabs', role: 'tablist' });
+  const row = h('div', { class: 'pb-row' });
+  const bar = h('div', { class: 'pbar' }, row, tabsEl);
+  let cur: Family = (sessionStorage.getItem('pb-tab') as Family) || 'Action';
+  const show = () => {
+    sessionStorage.setItem('pb-tab', cur);
+    tabsEl.querySelectorAll('.pb-tab').forEach((t) => t.classList.toggle('on', t.getAttribute('data-fam') === cur));
+    row.textContent = '';
+    row.style.setProperty('--fc', FAMILY_COLOR[cur]);
+    row.classList.toggle('dark-ink', cur === 'Sensor');
+    if (cur === 'MyBlock') {
+      if (!o.myBlocks.length) row.append(h('p', { class: 'pb-note' }, '이 프로젝트에는 내 블록이 없어요.'));
+      for (const n of o.myBlocks) {
+        const t = h('div', { class: 'pb-tile off', title: '내 블록을 새로 넣는 것은 아직 안 돼요' });
+        t.innerHTML = iconSvg('MyBlock', '#fff', 30);
+        t.append(h('span', {}, n));
+        row.append(t);
+      }
+      return;
+    }
+    for (const tile of tilesOf(cur)) {
+      const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${tile.name} — 누르면 고른 블록 뒤에, 끌어 놓으면 그 자리에` }) as HTMLButtonElement;
+      t.innerHTML = iconSvg(tile.group, cur === 'Sensor' ? '#3f3500' : '#fff', 30);
+      t.append(h('span', {}, tile.name));
+      t.addEventListener('click', () => o.onPick(tile.thing));
+      t.addEventListener('dragstart', (e) => {
+        e.dataTransfer!.setData('application/x-ev3-thing', JSON.stringify(tile.thing));
+        e.dataTransfer!.effectAllowed = 'copy';
+      });
+      row.append(t);
+    }
+  };
+  for (const tb of TABS) {
+    const b = h('button', { type: 'button', class: 'pb-tab', role: 'tab', 'data-fam': tb.fam, style: `--fc:${FAMILY_COLOR[tb.fam]}`, title: tb.name }) as HTMLButtonElement;
+    b.innerHTML = iconSvg(tb.fam === 'Action' ? 'Motor' : tb.fam === 'FlowControl' ? 'LoopCondition' : tb.fam === 'Sensor' ? 'TouchSensor' : tb.fam === 'DataOperations' ? 'Math' : tb.fam === 'Advanced' ? 'FileAccess' : 'MyBlock', tb.fam === 'Sensor' ? '#3f3500' : '#fff', 18);
+    b.append(h('span', {}, tb.name));
+    b.addEventListener('click', () => {
+      cur = tb.fam;
+      show();
+    });
+    tabsEl.append(b);
+  }
+  show();
+  return bar;
 }

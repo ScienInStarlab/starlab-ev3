@@ -4,15 +4,16 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { changeMode, modeChoices, connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
-import { openPalette } from './palette';
+import { openPalette, paletteBar } from './palette';
 import { caseLabel } from './diagram';
 import type { Support } from '../support';
-import { diagramView, type DiagramView, FAMILY_COLOR } from './diagram';
+import { diagramView, type DiagramView, FAMILY_COLOR, type SlotHit } from './diagram';
 import { add, h, put } from './dom';
 import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
+import { modePopover, portPopover, valuePopover } from './popover';
 import { saveProject, setParam } from '../ev3file/save';
 
 const VAR_TYPE: Record<string, string> = {
@@ -57,6 +58,25 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   const title = h('div', { class: 'stage-title' }, titleText);
   const holder = h('div', { class: 'stage-canvas' });
   stage.append(title, holder);
+  // 끌어 놓기 — 팔레트 블록을 그림 위에 놓으면 그 자리에
+  holder.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('application/x-ev3-thing')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  holder.addEventListener('drop', (e) => {
+    const raw = e.dataTransfer?.getData('application/x-ev3-thing');
+    if (!raw || !dv || !current?.program) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const thing = JSON.parse(raw) as NewThing;
+    const where = dv.whereAt(e.clientX, e.clientY);
+    if (!where) return say('블록 위나 루프 · 스위치 안에 놓아 주세요 (놓은 블록 뒤에 들어가요)');
+    edit(() => insertAt(proj, current!, where, thing), (id) => {
+      if (typeof id === 'string') redraw(id);
+    });
+  });
   root.append(side, stage, detail);
 
   let current: ProgramEntry | undefined;
@@ -127,7 +147,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   let picked: Node | null = null;
   const undo: { entry: ProgramEntry; bytes: Uint8Array }[] = [];
   const say = opts.toast ?? ((m: string) => alert(m));
-  const addBtn = h('button', { type: 'button', class: 'btn btn-sm', title: '고른 블록 뒤에 넣어요 (안 고르면 맨 끝)' }, '＋ 블록 넣기') as HTMLButtonElement;
+  const addBtn = h('button', { type: 'button', class: 'btn btn-sm', title: '고른 블록 뒤에 넣어요 (안 고르면 맨 끝)' }, '🔍 찾아 넣기') as HTMLButtonElement;
   const delBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: '고른 블록 삭제 (Delete)', disabled: true }, '🗑 삭제') as HTMLButtonElement;
   const undoBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: '되돌리기 (⌘/Ctrl + Z)', disabled: true }, '↶ 되돌리기') as HTMLButtonElement;
   title.append(h('div', { class: 'editbar' }, addBtn, delBtn, undoBtn));
@@ -197,6 +217,18 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     );
   }
   addBtn.addEventListener('click', () => insert(null));
+  const pickThing = (thing: NewThing) => {
+    if (!current?.program) return say('프로그램을 먼저 열어 주세요');
+    edit(() => {
+      const e = current!;
+      const after = picked && picked.kind !== 'seq' ? picked : lastInChain(e.program!);
+      if (!after) throw new EditError('넣을 자리가 없어요 — 시작 블록이 없는 프로그램이에요');
+      return insertAfter(proj, e, after, thing);
+    }, (id) => {
+      if (typeof id === 'string') redraw(id);
+    });
+  };
+  stage.append(paletteBar({ onPick: pickThing, myBlocks: [...mine] }));
   const doDelete = () => {
     const n = picked;
     if (!n || delBtn.disabled) return;
@@ -357,6 +389,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         showStruct(n);
       },
       onMove: (n, dx, dy) => edit(() => moveNode(proj, current!, n, dx, dy)),
+      onSlot: (b, what, at) => slot(b, what, at),
       onOpenMyBlock: (name) => {
         const t = proj.programs.find((x) => x.myBlock && x.name === name);
         if (t) open(t);
@@ -366,6 +399,27 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     markProblems();
     if (!keepDetail) showProgramInfo(e);
     setPicked(null);
+  }
+
+  /** 블록 위 칸을 눌렀을 때 — 그 자리에 작은 창 */
+  function slot(b: BlockNode, what: SlotHit, at: DOMRect) {
+    if (!current?.program) return;
+    const keep = b.id;
+    if (what.kind === 'mode') {
+      const ch = modeChoices(current.program, b);
+      if (!modePopover(at, ch, b.target, (vix) => edit(() => changeMode(proj, current!, b, vix), () => redraw(keep))))
+        say('이 블록은 모드를 바꿀 수 없어요');
+      return;
+    }
+    const t = what.term;
+    const pv = paramViews(b).find((x) => x.id === t.id);
+    if (!pv) return;
+    const set = (v: string) => edit(() => setParam(proj, current!, t, v), () => redraw(keep));
+    if (what.kind === 'port') {
+      if (!portPopover(at, t.value ?? '', set)) say(pv.wired ? '와이어로 정하는 포트예요' : '이 포트는 바꿀 수 없어요');
+      return;
+    }
+    if (!valuePopover(at, pv, t, set)) say(pv.wired ? '와이어로 받는 값이에요 — 오른쪽 칸에서 끊을 수 있어요' : '이 값은 바꿀 수 없어요');
   }
 
   function showStruct(n: LoopNode | SwitchNode) {
