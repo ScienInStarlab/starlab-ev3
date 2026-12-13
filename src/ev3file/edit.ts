@@ -752,6 +752,9 @@ export type Where =
   /** 스위치 칸 맨 앞 */
   | { caseStart: SwitchNode; caseId: string };
 
+/** 옮길 자리 — before: 앞이 비어 있는 블록 바로 앞(그 블록은 그대로, 옮긴 것이 왼쪽에 붙음) */
+export type Spot = Where | { before: Node };
+
 /** 실행 순서의 그 자리에 새것을 넣음 — after 가 스위치 짝 블록이면 스위치 뒤 */
 export function insertAfter(proj: Ev3Project, entry: ProgramEntry, after: Node, thing: NewThing): string {
   return insertAt(proj, entry, { after }, thing);
@@ -1177,7 +1180,7 @@ function tagAttr(tag: string, name: string, value: string | null): string {
  * 앞뒤는 다시 잇고, 빈자리는 당기고, 들어간 자리 뒤는 밂. 다른 칸(루프 · 스위치 안팎)으로 옮기면 데이터 와이어는 끊음.
  * 반복 · 스위치 통째는 같은 칸 안에서만. 바뀐 게 없으면 false.
  */
-export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: Where): boolean {
+export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: Spot): boolean {
   if (n.kind === 'block' && n.tag === 'StartBlock') throw new EditError('시작 블록은 옮길 수 없어요');
   if (n.kind === 'seq' || n.kind === 'comment' || n.kind === 'other') throw new EditError('이것은 옮길 수 없어요');
   const pe = new ProgramEdit(proj, entry);
@@ -1194,8 +1197,28 @@ export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: 
   if (paired) gone.add(paired.id);
   const head: Node = paired ?? node; // 실행 순서가 들어오는 쪽
 
-  const { d: d1, src } = resolveWhere(pe, where);
-  if (gone.has(src.id)) return false;
+  const bef = 'before' in where ? where.before : undefined;
+  let d1: Diagram;
+  let src: Node | undefined;
+  let tHead: Node | undefined; // before: 실행 순서가 들어오는 쪽(스위치면 조건 블록)
+  if (bef) {
+    const bp = pe.map.places.get(bef);
+    if (!bp) throw new EditError('그 블록 앞에는 붙일 수 없어요');
+    d1 = bp.diagram;
+    tHead = bef;
+    if (bef.kind === 'switch' && bef.pairedId) tHead = d1.nodes.find((x) => x.id === (bef as SwitchNode).pairedId) ?? bef;
+    if (gone.has(bef.id) || gone.has(tHead.id)) return false;
+    const ti = seqInOf(tHead, d1);
+    if (!ti) throw new EditError('그 블록 앞에는 붙일 수 없어요');
+    const tw = wireAt(d1, ti.node, ti.term);
+    const from = tw && endpoints(tw)[0];
+    if (from && !gone.has(from.node)) throw new EditError('그 블록 앞은 이미 이어져 있어요');
+  } else {
+    const r = resolveWhere(pe, where as Where);
+    d1 = r.d;
+    src = r.src;
+    if (gone.has(src.id)) return false;
+  }
   // 자기 안으로는 못 옮김
   for (let dd: Diagram | undefined = d1; dd; dd = pe.map.parentDiagram.get(dd)) {
     if (pe.map.diagramOwner.get(dd) === node) throw new EditError('반복 · 스위치를 자기 안으로 옮길 수는 없어요');
@@ -1209,6 +1232,8 @@ export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: 
   const wout = sout ? wireAt(d0, sout.node, sout.term) : undefined;
   const prev = win && endpoints(win).find((e) => !gone.has(e.node));
   const next = wout && endpoints(wout).find((e) => !gone.has(e.node));
+  if (bef && tHead) return putBefore(pe, { node, head, paired, d0, d1, cross, win, wout, prev, next, tHead, gone });
+  if (!src) return false;
   const out = seqOutOf(src);
   if (!out) throw new EditError('이 블록 뒤로는 옮길 수 없어요');
   // 이미 그 뒤 — 떨어져 있으면 앞 블록에 딱 붙임(뒤에 붙어 있던 블록도 같이)
@@ -1341,6 +1366,120 @@ export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: 
   }
   straighten(pe, d0, moved);
   if (cross) straighten(pe, d1, moved);
+  } finally {
+    SKIP = null;
+  }
+  pe.commit();
+  return true;
+}
+
+type EP = { node: string; term: string };
+
+/** 블록 x 의 실행 순서 들어오는 곳 가운데 높이(블록 위 기준) */
+function seqInY(x: Node): number {
+  const t = x.kind === 'block' || x.kind === 'loop' || x.kind === 'switch' ? x.terms.find((q) => q.id === 'SequenceIn') : undefined;
+  return t ? t.rect.y + t.rect.h / 2 : 42;
+}
+
+/**
+ * relocate 의 before — 앞이 빈 블록(tHead) 바로 왼쪽에 옮긴 것을 붙이고 이음.
+ * 뒤 블록(과 그 뒤)은 그대로 두고, 옮긴 것이 와서 붙음.
+ */
+function putBefore(pe: ProgramEdit, a: {
+  node: Node; head: Node; paired?: BlockNode; d0: Diagram; d1: Diagram; cross: boolean;
+  win?: Wire; wout?: Wire; prev?: EP; next?: EP; tHead: Node; gone: Set<string>;
+}): boolean {
+  const { node, head, paired, d0, d1, cross, win, wout, prev, next, tHead } = a;
+  const place = (): { dx: number; dy: number } => {
+    const tr = pe.cur(tHead);
+    const hr = pe.cur(head);
+    const nr = pe.cur(node);
+    const right = Math.max(hr.x + hr.w, nr.x + nr.w);
+    return { dx: tr.x - right, dy: tr.y + seqInY(tHead) - seqInY(head) - hr.y };
+  };
+  const move = (dx: number, dy: number) => {
+    const hr = pe.cur(head);
+    pe.setBounds(head, { ...hr, x: hr.x + dx, y: hr.y + dy });
+    if (paired) {
+      const nr = pe.cur(node);
+      pe.setBounds(node, { ...nr, x: nr.x + dx, y: nr.y + dy });
+    }
+  };
+  // 이미 그 앞에 이어져 있음 — 자리만 붙임
+  if (!cross && next && next.node === tHead.id) {
+    const { dx, dy } = place();
+    if (!dx && !dy) return false;
+    move(dx, dy);
+    straighten(pe, d0, new Set([head.id, node.id]));
+    pe.commit();
+    return true;
+  }
+  const width = pe.cur(node).w + (paired ? pe.cur(paired).w : 0);
+  const moved = new Set<string>();
+  SKIP = a.gone;
+  try {
+    // ① 빼내기 — 앞뒤를 바로 이음
+    if (win && wout && prev && next) {
+      pe.ed.setAttr(pe.el(win), 'Joints', rawJoints(pe, d0, [prev, next]));
+      pe.ed.remove(pe.el(wout));
+      safeWire(pe, d0, next, win.id);
+    } else {
+      if (win) {
+        pe.ed.remove(pe.el(win));
+        if (prev) safeWire(pe, d0, prev, null);
+      }
+      if (wout) {
+        pe.ed.remove(pe.el(wout));
+        if (next) safeWire(pe, d0, next, null);
+      }
+    }
+    if (next) shiftChain(pe, d0, next.node, -width, moved);
+    if (cross) {
+      for (const w of d0.wires) {
+        if (w === win || w === wout) continue;
+        const eps = endpoints(w);
+        if (!eps.some((e) => a.gone.has(e.node))) continue;
+        const s0 = eps[0];
+        if (a.gone.has(s0.node)) {
+          pe.ed.remove(pe.el(w));
+          for (const e of eps.slice(1)) if (!a.gone.has(e.node)) safeWire(pe, d0, e, null);
+        } else {
+          const rest = eps.slice(1).filter((e) => !a.gone.has(e.node));
+          if (!rest.length) {
+            pe.ed.remove(pe.el(w));
+            safeWire(pe, d0, s0, null);
+          } else pe.ed.setAttr(pe.el(w), 'Joints', rawJoints(pe, d0, [s0, ...rest]));
+        }
+      }
+    }
+    // ② 뒤 블록 왼쪽에 붙임 — 뒤 블록은 그대로
+    const { dx, dy } = place();
+    const outWire = pe.map.newId('w');
+    if (!cross) {
+      move(dx, dy);
+      moved.add(head.id).add(node.id);
+      pe.setWireAttr(head.id, 'SequenceIn', d1, null);
+      pe.setWireAttr(node.id, 'SequenceOut', d1, outWire);
+    } else {
+      const hr = pe.cur(head);
+      const el = pe.el(node);
+      const at = pe.ed.start(el);
+      let raw = pe.ed.xml.slice(at, elemEnd(pe.ed.xml, at));
+      const firstEnd = tagEnd(raw, 0);
+      raw = tagAttr(raw.slice(0, firstEnd), 'Bounds', `${Math.round(hr.x + dx)} ${Math.round(hr.y + dy)} ${hr.w} ${hr.h}`) + raw.slice(firstEnd);
+      raw = raw.replace(/<Terminal\b[^>]*>/g, (t) => {
+        const id = unescapeName((t.match(/\sId="([^"]*)"/) || [])[1] || '');
+        if (id === 'SequenceOut') return tagAttr(t, 'Wire', outWire);
+        return tagAttr(t, 'Wire', null);
+      });
+      pe.ed.remove(el);
+      pe.ed.append(pe.container(d1), raw.split(/\r?\n/).map((l) => l.replace(/^\s+/, '')));
+    }
+    const ti = seqInOf(tHead, d1)!;
+    pe.setWireAttr(ti.node, ti.term, d1, outWire);
+    pe.ed.append(pe.container(d1), [wireLine(outWire, `${node.id}:SequenceOut`, `${escapeName(ti.node)}:${rawTermId(pe, d1, ti.node, ti.term)}`)]);
+    straighten(pe, d0, moved);
+    if (cross) straighten(pe, d1, moved);
   } finally {
     SKIP = null;
   }
