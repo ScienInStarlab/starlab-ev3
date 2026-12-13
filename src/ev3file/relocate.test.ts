@@ -230,6 +230,24 @@ describe('실행 순서 옮기기', () => {
     expect(compileProgram(proj, e.file).errors).toEqual([]);
   });
 
+  it('앞 블록 점 두 번 누르기 — 뒤 블록들이 줄째로 와서 붙음', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    for (const vix of ['MoveUnlimited.vix', 'MediumMotorStop.vix', 'PlayTone.vix']) insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix });
+    const root = () => e.program!.root;
+    const find = (v: string) => root().nodes.find((n) => tgt(n) === v)!;
+    for (const v of ['MoveUnlimited.vix', 'MediumMotorStop.vix', 'PlayTone.vix']) moveNode(proj, e, find(v), 140, 90);
+    const gap = find('PlayTone.vix').rect.x - find('MediumMotorStop.vix').rect.x;
+    expect(snapNext(proj, e, find('StartBlock.vix'))).toBe(true);
+    ok(proj, e, '뒤 블록들 붙임');
+    const st = find('StartBlock.vix').rect, a = find('MoveUnlimited.vix').rect;
+    expect(a.x).toBe(st.x + st.w);
+    expect(a.y).toBe(st.y);
+    expect(find('MediumMotorStop.vix').rect.x).toBe(a.x + a.w);
+    expect(find('PlayTone.vix').rect.x - find('MediumMotorStop.vix').rect.x).toBe(gap);
+    expect(snapNext(proj, e, find('StartBlock.vix'))).toBe(false);
+  });
+
   it.skipIf(!DIR)('실제 프로젝트: 블록마다 맨 앞으로 옮겨도 다시 읽히고 컴파일됨', async () => {
     const files = readdirSync(DIR!).filter((f) => f.endsWith('.ev3')).slice(0, 4);
     let n = 0;

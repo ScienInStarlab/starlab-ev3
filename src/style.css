@@ -471,3 +471,6 @@ html.in-project #app { height: 100vh; }
 .drop-ghost { fill: rgba(100, 110, 125, .28); stroke: #6b7280; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .seq-joint-hit { fill: transparent; cursor: pointer; }
 .seq-joint-hit:hover { fill: rgba(37, 99, 235, .22); }
+.wire-seq.unplugging { stroke-dasharray: 6 4; pointer-events: none; }
+.unplug-end { pointer-events: none; }
+.seq-joint-hit { cursor: grab; }
