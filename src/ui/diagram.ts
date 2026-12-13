@@ -417,19 +417,9 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) {
       const on = !!b.terms.find((t) => t.id === 'SequenceIn')?.wire;
       plug = s('path', { class: 'seq-plug' + (on ? ' on' : ''), d: 'M0 34 A8 8 0 0 1 0 50 Z' });
-      // 두 번 누르면 앞 블록에 딱 붙음
-      const pw = opt.onSnapNext && pb.role === undefined ? prevOf(p, b) : null;
-      if (pw && 'after' in pw) {
-        const zone = s('rect', { class: 'seq-zone', x: -10, y: 26, width: 22, height: 32, fill: 'transparent' });
-        zone.append(s('title', {}, '두 번 누르면 앞 블록에 붙어요'));
-        zone.addEventListener('click', (e) => e.stopPropagation());
-        zone.addEventListener('pointerdown', (e) => e.stopPropagation());
-        zone.addEventListener('dblclick', (e) => {
-          e.stopPropagation();
-          opt.onSnapNext!(pw.after);
-        });
-        leftZone = zone;
-      }
+      // 연결선으로 이어져 있으면 — 두 번 누르면 그 선을 끊음
+      const wid = b.terms.find((t) => t.id === 'SequenceIn')?.wire;
+      if (wid && opt.onCutWire && pb.role === undefined) leftZone = cutZone(wid, 42);
     }
     // 몸통(밝은 회색) + 위 색 띠(무리 색) — EV3 Lab 모양, 그림은 직접 그린 것
     const top = 15;
@@ -572,6 +562,19 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     });
   }
 
+  /** 블록 왼쪽(들어오는 곳) — 두 번 누르면 앞 블록과의 연결선을 끊음 */
+  function cutZone(wireId: string, cy: number): SVGElement {
+    const zone = s('rect', { class: 'seq-zone seq-cut', x: -10, y: cy - 16, width: 22, height: 32, fill: 'transparent' });
+    zone.append(s('title', {}, '두 번 누르면 앞 블록과의 연결선을 끊어요'));
+    zone.addEventListener('click', (e) => e.stopPropagation());
+    zone.addEventListener('pointerdown', (e) => e.stopPropagation());
+    zone.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      opt.onCutWire!(wireId);
+    });
+    return zone;
+  }
+
   /** 반복 · 스위치 오른쪽 끝 반원 홈 — 두 번 누르면 이어진 다음 블록을 딱 붙임 */
   function structTab(g: SVGGElement, n: LoopNode | SwitchNode, w: number) {
     const t = n.terms.find((x) => x.id === 'SequenceOut');
@@ -674,6 +677,8 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const g = s('g', { class: 'frame' + (reach.has(l.node.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }), ...brackets(w, hh));
         if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
         structTab(g, l.node, w);
+        const lin = l.node.terms.find((t) => t.id === 'SequenceIn');
+        if (lin?.wire && opt.onCutWire) g.append(cutZone(lin.wire, lin.rect.y + lin.rect.h / 2));
         g.append(s('rect', { class: 'frame-grab', x: 10, y: -8, width: Math.max(0, w - 20), height: 20 }));
         frameClick(g, l.node);
         draggable(g, l.node, [x, y], 12);

@@ -469,3 +469,4 @@ html.in-project #app { height: 100vh; }
 
 /* 놓을 자리 — 회색 그림자(자석처럼 붙음) */
 .drop-ghost { fill: rgba(100, 110, 125, .28); stroke: #6b7280; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
+.seq-cut:hover { fill: rgba(220, 38, 38, .18); }
