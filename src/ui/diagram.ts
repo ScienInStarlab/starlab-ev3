@@ -361,7 +361,8 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     let leftZone: SVGElement | null = null;
     let plug: SVGElement | null = null;
     if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) {
-      plug = s('path', { class: 'seq-plug', d: 'M0 34 A8 8 0 0 1 0 50 Z' });
+      const on = !!b.terms.find((t) => t.id === 'SequenceIn')?.wire;
+      plug = s('path', { class: 'seq-plug' + (on ? ' on' : ''), d: 'M0 34 A8 8 0 0 1 0 50 Z' });
       // 두 번 누르면 앞 블록에 딱 붙음
       const pw = opt.onSnapNext && pb.role === undefined ? prevOf(p, b) : null;
       if (pw && 'after' in pw) {
@@ -387,7 +388,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     // 나가는 곳 — 오른쪽 반원 홈, 두 번 누르면 이어진 다음 블록을 딱 붙임
     const seqOut = b.terms.find((t) => t.id === 'SequenceOut');
     if (seqOut && seqOut.rect.w > 0) {
-      g.append(s('path', { class: 'seq-tab', d: `M${w} 34 A8 8 0 0 1 ${w} 50 Z` }));
+      g.append(s('path', { class: 'seq-tab' + (seqOut.wire ? ' on' : ''), d: `M${w} 34 A8 8 0 0 1 ${w} 50 Z` }));
       if (opt.onSnapNext) {
         // 작게 보여도 누르기 쉽게 — 둘레의 보이지 않는 넓은 칸
         const zone = s('rect', { class: 'seq-zone', x: w - 12, y: 26, width: 24, height: 32, fill: 'transparent' });
@@ -522,7 +523,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const t = n.terms.find((x) => x.id === 'SequenceOut');
     if (!t) return;
     const cy = t.rect.y + t.rect.h / 2;
-    g.append(s('path', { class: 'seq-tab', d: `M${w} ${cy - 8} A8 8 0 0 1 ${w} ${cy + 8} Z` }));
+    g.append(s('path', { class: 'seq-tab' + (t.wire ? ' on' : ''), d: `M${w} ${cy - 8} A8 8 0 0 1 ${w} ${cy + 8} Z` }));
     if (!opt.onSnapNext) return;
     const zone = s('rect', { class: 'seq-zone', x: w - 12, y: cy - 16, width: 24, height: 32, fill: 'transparent' });
     zone.append(s('title', {}, '두 번 누르면 이어진 다음 블록을 붙여요'));
@@ -614,9 +615,17 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       nodes.append(g);
     }
     for (const o of L.others) nodes.append(s('rect', { class: 'other', x: o.abs.x, y: o.abs.y, width: o.abs.w, height: o.abs.h }));
+    // 이어진 실행 순서 — 양 끝에 진한 둥근 이음쇠(붙어 있으면 하나로 겹쳐 보임)
+    const joints = s('g', { class: 'joints' });
     for (const w of L.wires) {
       const d = w.lines.map((l) => 'M' + l.map((p) => `${p[0]} ${p[1]}`).join(' L')).join(' ');
       if (!d) continue;
+      if (w.seq && !w.unresolved) {
+        const first = w.lines[0]?.[0];
+        const lastL = w.lines[w.lines.length - 1];
+        const last = lastL?.[lastL.length - 1];
+        for (const pt of [first, last]) if (pt) joints.append(s('circle', { class: 'seq-joint', cx: pt[0], cy: pt[1], r: 6.5 }));
+      }
       if (w.seq) {
         const vis = s('path', { class: 'wire-seq', d });
         wiresG.append(vis);
@@ -639,7 +648,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       }
     }
     for (const b of L.blocks) nodes.append(drawBlock(b));
-    svg.append(frames, wiresG, nodes);
+    svg.append(frames, wiresG, nodes, joints);
     if (selected) select(selected);
     for (const b of marked) blockEls.get(b)?.classList.add('blk-err');
     if (selStruct) frameEls.get(selStruct)?.classList.add('sel');
