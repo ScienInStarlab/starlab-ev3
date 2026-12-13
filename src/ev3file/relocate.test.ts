@@ -177,3 +177,23 @@ describe('실행 순서 선 끊기', () => {
     expect(order(root()).map(tgt)).toEqual(['StartBlock.vix', 'MoveUnlimited.vix', 'MediumMotorStop.vix']);
   });
 });
+
+describe('앞 자리(prevOf)', () => {
+  it('앞 블록 · 반복 안 맨 앞 · 시작 블록', async () => {
+    const { prevOf } = await import('./edit');
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    for (const vix of ['MoveUnlimited.vix', 'MediumMotorStop.vix']) insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix });
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopNever.vix' });
+    const root = () => e.program!.root;
+    const [st, a, b, lp] = order(root());
+    expect(prevOf(e.program!, st)).toBeNull();
+    expect(prevOf(e.program!, b)).toEqual({ after: expect.objectContaining({ id: a.id }) });
+    expect(prevOf(e.program!, lp)).toEqual({ after: expect.objectContaining({ id: b.id }) });
+    // 반복 안 맨 앞 블록
+    const loop = root().nodes.find((n) => n.kind === 'loop')!;
+    expect(relocate(proj, e, root().nodes.find((n) => n.id === a.id)!, { loopStart: loop as never })).toBe(true);
+    const inner = (e.program!.root.nodes.find((n) => n.kind === 'loop') as { body: { nodes: { id: string }[] } }).body.nodes.find((n) => n.id === a.id)!;
+    expect(prevOf(e.program!, inner as never)).toEqual({ loopStart: expect.objectContaining({ kind: 'loop' }) });
+  });
+});

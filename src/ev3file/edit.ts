@@ -1,7 +1,7 @@
 // 4-2 고치기 — 블록 넣기 · 지우기 · 옮기기 · 와이어 잇기/끊기.
 // 원본 XML 글에 조각(patch)만 덧대고 다시 읽는다. 손대지 않은 부분의 글자는 그대로 남는다.
 import { allStdBlocks, lookupBlock, unescapeName, type StdBlockDef, type StdParamDef } from '../blocks/registry';
-import type { BlockNode, Diagram, LoopNode, Node, Program, SwitchNode, Term, Wire } from '../model/types';
+import type { BlockNode, CaseDiagram, Diagram, LoopNode, Node, Program, SwitchNode, Term, Wire } from '../model/types';
 import { parseProgram, xmlOf } from './program';
 import type { Ev3Project, ProgramEntry } from './project';
 import { escAttr, startTags, tagEnd } from './save';
@@ -1413,4 +1413,34 @@ export function cutWire(proj: Ev3Project, entry: ProgramEntry, wireId: string): 
     return;
   }
   throw new EditError('그 선을 찾지 못했어요');
+}
+
+/** 이 노드 바로 앞 자리(앞에 끼워 넣을 곳) — 실행 순서로 들어오는 선이 없으면 null */
+export function prevOf(p: Program, n: Node): Where | null {
+  const find = (d: Diagram): { d: Diagram; loop?: LoopNode; sw?: SwitchNode } | null => {
+    if (d.nodes.includes(n)) return { d };
+    for (const x of d.nodes) {
+      if (x.kind === 'loop') {
+        const r = find(x.body);
+        if (r) return r.loop || r.sw ? r : { ...r, loop: x };
+      } else if (x.kind === 'switch') {
+        for (const c of x.cases) {
+          const r = find(c);
+          if (r) return r.loop || r.sw ? r : { ...r, sw: x };
+        }
+      }
+    }
+    return null;
+  };
+  const at = find(p.root);
+  if (!at) return null;
+  const sin = seqInOf(n, at.d);
+  const w = sin && wireAt(at.d, sin.node, sin.term);
+  const src = w && endpoints(w)[0];
+  if (!src || (src.node === sin!.node && src.term === sin!.term)) return null;
+  if (at.loop && at.loop.index?.id === src.node) return { loopStart: at.loop };
+  const sn = at.d.nodes.find((x) => x.id === src.node);
+  if (!sn) return null;
+  if (sn.kind === 'seq') return at.sw ? { caseStart: at.sw, caseId: (at.d as CaseDiagram).id } : null;
+  return { after: sn };
 }
