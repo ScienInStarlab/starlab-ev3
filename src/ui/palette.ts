@@ -169,6 +169,11 @@ export function tilesOf(fam: Family): PaletteTile[] {
   });
 }
 
+/** 타일 그림 색 — 무리 색의 진한 쪽(회색 타일 위) */
+const TILE_INK: Record<Family, string> = {
+  Action: '#2b7d33', FlowControl: '#c2730c', Sensor: '#9a7f00', DataOperations: '#b32b25', Advanced: '#1d4f87', MyBlock: '#1f8bb0', Unknown: '#6b7280',
+};
+
 export interface PaletteBarOptions {
   onPick(t: NewThing): void;
   /** 내 블록 탭에 보일 이름들 */
@@ -193,7 +198,7 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
       if (!o.myBlocks.length) row.append(h('p', { class: 'pb-note' }, '이 프로젝트에는 내 블록이 없어요.'));
       for (const n of o.myBlocks) {
         const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${n} — 누르면 고른 블록 뒤에, 끌어 놓으면 그 자리에` }) as HTMLButtonElement;
-        t.innerHTML = iconSvg('MyBlock', '#fff', 30);
+        t.innerHTML = iconSvg('MyBlock', TILE_INK.MyBlock, 30);
         t.append(h('span', {}, n));
         const thing = () => o.myThing(n);
         t.addEventListener('click', () => o.onPick(thing()));
@@ -207,7 +212,7 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
     }
     for (const tile of tilesOf(cur)) {
       const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${tile.name} — 누르면 고른 블록 뒤에, 끌어 놓으면 그 자리에` }) as HTMLButtonElement;
-      t.innerHTML = iconSvg(tile.group, cur === 'Sensor' ? '#3f3500' : '#fff', 30);
+      t.innerHTML = iconSvg(tile.group, TILE_INK[cur], 30);
       t.append(h('span', {}, tile.name));
       t.addEventListener('click', () => o.onPick(tile.thing));
       t.addEventListener('dragstart', (e) => {
