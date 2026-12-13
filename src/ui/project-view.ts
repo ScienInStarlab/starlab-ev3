@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { changeMode, modeChoices, connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { changeMode, modeChoices, connect as wireConnect, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, relocate, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar } from './palette';
 import { caseLabel } from './diagram';
@@ -14,6 +14,7 @@ import { add, h, put } from './dom';
 import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
 import { modePopover, portPopover, valuePopover } from './popover';
+import { portPanel } from './port-panel';
 import { saveProject, setParam } from '../ev3file/save';
 
 const VAR_TYPE: Record<string, string> = {
@@ -53,7 +54,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   const root = h('section', { class: 'proj' });
   const side = h('aside', { class: 'side' });
   const stage = h('div', { class: 'stage' });
-  const detail = h('aside', { class: 'detail' });
+  const detailCol = h('aside', { class: 'detail-col' });
+  const detail = h('div', { class: 'detail' });
   const titleText = h('div', { class: 'stage-name' });
   const title = h('div', { class: 'stage-title' }, titleText);
   const holder = h('div', { class: 'stage-canvas' });
@@ -77,7 +79,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       if (typeof id === 'string') redraw(id);
     });
   });
-  root.append(side, stage, detail);
+  detailCol.append(detail, portPanel({ toast: (m) => (opts.toast ?? alert)(m) }));
+  root.append(side, stage, detailCol);
 
   let current: ProgramEntry | undefined;
   let dv: DiagramView | null = null;
@@ -389,6 +392,9 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         showStruct(n);
       },
       onMove: (n, dx, dy) => edit(() => moveNode(proj, current!, n, dx, dy)),
+      onRelocate: (n, where) => edit(() => {
+        if (!relocate(proj, current!, n, where)) throw new EditError('이미 그 자리예요');
+      }),
       onSlot: (b, what, at) => slot(b, what, at),
       onOpenMyBlock: (name) => {
         const t = proj.programs.find((x) => x.myBlock && x.name === name);
