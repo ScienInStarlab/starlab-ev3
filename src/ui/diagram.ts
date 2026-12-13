@@ -242,20 +242,21 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const { x, y, w, h: hh } = pb.abs;
     const fam: Family = info.supported ? info.family : 'Unknown';
     const color = FAMILY_COLOR[fam];
-    const ink = fam === 'Sensor' ? '#3f3500' : '#fff';
+    const ink = DARK[fam];
     const group = info.myBlock ? 'MyBlock' : info.def?.group ?? (b.tag === 'StartBlock' ? 'StartBlock' : 'Unknown');
     const g = s('g', { class: 'blk' + (info.supported ? '' : ' blk-no'), transform: `translate(${x} ${y})` });
-    // 몸통 + 실행 순서 끼움(왼쪽 홈 · 오른쪽 돌기)
+    // 실행 순서 들어오는 곳 — 왼쪽 회색 반원 돌기(앞 블록의 홈에 끼움)
+    if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) g.append(s('path', { class: 'seq-plug', d: 'M2 34 A8 8 0 0 0 2 50 Z' }));
+    // 몸통(밝은 회색) + 위 색 띠(무리 색) — EV3 Lab 모양, 그림은 직접 그린 것
+    const top = 15;
     g.append(
-      s('rect', { class: 'blk-body', width: w, height: hh, rx: 5, fill: color, stroke: DARK[fam] }),
+      s('rect', { class: 'blk-body', width: w, height: hh, rx: 4, fill: 'url(#blkbg)' }),
+      s('path', { class: 'blk-band', d: `M0 ${top}V4a4 4 0 0 1 4-4H${w - 4}a4 4 0 0 1 4 4V${top}Z`, fill: color }),
     );
-    // 실행 순서 들어오는 곳 — 왼쪽 반원 돌기(앞 블록의 홈에 끼움)
-    if (b.terms.some((t) => t.id === 'SequenceIn' && t.rect.w > 0)) g.append(s('path', { d: 'M1 34 A8 8 0 0 0 1 50 Z', fill: color, stroke: DARK[fam], 'stroke-width': 1.5 }));
     // 나가는 곳 — 오른쪽 반원 홈, 두 번 누르면 이어진 다음 블록을 딱 붙임
     const seqOut = b.terms.find((t) => t.id === 'SequenceOut');
     if (seqOut && seqOut.rect.w > 0) {
-      const tab = s('path', { class: 'seq-tab', d: `M${w} 34 A8 8 0 0 0 ${w} 50 Z`, fill: 'rgba(0,0,0,.28)' });
-      g.append(tab);
+      g.append(s('path', { class: 'seq-tab', d: `M${w} 34 A8 8 0 0 0 ${w} 50 Z` }));
       if (opt.onSnapNext) {
         // 작게 보여도 누르기 쉽게 — 둘레의 보이지 않는 넓은 칸
         const zone = s('rect', { class: 'seq-zone', x: w - 12, y: 26, width: 24, height: 32, fill: 'transparent' });
@@ -268,39 +269,44 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       }
     }
     const pvs = paramViews(b);
-    // 포트(오른쪽 위)
+    // 띠 왼쪽 — 작은 블록 그림
+    const band = s('g', { class: 'blk-icon', transform: `translate(4 1.5) scale(${12 / 32})` });
+    for (const p0 of iconPaths(group)) band.append(p0.fill ? s('path', { d: p0.d, fill: '#fff' }) : s('path', { d: p0.d, fill: 'none', stroke: '#fff', 'stroke-width': 3.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    if (w >= 40) g.append(band);
+    // 포트(띠 오른쪽)
     const portPv = pvs.find((pv) => pv.dir === 'in' && isPortName(pv.def?.name ?? pv.id, pv.def?.directive));
     const portTerm = portPv && b.terms.find((t) => t.param && t.id === portPv.id);
-    let portW = 0;
     if (portPv && portTerm && pb.role !== 'index') {
       const txt = portPv.wired ? '🔌' : portPv.text;
-      portW = Math.max(22, txt.length * 7 + 10);
-      const pg = s('g', { class: 'hit hit-port', transform: `translate(${w - portW - 4} 4)` },
-        s('rect', { width: portW, height: 17, rx: 3 }),
-        s('text', { x: portW / 2, y: 12.5 }, txt),
+      const portW = Math.max(18, txt.length * 6.5 + 8);
+      const pg = s('g', { class: 'hit hit-port', transform: `translate(${w - portW - 3} 2)` },
+        s('rect', { width: portW, height: 11, rx: 2 }),
+        s('text', { x: portW / 2, y: 9 }, txt),
       );
       hit(pg, b, { kind: 'port', term: portTerm });
       g.append(pg);
     }
-    // 이름(왼쪽 위) · 그림
-    const nameMax = Math.max(2, (w - portW - 12) / 9.5);
-    const title = pb.role === 'index' ? '횟수' : info.name;
-    if (w >= 40) g.append(s('text', { class: 'blk-name', x: 5, y: 14, fill: ink }, clip(title, nameMax)));
-    const isz = Math.min(30, w - 14);
-    const ix = w < 60 ? (w - isz) / 2 : 12;
-    const ig = s('g', { class: 'blk-icon', transform: `translate(${ix} 20) scale(${isz / 32})` });
-    for (const p0 of iconPaths(group)) ig.append(p0.fill ? s('path', { d: p0.d, fill: ink }) : s('path', { d: p0.d, fill: 'none', stroke: ink, 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-    g.append(ig);
-    // 모드(왼쪽 아래)
+    // 모드 단추(왼쪽) — 큰 그림 + 모드 이름 작게
+    const drawIcon = (gx: number, gy: number, sz: number) => {
+      const ig = s('g', { class: 'blk-icon', transform: `translate(${gx} ${gy}) scale(${sz / 32})` });
+      for (const p0 of iconPaths(group)) ig.append(p0.fill ? s('path', { d: p0.d, fill: ink }) : s('path', { d: p0.d, fill: 'none', stroke: ink, 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+      return ig;
+    };
     if (info.mode && pb.role !== 'index' && w >= 54 && hh >= 84) {
-      const mg = s('g', { class: 'hit hit-mode', transform: 'translate(4 56)' },
-        s('rect', { width: 46, height: 27, rx: 3 }),
+      const mg = s('g', { class: 'hit hit-mode', transform: `translate(5 ${top + 6})` },
+        s('rect', { width: 44, height: 62, rx: 3 }),
       );
+      mg.append(drawIcon(8, 5, 28));
       const words = splitTwo(info.mode, 5);
-      words.forEach((t, i) => mg.append(s('text', { x: 21, y: words.length === 1 ? 17.5 : 11.5 + i * 11 }, t)));
-      mg.append(s('path', { d: 'M39 21h5l-2.5 3z', class: 'caret' }));
+      words.forEach((t, i) => mg.append(s('text', { x: 20, y: words.length === 1 ? 50 : 45 + i * 10 }, t)));
+      mg.append(s('path', { d: 'M36 56h5l-2.5 3z', class: 'caret' }));
+      mg.append(s('title', {}, `${info.name} · ${info.mode} — 누르면 모드를 바꿔요`));
       hit(mg, b, { kind: 'mode' });
       g.append(mg);
+    } else {
+      // 모드가 없는 블록(시작 · 반복 횟수 등) — 그림만 가운데
+      const sz = Math.min(40, w - 14, hh - top - 14);
+      g.append(drawIcon((w - sz) / 2, top + (hh - top - sz) / 2, sz));
     }
     // 값 칸(파일의 터미널 자리 그대로)
     for (const t of b.terms) {
@@ -309,7 +315,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       if (!pv) continue;
       const r = t.rect;
       const cx = r.x + r.w / 2;
-      g.append(s('text', { class: 'slot-lab', x: cx, y: r.y - 4, fill: ink }, clip(shortLabel(pv), 3.2)));
+      g.append(s('text', { class: 'slot-lab', x: cx, y: r.y - 4 }, clip(shortLabel(pv), 3.2)));
       if (t.dir === 'out') {
         const og = s('g', { class: 'slot-out', transform: `translate(${r.x} ${r.y})` },
           s('rect', { width: r.w, height: r.h - 6, rx: 2 }),
@@ -373,10 +379,19 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     });
   }
 
+  /** 반복 · 스위치 양옆 주황 괄호(EV3 Lab 모양) */
+  function brackets(w: number, hh: number): SVGElement[] {
+    const t = 7, r = 8;
+    return [
+      s('path', { class: 'bracket', d: `M${r + 4} 0H${r}a${r} ${r} 0 0 0-${r} ${r}V${hh - r}a${r} ${r} 0 0 0 ${r} ${r}H${r + 4}V${hh - t}H${t + 2}V${t}H${r + 4}Z` }),
+      s('path', { class: 'bracket', d: `M${w - r - 4} 0H${w - r}a${r} ${r} 0 0 1 ${r} ${r}V${hh - r}a${r} ${r} 0 0 1-${r} ${r}H${w - r - 4}V${hh - t}H${w - t - 2}V${t}H${w - r - 4}Z` }),
+    ];
+  }
+
   function drawSwitch(ps: PlacedSwitch, layer: SVGGElement) {
     const { x, y, w, h: hh } = ps.abs;
     const sw = ps.node;
-    const fg = s('g', { class: 'frame', transform: `translate(${x} ${y})` }, s('rect', { class: 'sw', x: 0, y: 0, width: w, height: hh, rx: 8 }));
+    const fg = s('g', { class: 'frame', transform: `translate(${x} ${y})` }, s('rect', { class: 'sw', x: 0, y: 0, width: w, height: hh, rx: 8 }), ...brackets(w, hh));
     frameClick(fg, sw);
     draggable(fg, sw, [x, y]);
     layer.append(fg);
@@ -412,6 +427,8 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     blockEls.clear();
     frameEls.clear();
     svg.textContent = '';
+    // 블록 몸통 — 위가 밝은 회색 그러데이션
+    svg.append(s('defs', {}, s('linearGradient', { id: 'blkbg', x1: 0, y1: 0, x2: 0, y2: 1 }, s('stop', { offset: 0, 'stop-color': '#f7f7f7' }), s('stop', { offset: 1, 'stop-color': '#d9d9d9' }))));
     const frames = s('g');
     const wiresG = s('g', { class: 'wires' });
     const nodes = s('g');
@@ -419,7 +436,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const structs = [
       ...L.loops.map((l) => ({ d: l.depth, f: () => {
         const { x, y, w, h: hh } = l.abs;
-        const g = s('g', { class: 'frame', transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }));
+        const g = s('g', { class: 'frame', transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }), ...brackets(w, hh));
         if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
         frameClick(g, l.node);
         draggable(g, l.node, [x, y]);
