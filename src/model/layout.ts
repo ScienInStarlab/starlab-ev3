@@ -64,6 +64,20 @@ interface Anchor {
 }
 type Scope = Map<string, Anchor>;
 
+/** 반복 안쪽 줄을 얼마나 내릴지 — 횟수 블록의 실행 순서 자리를 반복의 들어오는 자리에 맞춤, 반복 밖으로는 안 넘침 */
+function rowShift(n: LoopNode, h: number): number {
+  const tin = n.terms.find((t) => t.id === 'SequenceIn');
+  const io = n.index?.terms.find((t) => t.id === 'SequenceOut');
+  if (!tin || !io || !n.index) return 0;
+  let dy = Math.round(tin.rect.y + tin.rect.h / 2 - (n.index.rect.y + io.rect.y + io.rect.h / 2));
+  if (!dy) return 0;
+  const parts = [n.index, n.stop, ...n.body.nodes].filter((x): x is NonNullable<typeof x> => !!x && 'rect' in x && x.kind !== 'seq');
+  const top = Math.min(...parts.map((x) => x.rect.y)), bot = Math.max(...parts.map((x) => x.rect.y + x.rect.h));
+  if (dy > 0) dy = Math.min(dy, Math.max(0, h - 4 - bot));
+  else dy = Math.max(dy, -Math.max(0, top - 4));
+  return dy;
+}
+
 function off(r: Rect, ox: number, oy: number): Rect {
   return { x: r.x + ox, y: r.y + oy, w: r.w, h: r.h };
 }
@@ -113,15 +127,17 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
       tunnelsInto(scope, n.tunnels, abs.x, abs.y);
       const inner: Scope = new Map();
       tunnelsInto(inner, n.tunnels, abs.x, abs.y);
+      // 안쪽 줄(횟수 블록 · 몸통 · 끝 조건)을 반복의 들어오는 자리 높이에 맞춰 그림 — 파일 위치는 그대로
+      const dy = rowShift(n, abs.h);
       for (const [b, role] of [[n.index, 'index'], [n.stop, 'stop']] as const) {
         if (!b) continue;
-        const babs = off(b.rect, abs.x, abs.y);
+        const babs = off(b.rect, abs.x, abs.y + dy);
         // 끝 조건 블록은 오른쪽 괄호에 붙여 그림(EV3 Lab 처럼 — 파일 위치는 그대로)
         if (role === 'stop') babs.x = abs.x + abs.w - babs.w - 9;
         L.blocks.push({ node: b, abs: babs, depth: depth + 1, role });
         inner.set(b.id, { abs: babs, terms: b.terms });
       }
-      diagram(n.body, abs.x, abs.y, depth + 1, inner);
+      diagram(n.body, abs.x, abs.y + dy, depth + 1, inner);
     } else if (n.kind === 'switch') {
       tunnelsInto(scope, n.tunnels, abs.x, abs.y);
       const shown = n.flat ? undefined : opt.shownCase?.get(n) ?? n.selected ?? n.cases[0]?.id;
