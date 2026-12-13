@@ -116,6 +116,8 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
       for (const [b, role] of [[n.index, 'index'], [n.stop, 'stop']] as const) {
         if (!b) continue;
         const babs = off(b.rect, abs.x, abs.y);
+        // 끝 조건 블록은 오른쪽 괄호에 붙여 그림(EV3 Lab 처럼 — 파일 위치는 그대로)
+        if (role === 'stop') babs.x = abs.x + abs.w - babs.w - 9;
         L.blocks.push({ node: b, abs: babs, depth: depth + 1, role });
         inner.set(b.id, { abs: babs, terms: b.terms });
       }

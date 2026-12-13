@@ -418,6 +418,23 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     });
   }
 
+  /** 반복 · 스위치 오른쪽 끝 반원 홈 — 두 번 누르면 이어진 다음 블록을 딱 붙임 */
+  function structTab(g: SVGGElement, n: LoopNode | SwitchNode, w: number) {
+    const t = n.terms.find((x) => x.id === 'SequenceOut');
+    if (!t) return;
+    const cy = t.rect.y + t.rect.h / 2;
+    g.append(s('path', { class: 'seq-tab', d: `M${w} ${cy - 8} A8 8 0 0 0 ${w} ${cy + 8} Z` }));
+    if (!opt.onSnapNext) return;
+    const zone = s('rect', { class: 'seq-zone', x: w - 12, y: cy - 16, width: 24, height: 32, fill: 'transparent' });
+    zone.append(s('title', {}, '두 번 누르면 이어진 다음 블록을 붙여요'));
+    zone.addEventListener('click', (e) => e.stopPropagation());
+    zone.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      opt.onSnapNext!(n);
+    });
+    g.append(zone);
+  }
+
   /** 반복 · 스위치 양옆 주황 괄호(EV3 Lab 모양) */
   function brackets(w: number, hh: number): SVGElement[] {
     const t = 7, r = 8;
@@ -431,6 +448,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const { x, y, w, h: hh } = ps.abs;
     const sw = ps.node;
     const fg = s('g', { class: 'frame' + (reach.has(sw.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'sw', x: 0, y: 0, width: w, height: hh, rx: 8 }), ...brackets(w, hh));
+    structTab(fg, sw, w);
     frameClick(fg, sw);
     draggable(fg, sw, [x, y]);
     layer.append(fg);
@@ -479,6 +497,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const { x, y, w, h: hh } = l.abs;
         const g = s('g', { class: 'frame' + (reach.has(l.node.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }), ...brackets(w, hh));
         if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
+        structTab(g, l.node, w);
         frameClick(g, l.node);
         draggable(g, l.node, [x, y]);
         frames.append(g);
@@ -565,11 +584,19 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const lp = L.loops.find((l) => l.node.index === pb.node);
         return lp ? { loopStart: lp.node } : null;
       }
-      if (pb.role === 'stop') return null;
+      // 반복 오른쪽 끝(끝 조건 블록) = 반복이 끝나는 곳 → 반복 뒤에 붙임
+      if (pb.role === 'stop') {
+        const lp = L.loops.find((l) => l.node.stop === pb.node);
+        return lp && lp.node !== skip ? { after: lp.node } : null;
+      }
       return { after: pb.node };
     }
-    // 스위치 칸 · 루프 안 빈 곳 — 깊은 구조 먼저
+    // 반복 · 스위치 오른쪽 괄호 = 끝나는 곳 → 그 뒤에 붙임
     const cs: { d: number; w: Where }[] = [];
+    const rightEdge = (a: { x: number; w: number }) => gx >= a.x + a.w - 16;
+    for (const l of L.loops) if (l.node !== skip && inside(l.abs) && rightEdge(l.abs)) cs.push({ d: l.depth + 0.9, w: { after: l.node } });
+    for (const sw of L.switches) if (sw.node !== skip && inside(sw.abs) && rightEdge(sw.abs)) cs.push({ d: sw.depth + 0.9, w: { after: sw.node } });
+    // 스위치 칸 · 루프 안 빈 곳 — 깊은 구조 먼저
     for (const sw of L.switches) for (const c of sw.cases) if (inside(c.abs)) cs.push({ d: sw.depth + 0.5, w: { caseStart: sw.node, caseId: c.c.id } });
     for (const l of L.loops) if (inside(l.abs)) cs.push({ d: l.depth, w: { loopStart: l.node } });
     cs.sort((a, b) => b.d - a.d);
