@@ -1,6 +1,6 @@
 // 2순위 블록 — 블루투스 메시지 · 파일 · 바뀜 대기 · 블루투스 연결 (새 프로젝트에 블록을 넣어 컴파일 → 시험 VM)
 import { describe, expect, it } from 'vitest';
-import { addStart, connect, connectTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
+import { addStart, connect, connectTunnel, cutTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
 import { walkBlocks } from '../ev3file/program';
 import type { Ev3Project, ProgramEntry } from '../ev3file/project';
 import { setParam } from '../ev3file/save';
@@ -345,6 +345,28 @@ describe('반복 · 스위치 크기 · 터널 와이어 끊기', () => {
     expect(lp().tunnels.length).toBe(0);
     expect(lp().body.wires.filter((w) => !w.joints.some((j) => j.t === 'N' && /Sequence/.test(j.term))).length).toBe(0);
     expect(e.program!.root.wires.some((w) => w.joints.some((j) => j.t === 'N' && j.node === k && j.term === 'valueOut'))).toBe(false);
+    expect(compileProgram(proj, e.file).errors).toEqual([]);
+  });
+});
+
+describe('터널째 끊기', () => {
+  it('터널을 끊으면 바깥 · 안쪽(여러 블록) 와이어가 모두 없어지고 블록 칸은 비워짐', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const k = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'X3.Lib:GlobalConstSingle' });
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopAfterNumberIterations.vix' });
+    const lp = () => e.program!.root.nodes.find((n) => n.kind === 'loop') as LoopNode;
+    const s1 = insertAt(proj, e, { loopStart: lp() }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    const s2 = insertAfter(proj, e, lp().body.nodes.find((n) => n.id === s1)!, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    wire(proj, e, k, 'valueOut', s1, 'SentMessage');
+    wire(proj, e, k, 'valueOut', s2, 'SentMessage');
+    expect(lp().tunnels.length).toBe(1);
+    cutTunnel(proj, e, lp(), lp().tunnels[0].id);
+    expect(lp().tunnels.length).toBe(0);
+    const isData = (w: { joints: { t: string; term?: string }[] }) => !w.joints.some((j) => j.t === 'N' && /Sequence/.test(j.term ?? ''));
+    expect(lp().body.wires.filter(isData).length).toBe(0);
+    expect(e.program!.root.wires.filter(isData).length).toBe(0);
+    for (const id of [s1, s2]) expect((lp().body.nodes.find((n) => n.id === id) as BlockNode).terms.find((t) => t.id === 'SentMessage')!.wire).toBeFalsy();
     expect(compileProgram(proj, e.file).errors).toEqual([]);
   });
 });
