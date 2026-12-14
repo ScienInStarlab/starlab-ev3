@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { gv, lc, lc0, lc1, lc2, lc4, lcs, op, portBits, sub } from './bytecode';
 import { cstr, direct, hex, le32, readDirect, readSystem, SYS, system } from './packet';
 import { Brick, DL_CHUNK, parseList } from './brick';
-import { brickSafe } from './upload';
+import { brickSafe, sendAndRun, type RunPlan } from './upload';
 import { defaultSim, readPar, simTransport } from '../transport/sim';
 import { Framer } from '../transport/framer';
 
@@ -185,5 +185,28 @@ describe('실행하기 — 보내기 · 실행 · 멈춤', () => {
     expect(k1).toMatch(/^program_[0-9a-f]{4}$/);
     expect(k1).not.toBe(k2);
     expect(brickSafe('Line따라')).toMatch(/^Line_[0-9a-f]{4}$/);
+  });
+});
+
+describe('다운로드만 · 다운로드 후 실행', () => {
+  const plan: RunPlan = { folder: '../prjs/p/', rbfPath: '../prjs/p/a.rbf', rbf: new Uint8Array([1, 2]), files: [{ path: '../prjs/p/s.rsf', bytes: new Uint8Array([3]) }], missing: [] };
+  const fake = () => {
+    const log: string[] = [];
+    const b = {
+      stopProgram: async () => void log.push('stop'),
+      download: async (path: string) => void log.push('dl ' + path),
+      startProgram: async (path: string) => void log.push('start ' + path),
+    } as unknown as Brick;
+    return { b, log };
+  };
+  it('다운로드만 — 보내기만 하고 실행하지 않음', async () => {
+    const { b, log } = fake();
+    await sendAndRun(b, plan, undefined, false);
+    expect(log).toEqual(['stop', 'dl ../prjs/p/s.rsf', 'dl ../prjs/p/a.rbf']);
+  });
+  it('다운로드 후 실행 — 보낸 뒤 실행', async () => {
+    const { b, log } = fake();
+    await sendAndRun(b, plan);
+    expect(log).toEqual(['stop', 'dl ../prjs/p/s.rsf', 'dl ../prjs/p/a.rbf', 'start ../prjs/p/a.rbf']);
   });
 });

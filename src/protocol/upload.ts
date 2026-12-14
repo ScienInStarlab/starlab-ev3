@@ -44,7 +44,8 @@ export function planRun(proj: Ev3Project, entry: ProgramEntry, rbf: Uint8Array, 
 
 export type RunStep = { k: 'stop' } | { k: 'send'; name: string; sent: number; total: number } | { k: 'start' };
 
-export async function sendAndRun(b: Brick, plan: RunPlan, onStep?: (s: RunStep) => void): Promise<void> {
+/** 브릭에 보내고(run 이면) 실행 — run 이 false 면 다운로드만(브릭 메뉴에서 나중에 실행) */
+export async function sendAndRun(b: Brick, plan: RunPlan, onStep?: (s: RunStep) => void, run = true): Promise<void> {
   // 돌고 있는 프로그램이 있으면 먼저 멈춤(같은 슬롯에 새로 올림)
   onStep?.({ k: 'stop' });
   await b.stopProgram();
@@ -56,6 +57,7 @@ export async function sendAndRun(b: Brick, plan: RunPlan, onStep?: (s: RunStep) 
     await b.download(f.path, f.bytes, (sent) => onStep?.({ k: 'send', name, sent: done + sent, total }));
     done += f.bytes.length;
   }
+  if (!run) return;
   onStep?.({ k: 'start' });
   await b.startProgram(plan.rbfPath);
 }
