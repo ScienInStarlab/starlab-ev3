@@ -143,6 +143,8 @@ export interface DiagramOptions {
   onRelocate?(n: Node, where: Spot): void;
   /** 나가는 반원을 두 번 누름 — 이어진 다음 블록을 붙임 */
   onSnapNext?(n: Node): void;
+  /** 오른쪽 홈에서 끌어 다른 블록에 놓음 — 실행 순서 잇기(이미 나가는 선이 있으면 갈라져 병렬) */
+  onSeqConnect?(a: Node, b: Node): void;
   /** 실행 순서 선 끊기 */
   onCutWire?(wireId: string): void;
   /** 뒤 블록 n 은 그대로, 앞 블록들을 그 왼쪽에 붙임 */
@@ -472,13 +474,14 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const seqOut = b.terms.find((t) => t.id === 'SequenceOut');
     if (seqOut && seqOut.rect.w > 0) {
       g.append(s('path', { class: 'seq-tab' + (seqOut.wire ? ' on' : ''), d: `M${w} 34 A8 8 0 0 1 ${w} 50 Z` }));
-      if (opt.onSnapNext) {
+      if (opt.onSnapNext || opt.onSeqConnect) {
         // 작게 보여도 누르기 쉽게 — 둘레의 보이지 않는 넓은 칸
         const zone = s('rect', { class: 'seq-zone', x: w - 12, y: 26, width: 24, height: 32, fill: 'transparent' });
-        zone.append(s('title', {}, '두 번 누르면 이어진 다음 블록을 붙여요'));
+        zone.append(s('title', {}, '끌어서 다른 블록에 놓으면 실행 순서가 이어져요(이미 이어져 있으면 갈라져 함께 실행) · 두 번 누르면 다음 블록을 붙여요'));
+        seqDragFrom(zone, b, [x + w, y + 42]);
         zone.addEventListener('dblclick', (e) => {
           e.stopPropagation();
-          opt.onSnapNext!(b);
+          opt.onSnapNext?.(b);
         });
         g.append(zone);
       }
@@ -712,6 +715,93 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     window.addEventListener('pointerup', up);
   }
 
+  /** 실행 순서를 이을 수 있는 곳 — 들어오는 곳이 있는 블록 · 반복 · 스위치(시작 블록 · 자기 자신 빼고) */
+  function seqTargets(a: Node, skip?: Node): { n: Node; x: number; y: number; w: number; h: number }[] {
+    const tg: { n: Node; x: number; y: number; w: number; h: number }[] = [];
+    for (const pb of L.blocks) {
+      const n = pb.node;
+      if (pb.role || n === a || n === skip || n.tag === 'StartBlock') continue;
+      if (n.tag === 'PairedConfigurableMethodCall') {
+        const sw = L.switches.find((x) => x.node.pairedId === n.id);
+        if (sw && sw.node !== a && sw.node !== skip) tg.push({ n: sw.node, ...pb.abs });
+        continue;
+      }
+      if (!n.terms.some((t) => t.id === 'SequenceIn')) continue;
+      tg.push({ n, ...pb.abs });
+    }
+    for (const l of L.loops) if (l.node !== a && l.node !== skip) tg.push({ n: l.node, ...l.abs, h: Math.min(l.abs.h, 90) });
+    for (const x of L.switches) if (x.node !== a && x.node !== skip && !tg.some((t) => t.n === x.node)) tg.push({ n: x.node, ...x.abs, h: Math.min(x.abs.h, 90) });
+    return tg;
+  }
+  /** 끄는 끝 아래의 이을 곳(루프 · 스위치 안 블록이 그 틀보다 먼저) */
+  function seqHit<T extends { x: number; y: number; w: number; h: number }>(tg: T[], px: number, py: number): T | null {
+    return [...tg].reverse().find((t) => px >= t.x - 6 && px <= t.x + t.w && py >= t.y - 6 && py <= t.y + t.h + 6) ?? null;
+  }
+  /** 이 실행 순서 선이 나가는 앞 블록 */
+  function wireFront(wireId: string, pt?: number[]): Node | undefined {
+    // 와이어 Id 는 칸마다 따로라 같은 Id 가 여럿 — 선이 나가는 점 가까이 있는 것
+    const near = (a: { x: number; y: number; w: number; h: number }) => !pt || (Math.abs(a.x + a.w - pt[0]) < 30 && pt[1] >= a.y - 4 && pt[1] <= a.y + a.h + 4);
+    for (const pb of L.blocks) if (pb.role !== 'stop' && pb.node.terms.some((t) => t.id === 'SequenceOut' && t.wire === wireId) && near(pb.abs)) return pb.node;
+    for (const l of L.loops) if (l.node.terms.some((t) => t.id === 'SequenceOut' && t.wire === wireId) && near(l.abs)) return l.node;
+    for (const x of L.switches) if (x.node.terms.some((t) => t.id === 'SequenceOut' && t.wire === wireId) && near(x.abs)) return x.node;
+    return undefined;
+  }
+
+  /** 오른쪽 홈에서 실행 순서 선 끌기 */
+  function seqDragFrom(zone: SVGElement, a: Node, from: number[]) {
+    if (!opt.onSeqConnect) return;
+    zone.addEventListener('pointerdown', (e0) => {
+      const e = e0 as PointerEvent;
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const sx = e.clientX, sy = e.clientY;
+      const tg = seqTargets(a);
+      let cord: SVGElement | null = null;
+      let hot: SVGElement | null = null;
+      let target: (typeof tg)[number] | null = null;
+      const toWorld = (ev: PointerEvent) => {
+        const r = wrap.getBoundingClientRect();
+        return [vx + (ev.clientX - r.left) / k, vy + (ev.clientY - r.top) / k];
+      };
+      const mv = (ev: PointerEvent) => {
+        if (!cord && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
+        let [px, py] = toWorld(ev);
+        if (!cord) {
+          cord = s('path', { class: 'wire-seq seq-drag' });
+          hot = s('rect', { class: 'seq-hot', rx: 5 });
+          hot.style.display = 'none';
+          svg.append(cord, hot);
+          hintEl.textContent = '이을 블록 위에 놓으세요 — 이미 이어진 곳에서 끌면 갈라져 함께 실행돼요';
+          hintEl.style.display = '';
+        }
+        target = seqHit(tg, px, py);
+        if (target && hot) {
+          hot.style.display = '';
+          hot.setAttribute('x', String(target.x - 3));
+          hot.setAttribute('y', String(target.y - 3));
+          hot.setAttribute('width', String(target.w + 6));
+          hot.setAttribute('height', String(target.h + 6));
+          px = target.x;
+          py = target.y + 42;
+        } else if (hot) hot.style.display = 'none';
+        const mx = (from[0] + px) / 2;
+        cord.setAttribute('d', `M${from[0]} ${from[1]} C${Math.max(mx, from[0] + 20)} ${from[1]} ${Math.min(mx, px - 20)} ${py} ${px} ${py}`);
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', mv);
+        window.removeEventListener('pointerup', up);
+        hintEl.style.display = 'none';
+        const done = !!cord && target;
+        cord?.remove();
+        hot?.remove();
+        if (done) opt.onSeqConnect!(a, target!.n);
+      };
+      window.addEventListener('pointermove', mv);
+      window.addEventListener('pointerup', up);
+    });
+  }
+
   /** 터널 뽑기 — 아래로 끄는 동안 터널이 따라오고, 충분히 내려 놓으면 터널째 끊음 */
   function pullTunnel(e: PointerEvent, g: SVGGElement, cx: number, cy: number, col: string, done: () => void) {
     const sy = e.clientY, sx = e.clientX;
@@ -781,10 +871,15 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   }
 
   /** 플러그 뽑기 — 뒤 블록 쪽 점을 잡아 끄는 동안 선 끝이 따라오고, 놓으면 끊음 */
-  function unplug(e: PointerEvent, wireId: string, from: number[], at: number[]) {
+  function unplug(e: PointerEvent, wireId: string, from: number[], at: number[], rear?: Node) {
     const sx = e.clientX, sy = e.clientY;
     let cord: SVGElement | null = null;
     let plugEl: SVGElement | null = null;
+    // 다른 블록 위에 놓으면 끊지 않고 갈라짐(병렬)
+    const front = opt.onSeqConnect ? wireFront(wireId, from) : undefined;
+    const tg = front ? seqTargets(front, rear) : [];
+    let target: (typeof tg)[number] | null = null;
+    let hot: SVGElement | null = null;
     const orig = [...svg.querySelectorAll('.wire-seq')].filter((el) => el.getAttribute('data-w') === wireId) as SVGElement[];
     const toWorld = (ev: PointerEvent) => {
       const r = wrap.getBoundingClientRect();
@@ -798,9 +893,19 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         plugEl = s('circle', { class: 'seq-joint unplug-end', r: 6.5 });
         svg.append(cord, plugEl);
         for (const el of orig) el.style.opacity = '0.15';
-        hintEl.textContent = '놓으면 연결이 끊어져요';
         hintEl.style.display = '';
+        if (tg.length) {
+          hot = s('rect', { class: 'seq-hot', rx: 5 });
+          svg.append(hot);
+        }
       }
+      target = seqHit(tg, x, y);
+      if (hot) {
+        hot.style.display = target ? '' : 'none';
+        if (target) for (const [kk, v] of [['x', target.x - 3], ['y', target.y - 3], ['width', target.w + 6], ['height', target.h + 6]] as const) hot.setAttribute(kk, String(v));
+      }
+      for (const el of orig) el.style.opacity = target ? '' : '0.15';
+      hintEl.textContent = target ? '놓으면 이 블록으로 갈라져 함께 실행돼요(원래 연결은 그대로)' : '놓으면 연결이 끊어져요 · 다른 블록 위에 놓으면 갈라져 함께 실행돼요';
       const mx = (from[0] + x) / 2;
       cord.setAttribute('d', `M${from[0]} ${from[1]} C${mx} ${from[1]} ${mx} ${y} ${x} ${y}`);
       plugEl!.setAttribute('cx', String(x));
@@ -814,8 +919,10 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       cord?.remove();
       plugEl?.remove();
       for (const el of orig) el.style.opacity = '';
+      hot?.remove();
       void at;
-      if (pulled) opt.onCutWire!(wireId);
+      if (pulled && target && front) opt.onSeqConnect!(front, target.n);
+      else if (pulled) opt.onCutWire!(wireId);
     };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
@@ -839,14 +946,16 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     if (!t) return;
     const cy = t.rect.y + t.rect.h / 2;
     g.append(s('path', { class: 'seq-tab' + (t.wire ? ' on' : ''), d: `M${w} ${cy - 8} A8 8 0 0 1 ${w} ${cy + 8} Z` }));
-    if (!opt.onSnapNext) return;
+    if (!opt.onSnapNext && !opt.onSeqConnect) return;
     const zone = s('rect', { class: 'seq-zone', x: w - 12, y: cy - 16, width: 24, height: 32, fill: 'transparent' });
-    zone.append(s('title', {}, '두 번 누르면 이어진 다음 블록을 붙여요'));
+    zone.append(s('title', {}, '끌어서 다른 블록에 놓으면 실행 순서가 이어져요(이미 이어져 있으면 갈라져 함께 실행) · 두 번 누르면 다음 블록을 붙여요'));
     zone.addEventListener('click', (e) => e.stopPropagation());
     zone.addEventListener('dblclick', (e) => {
       e.stopPropagation();
-      opt.onSnapNext!(n);
+      opt.onSnapNext?.(n);
     });
+    const ab = L.loops.find((l) => l.node === n)?.abs ?? L.switches.find((x) => x.node === n)?.abs;
+    if (ab) seqDragFrom(zone, n, [ab.x + w, ab.y + cy]);
     g.append(zone);
   }
 
@@ -970,16 +1079,20 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const rear = last ? rearOf(w.id, last) : undefined;
         if (rear && last && first && (opt.onCutWire || opt.onSnapPrev)) {
           const hit = s('circle', { class: 'seq-joint-hit', cx: last[0], cy: last[1], r: 11 });
-          hit.append(s('title', {}, len > 4 ? '끌어서 놓으면 연결이 끊어져요 · 두 번 누르면 앞 블록들이 와서 붙어요' : '끌어서 놓으면 연결이 끊어져요'));
+          hit.append(s('title', {}, (len > 4 ? '두 번 누르면 앞 블록들이 와서 붙어요' : '두 번 누르면 두 블록 사이가 벌어져요') + ' · 빈 곳에 끌어 놓으면 연결이 끊어지고, 다른 블록 위에 놓으면 갈라져 함께 실행돼요'));
           hit.addEventListener('click', (e) => e.stopPropagation());
           hit.addEventListener('dblclick', (e) => {
             e.stopPropagation();
             if (len > 4) opt.onSnapPrev?.(rear);
+            else {
+              const f = wireFront(w.id, first);
+              if (f) opt.onSnapNext?.(f);
+            }
           });
           hit.addEventListener('pointerdown', (e) => {
             e.stopPropagation();
             if (e.button !== 0 || !opt.onCutWire) return;
-            unplug(e, w.id, first, last);
+            unplug(e, w.id, first, last, rear);
           });
           joints.append(hit);
         }

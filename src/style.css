@@ -546,3 +546,8 @@ html.in-project #app { height: 100vh; }
 .frame-grip path { fill: #9ca3af; }
 .frame-grip:hover path { fill: #2563eb; }
 .frame-resize { fill: none; stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
+
+/* 실행 순서 선 끌기 */
+.seq-drag { stroke-dasharray: 6 4; opacity: .85; pointer-events: none; }
+.seq-hot { fill: rgba(37, 99, 235, .08); stroke: #2563eb; stroke-width: 2; pointer-events: none; }
+.seq-zone { cursor: crosshair; }

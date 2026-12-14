@@ -92,7 +92,10 @@ describe('실행 순서 옮기기', () => {
     ok(proj, e, '반원으로 붙이기');
     mv2 = root().nodes.find((n) => tgt(n) === 'MoveUnlimited.vix')!;
     expect(mv2.rect.x).toBe(w2.rect.x + w2.rect.w);
-    expect(snapNext(proj, e, root().nodes.find((n) => tgt(n) === 'TimeCompare.vix')!)).toBe(false);
+    expect(snapNext(proj, e, root().nodes.find((n) => tgt(n) === 'TimeCompare.vix')!)).toBe(true); // 이미 붙어 있으면 벌림
+    expect(snapNext(proj, e, root().nodes.find((n) => tgt(n) === 'TimeCompare.vix')!)).toBe(true); // 다시 누르면 붙음
+    mv2 = root().nodes.find((n) => tgt(n) === 'MoveUnlimited.vix')!;
+    expect(mv2.rect.x).toBe(w2.rect.x + w2.rect.w);
 
     // 루프 안으로
     const lp = root().nodes.find((n) => n.kind === 'loop') as LoopNode;
@@ -245,7 +248,7 @@ describe('실행 순서 옮기기', () => {
     expect(a.y).toBe(st.y);
     expect(find('MediumMotorStop.vix').rect.x).toBe(a.x + a.w);
     expect(find('PlayTone.vix').rect.x - find('MediumMotorStop.vix').rect.x).toBe(gap);
-    expect(snapNext(proj, e, find('StartBlock.vix'))).toBe(false);
+    expect(snapNext(proj, e, find('StartBlock.vix'))).toBe(true); // 이미 붙어 있으면 벌림
   });
 
   it.skipIf(!DIR)('실제 프로젝트: 블록마다 맨 앞으로 옮겨도 다시 읽히고 컴파일됨', async () => {
