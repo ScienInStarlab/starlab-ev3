@@ -1020,6 +1020,24 @@ function tunnelSide(pe: ProgramEdit, tid: string, side: string): boolean {
   return true;
 }
 
+/** 터널째 끊기 — 터널을 지나는 바깥 · 안쪽 와이어를 모두 끊고 터널을 지움(EV3 Lab 처럼 터널을 아래로 끌어 놓으면) */
+export function cutTunnel(proj: Ev3Project, entry: ProgramEntry, owner: LoopNode | SwitchNode, tunnelId: string): void {
+  const pe = new ProgramEdit(proj, entry);
+  const s = [...pe.map.places.keys()].find((n) => n.id === owner.id) as LoopNode | SwitchNode | undefined;
+  const t = s && (s.kind === 'loop' || s.kind === 'switch') ? s.tunnels.find((x) => x.id === tunnelId) : undefined;
+  if (!s || !t) throw new EditError('터널을 찾지 못했어요');
+  const el = pe.el(t);
+  pe.ed.remove(el);
+  el.removeAttribute('Id');
+  for (const l of t.links) {
+    if (!l.wire) continue;
+    const d = l.side === s.id ? pe.map.places.get(s)?.diagram : s.kind === 'loop' ? s.body : s.cases.find((c) => c.id === l.side);
+    const wire = d?.wires.find((y) => y.id === l.wire);
+    if (d && wire && pe.el(wire).getAttribute('Id')) dropEnd(pe, d, wire, { node: tunnelId, term: l.side });
+  }
+  pe.commit();
+}
+
 /** 노드 옮기기(dx, dy) */
 export function moveNode(proj: Ev3Project, entry: ProgramEntry, n: Node, dx: number, dy: number): void {
   const pe = new ProgramEdit(proj, entry);
@@ -1294,7 +1312,9 @@ function dropEnd(pe: ProgramEdit, d: Diagram, w: Wire, end: { node: string; term
   const eps = endpoints(w);
   const rest = eps.filter((e) => !(e.node === end.node && e.term === end.term));
   safeWire(pe, d, end, null);
-  if (rest.length <= 1) {
+  // 값을 내는 끝(첫 끝)이 빠지면 와이어째 없어짐
+  const isSrc = eps.length > 0 && eps[0].node === end.node && eps[0].term === end.term;
+  if (rest.length <= 1 || isSrc) {
     const we = pe.el(w);
     pe.ed.remove(we);
     we.removeAttribute('Id');

@@ -153,6 +153,8 @@ export interface DiagramOptions {
   onResize?(n: LoopNode | SwitchNode, w: number, h: number): void;
   /** 이어진 입력 칸의 플러그를 잡아 아래로 끌어 놓음 — 와이어 끊기 */
   onUnwire?(b: BlockNode, t: Term): void;
+  /** 터널을 아래로 끌어 놓음 — 터널째 끊기 */
+  onCutTunnel?(owner: LoopNode | SwitchNode, tunnelId: string): void;
   /** 터널에서 끌어 루프 · 스위치 안 블록 입력에 놓음 */
   onTunnelConnect?(owner: LoopNode | SwitchNode, tunnelId: string, dst: BlockNode, dstTerm: Term): void;
   /** 블록 안 칸(값 · 포트 · 모드)을 눌렀을 때 — at 은 그 칸의 화면 자리 */
@@ -710,6 +712,34 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     window.addEventListener('pointerup', up);
   }
 
+  /** 터널 뽑기 — 아래로 끄는 동안 터널이 따라오고, 충분히 내려 놓으면 터널째 끊음 */
+  function pullTunnel(e: PointerEvent, g: SVGGElement, cx: number, cy: number, col: string, done: () => void) {
+    const sy = e.clientY, sx = e.clientX;
+    const cord = s('path', { class: 'wire wire-drag', stroke: col, 'stroke-width': 2.5, 'stroke-dasharray': '5 4' });
+    svg.append(cord);
+    hintEl.style.display = '';
+    let far = false;
+    const mv = (ev: PointerEvent) => {
+      const dy = Math.max(0, (ev.clientY - sy) / k), dx = (ev.clientX - sx) / k;
+      far = dy > 28;
+      hintEl.textContent = far ? '놓으면 이 터널의 와이어가 모두 끊어져요' : '더 아래로 끌어 놓으면 터널째 끊어져요';
+      g.setAttribute('transform', `translate(${dx} ${dy})`);
+      g.style.opacity = far ? '0.45' : '1';
+      cord.setAttribute('d', `M${cx} ${cy} L${cx + dx} ${cy + dy}`);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv);
+      window.removeEventListener('pointerup', up);
+      hintEl.style.display = 'none';
+      cord.remove();
+      g.removeAttribute('transform');
+      g.style.opacity = '';
+      if (far) done();
+    };
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', up);
+  }
+
   /** 데이터 와이어 플러그 뽑기 — 이어진 입력 칸을 잡아 아래로 끌면 선이 따라오고, 충분히 내려 놓으면 끊음 */
   function pullPlug(el: SVGGElement, b: BlockNode, t: Term, px: number, py: number, col: string) {
     el.addEventListener('pointerdown', (e) => {
@@ -985,16 +1015,34 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const g = s('g', { class: 'tunnel' + (opt.onTunnelConnect ? ' tunnel-drag' : '') });
       g.append(s('rect', { x: cx - 7, y: cy - 7, width: 14, height: 14, rx: 2, fill: '#fff', stroke: '#555', 'stroke-width': 1.5 }));
       g.append(s('rect', { x: cx - 3.5, y: cy - 3.5, width: 7, height: 7, fill: col }));
-      g.append(s('title', {}, opt.onTunnelConnect ? '터널 — 끌어서 안쪽 블록 입력에 놓으면 같은 값이 이어져요' : '터널'));
+      g.append(s('title', {}, opt.onTunnelConnect ? '터널 — 안쪽 블록 입력으로 끌면 같은 값이 이어지고, 아래로 끌어 놓으면 터널의 와이어가 모두 끊어져요' : '터널'));
       if (opt.onTunnelConnect && t.type) {
-        g.addEventListener('pointerdown', (e) => {
-          if ((e as PointerEvent).button !== 0) return;
+        g.addEventListener('pointerdown', (e0) => {
+          const e = e0 as PointerEvent;
+          if (e.button !== 0) return;
           e.stopPropagation();
           e.preventDefault();
-          dragWire(e as PointerEvent, null, { type: t.type }, [cx, cy], col, {
-            within: frameRect(t.owner),
-            done: (b, tm) => opt.onTunnelConnect!(t.owner, t.node.id, b, tm),
-          });
+          // 처음 움직이는 방향으로 정함 — 아래로 = 끊기, 그 밖 = 안쪽 입력에 잇기
+          const sx = e.clientX, sy = e.clientY;
+          const decide = (ev: PointerEvent) => {
+            const dx = ev.clientX - sx, dy = ev.clientY - sy;
+            if (Math.abs(dx) + Math.abs(dy) < 5) return;
+            window.removeEventListener('pointermove', decide);
+            window.removeEventListener('pointerup', quit);
+            if (dy > Math.abs(dx) && opt.onCutTunnel) pullTunnel(e, g, cx, cy, col, () => opt.onCutTunnel!(t.owner, t.node.id));
+            else
+              dragWire(e, null, { type: t.type }, [cx, cy], col, {
+                within: frameRect(t.owner),
+                done: (b, tm) => opt.onTunnelConnect!(t.owner, t.node.id, b, tm),
+              });
+            ev.target?.dispatchEvent(new PointerEvent('pointermove', ev));
+          };
+          const quit = () => {
+            window.removeEventListener('pointermove', decide);
+            window.removeEventListener('pointerup', quit);
+          };
+          window.addEventListener('pointermove', decide);
+          window.addEventListener('pointerup', quit);
         });
       }
       tunG.append(g);
