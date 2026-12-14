@@ -40,6 +40,9 @@ export function paletteItems(): PaletteItem[] {
     if (d.family === 'FlowControl' && d.group !== 'StopBlock' && d.group !== 'Interrupt') continue;
     add({ kind: 'block', vix: d.vix }, d, d.family, d.group);
   }
+  // 흐름: 시작 블록 하나 더(동시에 실행)
+  const st = defs.find((d) => d.group === 'StartBlock');
+  if (st) add({ kind: 'start', vix: st.vix }, st, 'FlowControl', 'StartBlock');
   // 흐름: 대기
   for (const d of defs) {
     if (d.group === 'Wait' || d.interface === 'Compare' || d.interface === 'Change') add({ kind: 'wait', vix: d.vix }, d, 'FlowControl', 'Wait');
@@ -91,7 +94,7 @@ export function openPalette(title: string, onPick: (t: NewThing) => void): void 
         const row = h('div', { class: 'pal-group' }, h('div', { class: 'pal-gname' }, g));
         const btns = h('div', { class: 'pal-btns' });
         for (const it of xs) {
-          const name = fam === 'FlowControl' && it.group !== 'StopBlock' && it.group !== 'Interrupt' ? `${it.label} · ${it.mode}` : it.mode || it.label;
+          const name = fam === 'FlowControl' && it.group !== 'StopBlock' && it.group !== 'Interrupt' && it.group !== 'StartBlock' ? `${it.label} · ${it.mode}` : it.mode || it.label;
           btns.append(
             h('button', {
               type: 'button',
@@ -159,6 +162,9 @@ export function tilesOf(fam: Family): PaletteTile[] {
   if (fam === 'FlowControl') {
     const out: PaletteTile[] = [];
     const has = (v: string) => defs.some((d) => d.vix === v);
+    // EV3 Lab 처럼 흐름 탭 맨 앞 — 시작 블록을 더 두면 모두 동시에 실행됨
+    const st = defs.find((d) => d.group === 'StartBlock');
+    if (st) out.push({ group: 'StartBlock', name: groupKo('StartBlock'), thing: { kind: 'start', vix: st.vix } });
     if (has(FIRST.Wait)) out.push({ group: 'Wait', name: groupKo('Wait'), thing: { kind: 'wait', vix: FIRST.Wait } });
     if (has(FIRST.LoopCondition)) out.push({ group: 'LoopCondition', name: groupKo('LoopCondition'), thing: { kind: 'loop', vix: FIRST.LoopCondition } });
     if (has(FIRST.CaseSelector)) out.push({ group: 'CaseSelector', name: '스위치', thing: { kind: 'switch', vix: FIRST.CaseSelector } });

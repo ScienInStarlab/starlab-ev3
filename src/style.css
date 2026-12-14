@@ -533,3 +533,10 @@ html.in-project #app { height: 100vh; }
 .vb-sw { width: 20px; height: 20px; border: 1px solid #9ca3af; border-radius: 4px; margin-right: 3px; cursor: pointer; padding: 0; }
 .vb-sw.on { outline: 2px solid #2563eb; outline-offset: 1px; }
 .vb-status { font-size: 13px; color: var(--muted); margin-top: 8px; }
+
+/* 루프 · 스위치 터널 — 끌어서 안쪽 블록에 다시 이음 */
+.tunnel-drag { cursor: crosshair; }
+.tunnel-drag:hover rect:first-child { stroke: #2563eb; stroke-width: 2.5; }
+.seg { display: flex; }
+.seg .btn { margin-right: 6px; }
+.seg .btn.on { background: #1f2937; color: #fff; opacity: 1; }

@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { addStart, connectTunnel, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
@@ -80,7 +80,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'copy';
-    if (dv && paletteDrag) dv.snapNew(e.clientX, e.clientY, shapeOf(paletteDrag));
+    if (dv && paletteDrag && paletteDrag.kind !== 'start') dv.snapNew(e.clientX, e.clientY, shapeOf(paletteDrag));
   });
   holder.addEventListener('dragleave', (e) => {
     if (!holder.contains(e.relatedTarget as globalThis.Node | null)) dv?.clearGhost();
@@ -91,6 +91,14 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     e.preventDefault();
     e.stopPropagation();
     const thing = JSON.parse(raw) as NewThing;
+    if (thing.kind === 'start') {
+      // 시작 블록은 아무 데나 — 놓은 자리에 새 실행 줄(다른 시작 블록과 동시에 실행)
+      dv.clearGhost();
+      const pt = dv.pointAt(e.clientX, e.clientY);
+      return edit(() => addStart(proj, current!, { x: pt.x - 20, y: pt.y - 42 }), (id) => {
+        if (typeof id === 'string') redraw(id);
+      });
+    }
     const where = dv.snapNew(e.clientX, e.clientY, shapeOf(paletteDrag ?? thing));
     dv.clearGhost();
     if (!where) return say('블록 위나 루프 · 스위치 안에 놓아 주세요 (놓은 블록 뒤에 들어가요)');
@@ -175,7 +183,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   title.append(h('div', { class: 'editbar' }, addBtn, delBtn, undoBtn));
   const setPicked = (n: Node | null) => {
     picked = n;
-    delBtn.disabled = !n || (n.kind === 'block' && (n.tag === 'StartBlock' || !current || !findNode(current, n.id)));
+    delBtn.disabled = !n || (n.kind === 'block' && ((n.tag === 'StartBlock' && (current?.program?.root.nodes.filter((x) => x.kind === 'block' && x.tag === 'StartBlock').length ?? 0) < 2) || !current || !findNode(current, n.id)));
   };
   /** 고치기 하나 — 실패하면 아무것도 바뀌지 않음 */
   function edit(f: () => string | void, after?: (id: string | void) => void) {
@@ -476,6 +484,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       },
       onSlot: (b, what, at) => slot(b, what, at),
       onConnect: (src, st, dst, dt) => edit(() => wireConnect(proj, current!, src, st, dst, dt), () => redraw(dst.id)),
+      onTunnelConnect: (owner, tid, dst, dt) => edit(() => connectTunnel(proj, current!, owner, tid, dst, dt), () => redraw(dst.id)),
       onOpenMyBlock: (name) => {
         const t = proj.programs.find((x) => x.myBlock && x.name === name);
         if (t) open(t);
@@ -572,6 +581,14 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         ? '측정 모드 — switch-case 처럼 잰 값마다 칸으로 나뉘어요. 칸을 더할 수 있고, 어느 칸에도 맞지 않으면 기본 칸으로 가요.'
         : '비교 모드 — if 처럼 조건이 맞으면 ✓ 참 칸, 아니면 ✗ 거짓 칸을 실행해요.'),
       h('p', { class: 'hint' }, '모드는 스위치 왼쪽 블록의 모드 칸을 눌러 바꿔요 — 예: 컬러 센서 › 측정 › 색을 고르면 색마다 칸이 생겨요.'),
+      h('h3', {}, '보기'),
+      h('div', { class: 'seg' },
+        h('button', { type: 'button', class: 'btn btn-sm' + (sw.flat ? ' on' : ''), disabled: sw.flat, onclick: () => edit(() => setSwitchView(proj, current!, sw, true), () => redraw(keep)) }, '펼친 보기'),
+        h('button', { type: 'button', class: 'btn btn-sm' + (!sw.flat ? ' on' : ''), disabled: !sw.flat, onclick: () => edit(() => setSwitchView(proj, current!, sw, false), () => redraw(keep)) }, '탭 보기'),
+      ),
+      h('p', { class: 'hint' }, sw.flat
+        ? '펼친 보기는 칸이 모두 보이지만, 스위치 밖 값을 안으로(또는 안 값을 밖으로) 와이어로 이을 수 없어요. 이으려면 탭 보기로 바꿔 주세요 (EV3 Lab 과 같음).'
+        : '탭 보기 — 위 탭을 눌러 칸을 바꿔 봐요. 스위치 안팎으로 와이어를 이을 수 있어요(테두리 아래 터널).'),
       h('h3', {}, '칸'),
       canEdit ? h('p', { class: 'hint' }, '● 동그라미를 찍은 칸이 기본 칸(default) — 어느 칸에도 맞지 않으면 그 칸을 실행해요.') : null,
       h('div', { class: 'case-list' }, ...rows),

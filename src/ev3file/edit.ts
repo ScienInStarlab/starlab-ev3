@@ -131,6 +131,18 @@ export class TextEdit {
     if (value === null) el.removeAttribute(name);
   }
 
+  /** 요소 이름 바꾸기(여는 · 닫는 태그) */
+  renameTag(el: Element, name: string) {
+    const at = this.start(el);
+    const old = /^[\w.:]+/.exec(this.xml.slice(at + 1))![0];
+    this.add(at + 1, at + 1 + old.length, name);
+    const end = elemEnd(this.xml, at);
+    if (this.xml[end - 2] !== '/') {
+      const close = this.xml.lastIndexOf('</', end - 1);
+      this.add(close + 2, close + 2 + old.length, name);
+    }
+  }
+
   /** 요소를 줄째 지움 */
   remove(el: Element) {
     const at = this.start(el);
@@ -365,6 +377,8 @@ export type NewThing =
   | { kind: 'wait'; vix: string }
   | { kind: 'loop'; vix: string }
   | { kind: 'switch'; vix: string }
+  /** 시작 블록 하나 더 — 시작 블록마다 따로 동시에 실행됨(EV3 Lab 멀티태스킹) */
+  | { kind: 'start'; vix: string }
   /** 내 블록 — file = 'LineTracing.ev3p', params = 그 .mbxml 의 칸 */
   | { kind: 'my'; vix: string; params: StdParamDef[] };
 
@@ -762,6 +776,7 @@ export function insertAfter(proj: Ev3Project, entry: ProgramEntry, after: Node, 
 
 /** 새로 넣을 것의 크기와 실행 순서 줄 높이(위에서부터) — 끄는 동안 그림자용 */
 export function newShape(thing: NewThing): { w: number; h: number; seq: number } {
+  if (thing.kind === 'start') return { w: 70, h: 91, seq: 42 };
   let i = 0;
   const fake = { newId: (p: string) => `${p}~${i++}`, newInterrupt: () => 'i' } as unknown as ProgramMap;
   const b = buildNew(fake, thing, 0, 1000, undefined, undefined);
@@ -800,6 +815,7 @@ function insertBefore(pe: ProgramEdit, bef: Node, thing: NewThing): string {
 }
 
 export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Spot, thing: NewThing): string {
+  if (thing.kind === 'start') return addStart(proj, entry);
   if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError('내 블록이 자기 자신을 부르게 될 수는 없어요');
   const pe = new ProgramEdit(proj, entry);
   if ('before' in where) return insertBefore(pe, where.before, thing);
@@ -860,9 +876,42 @@ export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Spot, thi
   return b.id;
 }
 
+const isStart = (n: Node) => n.kind === 'block' && n.tag === 'StartBlock';
+
+/**
+ * 시작 블록 하나 더 — EV3 Lab 처럼 시작 블록마다 따로 동시에(멀티태스킹) 실행됨.
+ * at(맨 위 그림 좌표, 블록 왼쪽 위)이 없으면 지금 있는 것들 아래.
+ */
+export function addStart(proj: Ev3Project, entry: ProgramEntry, at?: { x: number; y: number }): string {
+  const pe = new ProgramEdit(proj, entry);
+  const root = entry.program!.root;
+  let x: number, y: number;
+  if (at) {
+    x = at.x;
+    y = at.y;
+  } else {
+    const first = root.nodes.find(isStart) as BlockNode | undefined;
+    let bottom = -Infinity;
+    for (const n of root.nodes) if (n.kind !== 'seq' && n.kind !== 'comment') bottom = Math.max(bottom, n.rect.y + n.rect.h);
+    x = first ? first.rect.x : 0;
+    y = isFinite(bottom) ? bottom + 40 : 0;
+  }
+  const id = pe.map.newId('n');
+  pe.ed.append(pe.container(root), [
+    `<StartBlock Id="${id}" Bounds="${Math.round(x)} ${Math.round(y)} 70 91" Target="X3\\.Lib:StartBlockTest">`,
+    '<ConfigurableMethodTerminal>',
+    '<Terminal Id="Result" Direction="Output" DataType="Boolean" Hotspot="0.5 1" Bounds="0 0 0 0" />',
+    '</ConfigurableMethodTerminal>',
+    `<Terminal Id="SequenceOut" Direction="Output" DataType="${SEQ_T}" Hotspot="1 0.5" Bounds="52 33 18 18" />`,
+    '</StartBlock>',
+  ]);
+  pe.commit();
+  return id;
+}
+
 /** 노드 지우기 — 앞뒤 실행 순서는 다시 이음, 데이터 와이어는 끊음 */
 export function deleteNode(proj: Ev3Project, entry: ProgramEntry, n: Node): void {
-  if (n.kind === 'block' && n.tag === 'StartBlock') throw new EditError('시작 블록은 지울 수 없어요');
+  if (isStart(n) && entry.program!.root.nodes.filter(isStart).length < 2) throw new EditError('시작 블록이 하나뿐이면 지울 수 없어요');
   if (n.kind === 'seq') throw new EditError('이것은 지울 수 없어요');
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(n);
@@ -1021,6 +1070,7 @@ export function connect(proj: Ev3Project, entry: ProgramEntry, src: BlockNode, s
   const dstX = dst.rect.x + dstTerm.rect.x + dstTerm.rect.w / 2;
   const upX = xInStructs(pe.map, sd, srcX, common);
   const downX = xInStructs(pe.map, d, dstX, common).reverse();
+  noFlat([...upX, ...downX].map((x) => x.s));
   let end = { node: src.id, term: srcTerm.id };
   // 안 → 밖
   for (let i = 0; i < ups.length; i++) {
@@ -1043,6 +1093,44 @@ export function connect(proj: Ev3Project, entry: ProgramEntry, src: BlockNode, s
     }
     const tid = lk.tunnel(s, x);
     lk.link(outer, end, { node: tid, term: s.id });
+    end = { node: tid, term: inner.id };
+  }
+  lk.link(d, end, { node: dst.id, term: dstTerm.id });
+  lk.finish();
+  pe.commit();
+}
+
+/**
+ * 터널에서 다시 끌어 안쪽 블록 입력에 — EV3 Lab 처럼 이미 들어온 값을 루프 · 스위치 안 다른 블록(다른 칸 포함)에도.
+ * 더 안쪽 구조면 거기에도 터널을 둠.
+ */
+export function connectTunnel(proj: Ev3Project, entry: ProgramEntry, owner: LoopNode | SwitchNode, tunnelId: string, dst: Node, dstTerm: Term): void {
+  const pe = new ProgramEdit(proj, entry);
+  const d = dst.kind === 'block' ? srcDiagram(pe.map, dst) : pe.map.places.get(dst)?.diagram;
+  if (!d) throw new EditError('이을 자리를 찾지 못했어요');
+  const s = [...pe.map.places.keys()].find((n) => n.id === owner.id) as LoopNode | SwitchNode | undefined;
+  if (!s || (s.kind !== 'loop' && s.kind !== 'switch') || !s.tunnels.some((t) => t.id === tunnelId)) throw new EditError('터널을 찾지 못했어요');
+  const down = chainTo(pe.map, d);
+  const top = down.findIndex((x) => pe.map.diagramOwner.get(x) === s);
+  if (top < 0) throw new EditError('터널의 루프 · 스위치 안 블록에만 이을 수 있어요');
+  const inner0 = down[top];
+  const downs = down.slice(0, top).reverse();
+  const dstX = dst.rect.x + dstTerm.rect.x + dstTerm.rect.w / 2;
+  const downX = xInStructs(pe.map, d, dstX, inner0).reverse();
+  noFlat([s, ...downX.map((x) => x.s)]);
+  const lk = new Linker(pe);
+  let end = { node: tunnelId, term: inner0.id };
+  for (let i = 0; i < downs.length; i++) {
+    const inner = downs[i];
+    const { s: si, x } = downX[i];
+    const outer = pe.map.parentDiagram.get(inner)!;
+    const old = lk.findTunnel(outer, end, si);
+    if (old) {
+      end = { node: old, term: inner.id };
+      continue;
+    }
+    const tid = lk.tunnel(si, x);
+    lk.link(outer, end, { node: tid, term: si.id });
     end = { node: tid, term: inner.id };
   }
   lk.link(d, end, { node: dst.id, term: dstTerm.id });
@@ -1130,7 +1218,10 @@ class Linker {
     const t = s.tunnels.find((x) => x.id === tid)!;
     const el = this.pe.el(t);
     const parts = (el.getAttribute('Terminals') || '').split(',').map((x) => x.trim()).filter(Boolean);
-    this.pe.ed.setAttr(el, 'Terminals', parts.map((x) => (x.split('=')[0].trim() === side ? `${side}=${wire}` : x)).join(', '));
+    const has = parts.some((x) => x.split('=')[0].trim() === side);
+    const out = parts.map((x) => (x.split('=')[0].trim() === side ? `${side}=${wire}` : x));
+    if (!has) out.push(`${side}=${wire}`);
+    this.pe.ed.setAttr(el, 'Terminals', out.join(', '));
   }
   private setEnd(d: Diagram, e: { node: string; term: string }, wire: string) {
     const t = this.isTunnel(e.node);
@@ -1962,6 +2053,62 @@ export function setDefaultCase(proj: Ev3Project, entry: ProgramEntry, sw: Switch
   if (!sw.cases.some((x) => x.id === caseId)) throw new EditError('칸을 찾지 못했어요');
   pe.ed.setAttr(swEl, 'Default', caseId);
   pe.commit();
+}
+
+/**
+ * 스위치 보기 바꾸기 — 펼친 보기(칸을 위아래로) ↔ 탭 보기(칸 하나씩).
+ * EV3 Lab 처럼 와이어가 스위치를 드나드는 것(터널)은 탭 보기에서만 — 터널이 있으면 펼칠 수 없음.
+ */
+export function setSwitchView(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode, flat: boolean): void {
+  if (sw.flat === flat) return;
+  if (flat && sw.tunnels.length) throw new EditError('스위치 안팎으로 이어진 와이어가 있어서 펼칠 수 없어요 — 와이어가 드나드는 스위치는 탭 보기로만 돼요 (EV3 Lab 과 같음)');
+  const pe = new ProgramEdit(proj, entry);
+  const place = pe.map.places.get(sw);
+  if (!place || !sw.cases.length) throw new EditError('스위치를 찾지 못했어요');
+  const swEl = pe.el(sw);
+  const r = pe.cur(sw);
+  const so = sw.terms.find((t) => t.id === 'SequenceOut');
+  const row = r.y + (so ? so.rect.y : Math.round(r.h / 2) - 9);
+  const cw = Math.max(...sw.cases.map((c) => c.rect.w));
+  const W = cw + 20;
+  let H: number;
+  let outY: number;
+  if (flat) {
+    let y = 4;
+    for (const c of sw.cases) {
+      pe.setBounds(c, { x: 10, y, w: cw, h: c.rect.h });
+      y += c.rect.h + 10;
+    }
+    H = y + 6;
+    outY = Math.round(H / 2) - 9;
+  } else {
+    const ch = Math.max(...sw.cases.map((c) => c.rect.h));
+    for (const c of sw.cases) pe.setBounds(c, { x: 10, y: 30, w: cw, h: ch });
+    H = ch + 40;
+    outY = 30 + Math.round(ch / 2) - 9;
+  }
+  // 칸이 넓어졌으면 칸 끝 실행 순서 점도 오른쪽 끝으로
+  for (const c of sw.cases) {
+    const inp = c.nodes.find((n) => n.kind === 'seq' && n.id === 'Input');
+    if (inp && inp.rect.x !== cw - 19) pe.setBounds(inp, { ...inp.rect, x: cw - 19 });
+  }
+  pe.setBounds(sw, { x: r.x, y: row - outY, w: W, h: H });
+  if (so) pe.setTermBounds(pe.termEl(sw.id, 'SequenceOut', place.diagram), so, { x: W - 18, y: outY, w: 18, h: 18 });
+  const from = sw.flat ? 'ConfigurableFlatCaseStructure' : 'ConfigurableCaseStructure';
+  const to = flat ? 'ConfigurableFlatCaseStructure' : 'ConfigurableCaseStructure';
+  pe.ed.renameTag(swEl, to);
+  for (const c of sw.cases) {
+    const el = pe.el(c);
+    if (el.localName.startsWith(from + '.')) pe.ed.renameTag(el, to + el.localName.slice(from.length));
+  }
+  pe.ed.setAttr(swEl, 'Selected', flat ? null : sw.defaultCase && sw.cases.some((c) => c.id === sw.defaultCase) ? sw.defaultCase : sw.cases[0].id);
+  fitDown(pe, place.diagram, row - outY + H);
+  pe.commit();
+}
+
+/** 와이어가 지나갈 구조 중 펼친 스위치가 있으면 막음(EV3 Lab 은 탭 보기에서만 터널) */
+function noFlat(ss: (LoopNode | SwitchNode)[]) {
+  if (ss.some((x) => x.kind === 'switch' && x.flat)) throw new EditError('펼친 스위치는 와이어가 드나들 수 없어요 — 스위치를 고른 뒤 오른쪽 칸에서 "탭 보기"로 바꾸고 이어 주세요');
 }
 
 /** 칸 하나 더 — 펼친형은 아래에 줄을 더하고 스위치가 그만큼 길어짐. 새 칸 Id 를 돌려줌 */

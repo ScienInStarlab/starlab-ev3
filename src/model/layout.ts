@@ -41,8 +41,18 @@ export interface PlacedWire {
   unresolved: number;
 }
 
+/** 루프 · 스위치 테두리 아래 터널(안팎 데이터 와이어가 지나는 곳) */
+export interface PlacedTunnel {
+  node: TunnelNode;
+  owner: LoopNode | SwitchNode;
+  abs: Rect;
+  /** 지나는 값의 꼴(와이어에서) */
+  type: string;
+}
+
 export interface Layout {
   blocks: PlacedBlock[];
+  tunnels: PlacedTunnel[];
   loops: PlacedLoop[];
   switches: PlacedSwitch[];
   comments: PlacedComment[];
@@ -90,7 +100,7 @@ export function termPoint(a: Anchor, term: string): Pt | undefined {
 }
 
 export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
-  const L: Layout = { blocks: [], loops: [], switches: [], comments: [], others: [], wires: [], bbox: { x: 0, y: 0, w: 0, h: 0 } };
+  const L: Layout = { blocks: [], tunnels: [], loops: [], switches: [], comments: [], others: [], wires: [], bbox: { x: 0, y: 0, w: 0, h: 0 } };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const grow = (r: Rect) => {
     if (r.w <= 0 && r.h <= 0) return;
@@ -125,6 +135,7 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
       L.loops.push({ node: n, abs, depth });
       grow(abs);
       tunnelsInto(scope, n.tunnels, abs.x, abs.y);
+      for (const t of n.tunnels) L.tunnels.push({ node: t, owner: n, abs: off(t.rect, abs.x, abs.y), type: '' });
       const inner: Scope = new Map();
       tunnelsInto(inner, n.tunnels, abs.x, abs.y);
       // 안쪽 줄(횟수 블록 · 몸통 · 끝 조건)을 반복의 들어오는 자리 높이에 맞춰 그림 — 파일 위치는 그대로
@@ -140,6 +151,7 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
       diagram(n.body, abs.x, abs.y + dy, depth + 1, inner);
     } else if (n.kind === 'switch') {
       tunnelsInto(scope, n.tunnels, abs.x, abs.y);
+      for (const t of n.tunnels) L.tunnels.push({ node: t, owner: n, abs: off(t.rect, abs.x, abs.y), type: '' });
       const shown = n.flat ? undefined : opt.shownCase?.get(n) ?? n.selected ?? n.cases[0]?.id;
       const ps: PlacedSwitch = { node: n, abs, depth, cases: [], shown };
       L.switches.push(ps);
@@ -254,6 +266,10 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
   }
 
   diagram(p.root, 0, 0, 0, new Map());
+  // 터널 꼴 = 지나는 와이어의 꼴
+  const wt = new Map<string, string>();
+  for (const w of L.wires) if (w.type && !w.seq) wt.set(w.id, w.type);
+  for (const t of L.tunnels) for (const l of t.node.links) if (!t.type && l.wire && wt.has(l.wire)) t.type = wt.get(l.wire)!;
   if (minX === Infinity) L.bbox = { x: 0, y: 0, w: 400, h: 200 };
   else L.bbox = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   return L;
