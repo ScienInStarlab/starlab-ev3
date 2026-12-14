@@ -1,6 +1,6 @@
 // 2순위 블록 — 블루투스 메시지 · 파일 · 바뀜 대기 · 블루투스 연결 (새 프로젝트에 블록을 넣어 컴파일 → 시험 VM)
 import { describe, expect, it } from 'vitest';
-import { connect, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
+import { addStart, connect, connectTunnel, deleteNode, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
 import { walkBlocks } from '../ev3file/program';
 import type { Ev3Project, ProgramEntry } from '../ev3file/project';
 import { setParam } from '../ev3file/save';
@@ -187,6 +187,7 @@ describe('루프 · 스위치 안팎으로 데이터 와이어(터널)', () => {
     const s1 = insertAt(proj, e, { loopStart: find(e, (n) => n.kind === 'loop') as LoopNode }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
     setParam(proj, e, blk(e, s1).terms.find((t) => t.id === 'Message Title')!, 'in');
     const sw = insertAfter(proj, e, blk(e, s1), { kind: 'switch', vix: 'CaseSelector_Boolean.vix' });
+    setSwitchView(proj, e, find(e, (n) => n.id === sw) as SwitchNode, false);
     const swn = find(e, (n) => n.id === sw) as SwitchNode;
     const t0 = swn.cases.find((c) => /true/i.test(c.pattern))!;
     const s2 = insertAt(proj, e, { caseStart: swn, caseId: t0.id }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
@@ -209,5 +210,95 @@ describe('루프 · 스위치 안팎으로 데이터 와이어(터널)', () => {
       { brick: '', name: 'deep', v: 42 },
       { brick: '', name: 'out', v: 0 },
     ]);
+  });
+  it('터널에서 다시 끌어 안쪽 다른 블록(스위치 칸 안)에 — 루프 터널은 하나 그대로', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const k = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'X3.Lib:GlobalConstSingle' });
+    setParam(proj, e, blk(e, k).terms.find((t) => t.id === 'valueIn')!, '7');
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopAfterNumberIterations.vix' });
+    setParam(proj, e, (find(e, (n) => n.kind === 'loop') as LoopNode).stop!.terms.find((t) => t.id === 'Iterations To Run')!, '1');
+    const s1 = insertAt(proj, e, { loopStart: find(e, (n) => n.kind === 'loop') as LoopNode }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, s1).terms.find((t) => t.id === 'Message Title')!, 'a');
+    const sw = insertAfter(proj, e, blk(e, s1), { kind: 'switch', vix: 'CaseSelector_Boolean.vix' });
+    setSwitchView(proj, e, find(e, (n) => n.id === sw) as SwitchNode, false);
+    let swn = find(e, (n) => n.id === sw) as SwitchNode;
+    const t0 = swn.cases.find((c) => /true/i.test(c.pattern))!;
+    const s2 = insertAt(proj, e, { caseStart: swn, caseId: t0.id }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, s2).terms.find((t) => t.id === 'Message Title')!, 'b');
+    setParam(proj, e, blk(e, swn.pairedId!).terms.find((t) => t.id === 'Boolean')!, 'True');
+    wire(proj, e, k, 'valueOut', s1, 'SentMessage');
+    let lp = find(e, (n) => n.kind === 'loop') as LoopNode;
+    expect(lp.tunnels.length).toBe(1);
+    const b2 = blk(e, s2);
+    connectTunnel(proj, e, lp, lp.tunnels[0].id, b2, b2.terms.find((t) => t.id === 'SentMessage')!);
+    lp = find(e, (n) => n.kind === 'loop') as LoopNode;
+    swn = find(e, (n) => n.id === sw) as SwitchNode;
+    expect(lp.tunnels.length).toBe(1);
+    expect(swn.tunnels.length).toBe(1);
+    const vm = vmOf(proj, e);
+    vm.run(20000);
+    expect(vm.sent).toEqual([
+      { brick: '', name: 'a', v: 7 },
+      { brick: '', name: 'b', v: 7 },
+    ]);
+  });
+});
+
+describe('스위치 펼친 보기 · 탭 보기', () => {
+  it('참/거짓 스위치(펼친 보기)는 안으로 와이어가 막히고, 탭 보기로 바꾸면 이어짐 · 터널이 있으면 다시 펼칠 수 없음', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const k = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'X3.Lib:GlobalConstSingle' });
+    setParam(proj, e, blk(e, k).terms.find((t) => t.id === 'valueIn')!, '5');
+    const sw = insertAfter(proj, e, blk(e, k), { kind: 'switch', vix: 'CaseSelector_Boolean.vix' });
+    const get = () => e.program!.root.nodes.find((n) => n.id === sw) as SwitchNode;
+    expect(get().flat).toBe(true);
+    const t0 = get().cases.find((c) => /true/i.test(c.pattern))!;
+    const s1 = insertAt(proj, e, { caseStart: get(), caseId: t0.id }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, s1).terms.find((t) => t.id === 'Message Title')!, 'x');
+    setParam(proj, e, blk(e, get().pairedId!).terms.find((t) => t.id === 'Boolean')!, 'True');
+    expect(() => wire(proj, e, k, 'valueOut', s1, 'SentMessage')).toThrow(/탭 보기/);
+    setSwitchView(proj, e, get(), false);
+    expect(get().flat).toBe(false);
+    expect(get().cases.every((c) => c.rect.y === 30)).toBe(true);
+    wire(proj, e, k, 'valueOut', s1, 'SentMessage');
+    expect(get().tunnels.length).toBe(1);
+    expect(() => setSwitchView(proj, e, get(), true)).toThrow();
+    const vm = vmOf(proj, e);
+    vm.run(20000);
+    expect(vm.sent).toEqual([{ brick: '', name: 'x', v: 5 }]);
+  });
+  it('탭 보기 ↔ 펼친 보기 오가도 그대로 컴파일', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const sw = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'switch', vix: 'CaseSelector_Boolean.vix' });
+    const get = () => e.program!.root.nodes.find((n) => n.id === sw) as SwitchNode;
+    setSwitchView(proj, e, get(), false);
+    setSwitchView(proj, e, get(), true);
+    expect(get().flat).toBe(true);
+    expect(compileProgram(proj, e.file).errors).toEqual([]);
+  });
+});
+
+describe('시작 블록 여럿 = 동시에 실행(EV3 Lab 멀티태스킹)', () => {
+  it('시작 블록을 하나 더 두고 그 뒤에 블록 — 두 줄 모두 실행, 하나 남으면 지울 수 없음', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const a = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, a).terms.find((t) => t.id === 'Message Title')!, 'a');
+    const st = addStart(proj, e);
+    const b = insertAfter(proj, e, blk(e, st), { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, b).terms.find((t) => t.id === 'Message Title')!, 'b');
+    expect(e.program!.root.nodes.filter((n) => n.kind === 'block' && n.tag === 'StartBlock').length).toBe(2);
+    const res = compileProgram(proj, e.file);
+    expect(res.errors).toEqual([]);
+    const vm = vmOf(proj, e);
+    vm.run(20000);
+    expect(vm.sent.map((x) => x.name).sort()).toEqual(['a', 'b']);
+    deleteNode(proj, e, blk(e, st));
+    const left = e.program!.root.nodes.filter((n) => n.kind === 'block' && n.tag === 'StartBlock');
+    expect(left.length).toBe(1);
+    expect(() => deleteNode(proj, e, left[0])).toThrow();
   });
 });

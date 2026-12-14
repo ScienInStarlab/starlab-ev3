@@ -122,6 +122,8 @@ export interface DiagramView {
   /** 팔레트에서 끄는 동안 — 붙을 자리(그림자 그림) */
   snapNew(cx: number, cy: number, shape: { w: number; h: number; seq: number } | null): Spot | null;
   clearGhost(): void;
+  /** 화면 자리 → 맨 위 그림 좌표 */
+  pointAt(cx: number, cy: number): { x: number; y: number };
 }
 
 export interface DiagramOptions {
@@ -147,6 +149,8 @@ export interface DiagramOptions {
   onSnapPrev?(n: Node): void;
   /** 출력 칸에서 끌어 입력 칸에 놓음 — 데이터 와이어 잇기 */
   onConnect?(src: BlockNode, srcTerm: Term, dst: BlockNode, dstTerm: Term): void;
+  /** 터널에서 끌어 루프 · 스위치 안 블록 입력에 놓음 */
+  onTunnelConnect?(owner: LoopNode | SwitchNode, tunnelId: string, dst: BlockNode, dstTerm: Term): void;
   /** 블록 안 칸(값 · 포트 · 모드)을 눌렀을 때 — at 은 그 칸의 화면 자리 */
   onSlot?(b: BlockNode, what: SlotHit, at: DOMRect): void;
   /** 처음 보기 자리(다시 그릴 때 그대로) */
@@ -600,10 +604,11 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   let inSlots: { b: BlockNode; t: Term; el: SVGGElement; x: number; y: number; w: number; h: number }[] = [];
 
   /** 출력 칸에서 끌기 — 선이 마우스를 따라오고, 맞는 입력 칸에 놓으면 이음 */
-  function dragWire(e: PointerEvent, src: BlockNode, st: Term, from: number[], col: string) {
+  function dragWire(e: PointerEvent, src: BlockNode | null, st: { type: string }, from: number[], col: string, tun?: { within: { x: number; y: number; w: number; h: number }; done(b: BlockNode, t: Term): void }) {
     const sx = e.clientX, sy = e.clientY;
     let cord: SVGElement | null = null;
-    const fits = inSlots.filter((x) => x.b !== src && typesFit(st.type, x.t.type));
+    const inside = (x: { x: number; y: number }) => !tun || (x.x >= tun.within.x && x.x <= tun.within.x + tun.within.w && x.y >= tun.within.y && x.y <= tun.within.y + tun.within.h);
+    const fits = inSlots.filter((x) => x.b !== src && typesFit(st.type, x.t.type) && inside(x));
     let target: (typeof fits)[number] | null = null;
     const toWorld = (ev: PointerEvent) => {
       const r = wrap.getBoundingClientRect();
@@ -639,7 +644,10 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       hintEl.style.display = 'none';
       (cord as SVGElement | null)?.remove();
       for (const f of fits) f.el.classList.remove('wire-fit', 'wire-hot');
-      if (cord && target) opt.onConnect!(src, st, target.b, target.t);
+      if (cord && target) {
+        if (tun) tun.done(target.b, target.t);
+        else opt.onConnect!(src!, st as Term, target.b, target.t);
+      }
     };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
@@ -870,10 +878,38 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     }
     inSlots = [];
     for (const b of L.blocks) nodes.append(drawBlock(b));
-    svg.append(frames, wiresG, nodes, joints);
+    // 터널 — 루프 · 스위치 테두리 아래 작은 네모(EV3 Lab 처럼), 끌면 안쪽 블록 입력에 다시 이음
+    const tunG = s('g', { class: 'tunnels' });
+    for (const t of L.tunnels) {
+      const cx = t.abs.x + t.abs.w / 2, cy = t.abs.y + t.abs.h / 2;
+      const col = WIRE_COLOR[t.type.replace('[]', '')] ?? '#6b7280';
+      const g = s('g', { class: 'tunnel' + (opt.onTunnelConnect ? ' tunnel-drag' : '') });
+      g.append(s('rect', { x: cx - 7, y: cy - 7, width: 14, height: 14, rx: 2, fill: '#fff', stroke: '#555', 'stroke-width': 1.5 }));
+      g.append(s('rect', { x: cx - 3.5, y: cy - 3.5, width: 7, height: 7, fill: col }));
+      g.append(s('title', {}, opt.onTunnelConnect ? '터널 — 끌어서 안쪽 블록 입력에 놓으면 같은 값이 이어져요' : '터널'));
+      if (opt.onTunnelConnect && t.type) {
+        g.addEventListener('pointerdown', (e) => {
+          if ((e as PointerEvent).button !== 0) return;
+          e.stopPropagation();
+          e.preventDefault();
+          dragWire(e as PointerEvent, null, { type: t.type }, [cx, cy], col, {
+            within: frameRect(t.owner),
+            done: (b, tm) => opt.onTunnelConnect!(t.owner, t.node.id, b, tm),
+          });
+        });
+      }
+      tunG.append(g);
+    }
+    svg.append(frames, wiresG, nodes, tunG, joints);
     if (selected) select(selected);
     for (const b of marked) blockEls.get(b)?.classList.add('blk-err');
     if (selStruct) frameEls.get(selStruct)?.classList.add('sel');
+  }
+
+  /** 루프 · 스위치 그림 자리 */
+  function frameRect(n: LoopNode | SwitchNode) {
+    const r = (n.kind === 'loop' ? L.loops.find((x) => x.node === n) : L.switches.find((x) => x.node === n))?.abs;
+    return r ?? { x: 0, y: 0, w: 0, h: 0 };
   }
 
   let marked: ReadonlySet<BlockNode> = new Set();
@@ -1258,5 +1294,8 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     ({ vx, vy, k } = opt.view);
     requestAnimationFrame(apply);
   } else requestAnimationFrame(fit);
-  return { el: wrap, select, fit, mark, reveal, refresh: render, view: () => ({ vx, vy, k }), selectStruct, whereAt, snapNew, clearGhost: () => showGhost(null) };
+  return { el: wrap, select, fit, mark, reveal, refresh: render, view: () => ({ vx, vy, k }), selectStruct, whereAt, snapNew, clearGhost: () => showGhost(null), pointAt: (cx: number, cy: number) => {
+    const r = wrap.getBoundingClientRect();
+    return { x: vx + (cx - r.left) / k, y: vy + (cy - r.top) / k };
+  } };
 }
