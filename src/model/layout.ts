@@ -205,6 +205,8 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
       let cur: Pt | null = null;
       let first = true;
       let prevN = false;
+      // 방금 B(i)로 가지를 냄(갈라진 실행 순서 — 사이 블록 아래로 돌아감)
+      let afterB = false;
       // 앞 점 · 이번 점이 이 칸을 감싼 구조의 터널인가(안쪽 와이어는 테두리 안으로만 다님)
       let prevTun = false;
       let thisTun = false;
@@ -244,6 +246,7 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
           prevTun = tunAt.has(j.i);
           line = s ? [s] : null;
           if (line) pw.lines.push(line);
+          afterB = true;
           continue;
         }
         if (thisTun) tunAt.add(all.length);
@@ -262,6 +265,10 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
           } else if (j.t === 'N' && cur && prevN && !pw.seq && (cur[0] !== p[0] || cur[1] !== p[1])) {
             const low = laneY(cur[0], p[0], cur[1], p[1]);
             line.push([cur[0], low], [p[0], low]);
+          } else if (j.t === 'N' && cur && prevN && pw.seq && afterB && cur[0] < p[0] - 16 && bodies.some((r) => r.x > cur![0] - 2 && r.x + r.w < p[0] + 2 && r.y < Math.max(cur![1], p[1]) && r.y + r.h > Math.min(cur![1], p[1]))) {
+            // 갈라진 실행 순서 — 곧바로 가면 사이 블록에 가려지니 아래로 돌아 들어감(EV3 Lab 처럼)
+            const low = laneY(cur[0], p[0], cur[1], p[1]);
+            line.push([cur[0] + 8, cur[1]], [cur[0] + 8, low], [p[0] - 8, low], [p[0] - 8, p[1]]);
           } else if (j.t === 'N' && cur && cur[0] !== p[0] && cur[1] !== p[1] && prevN) {
             const mx = cur[0] < p[0] ? (cur[0] + p[0]) / 2 : cur[0] + 12;
             if (cur[0] < p[0]) line.push([mx, cur[1]], [mx, p[1]]);
@@ -270,6 +277,7 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
           line.push(p);
         }
         prevN = j.t === 'N';
+        if (j.t === 'N') afterB = false;
         prevTun = thisTun;
         cur = p;
       }

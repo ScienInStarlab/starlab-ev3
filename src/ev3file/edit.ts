@@ -759,6 +759,14 @@ export function placeOf(p: Program, n: Node): { diagram: Diagram; owner?: LoopNo
   return new ProgramMap(p).places.get(n);
 }
 
+/** 실행 순서용 자리 — 루프 반복 횟수 블록은 그 루프 안쪽 칸 */
+function seqPlace(map: ProgramMap, n: Node): Diagram | undefined {
+  const pl = map.places.get(n);
+  if (pl) return pl.diagram;
+  for (const x of map.places.keys()) if (x.kind === 'loop' && x.index === n) return x.body;
+  return undefined;
+}
+
 export type Where =
   | { after: Node }
   /** 루프 안 맨 앞 */
@@ -1878,11 +1886,14 @@ export function snapPrev(proj: Ev3Project, entry: ProgramEntry, n: Node): boolea
 }
 
 /** 앞 블록 n 은 그대로 두고, 실행 순서로 이어진 뒤 블록(과 그 뒤에 이어진 블록들 모두)을 n 오른쪽에 딱 붙임. 바뀐 게 없으면 false */
+/** 붙은 두 블록을 두 번 눌러 벌릴 때 간격 */
+export const SPREAD = 60;
+
+/** 이어진 다음 블록을 오른쪽 홈에 딱 붙임 — 이미 붙어 있으면 벌림 */
 export function snapNext(proj: Ev3Project, entry: ProgramEntry, n: Node): boolean {
   const pe = new ProgramEdit(proj, entry);
-  const place = pe.map.places.get(n);
-  if (!place) return false;
-  const d = place.diagram;
+  const d = seqPlace(pe.map, n);
+  if (!d) return false;
   const out = seqOutOf(n);
   const w = out && wireAt(d, out.node, out.term);
   const to = w && endpoints(w).find((e) => !(e.node === out!.node && e.term === out!.term));
@@ -1894,7 +1905,12 @@ export function snapNext(proj: Ev3Project, entry: ProgramEntry, n: Node): boolea
   const fr = pe.cur(first);
   const dx = nr.x + nr.w - fr.x;
   const dy = ny - (fr.y + seqInY(first));
-  if (!dx && !dy) return false;
+  if (Math.hypot(dx, dy) <= 4) {
+    // 이미 딱 붙어 있음(그림에서 선이 안 보이는 만큼) — 벌려서 사이에 실행 순서 선이 보이게(뒤 블록들을 밀고, 둘러싼 틀도 넓힘)
+    shiftChain(pe, d, first.id, SPREAD + dx, new Set([n.id]));
+    pe.commit();
+    return true;
+  }
   // 뒤로 이어진 블록들 모두(스위치는 짝 조건 블록과 함께)
   const moved = new Set<string>();
   let cur: Node | undefined = first;
@@ -1975,6 +1991,52 @@ export function reachable(p: Program): Set<string> {
 function seqInWired(d: Diagram, n: Node): boolean {
   const i = seqInOf(n, d);
   return !!i && !!wireAt(d, i.node, i.term);
+}
+
+/**
+ * 실행 순서 잇기 — a 의 나가는 곳(오른쪽 홈)에서 b 의 들어오는 곳으로.
+ * a 에서 이미 나가는 선이 있으면 갈라져(병렬) 함께 실행, b 에 들어오던 선은 바꿈(EV3 Lab 과 같음).
+ */
+export function connectSeq(proj: Ev3Project, entry: ProgramEntry, a: Node, b: Node): void {
+  if (a.id === b.id) throw new EditError('자기 자신에게는 이을 수 없어요');
+  const pe = new ProgramEdit(proj, entry);
+  const da = seqPlace(pe.map, a), db = seqPlace(pe.map, b);
+  if (!da || !db) throw new EditError('이을 블록을 찾지 못했어요');
+  if (da !== db) throw new EditError('실행 순서는 같은 칸(루프 · 스위치 안팎이 같은 곳) 블록끼리만 이을 수 있어요');
+  const d = da;
+  const o = seqOutOf(a), i = seqInOf(b, d);
+  if (!o) throw new EditError('이 블록에서는 실행 순서가 나가지 않아요');
+  if (!i) throw new EditError(b.kind === 'block' && b.tag === 'StartBlock' ? '시작 블록으로는 이을 수 없어요' : '이 블록으로는 실행 순서가 들어갈 수 없어요');
+  // 돌고 도는 순서 막기 — b 에서 따라가 a 에 닿으면 안 됨
+  const outs = (n: Node): Node[] => {
+    const oo = seqOutOf(n);
+    if (!oo) return [];
+    const res: Node[] = [];
+    for (const w of d.wires) {
+      const eps = endpoints(w);
+      if (!eps[0] || eps[0].node !== oo.node || eps[0].term !== oo.term) continue;
+      for (const e of eps.slice(1)) {
+        const m = d.nodes.find((x) => x.id === e.node || (x.kind === 'switch' && x.pairedId === e.node));
+        if (m) res.push(m);
+      }
+    }
+    return res;
+  };
+  const seen = new Set<Node>();
+  const todo = [b];
+  while (todo.length) {
+    const n = todo.pop()!;
+    if (n.id === a.id) throw new EditError('뒤에 있는 블록에서 앞 블록으로는 이을 수 없어요(실행 순서가 돌게 돼요)');
+    if (seen.has(n)) continue;
+    seen.add(n);
+    todo.push(...outs(n));
+  }
+  const had = wireAt(d, o.node, o.term);
+  if (had && endpoints(had).some((e) => e.node === i.node && e.term === i.term)) throw new EditError('이미 이어져 있어요');
+  const lk = new Linker(pe);
+  lk.link(d, o, i);
+  lk.finish();
+  pe.commit();
 }
 
 /** 와이어 하나를 끊음(실행 순서 선이면 그 뒤 블록들이 떨어져 실행되지 않음) */

@@ -1,6 +1,6 @@
 // 2순위 블록 — 블루투스 메시지 · 파일 · 바뀜 대기 · 블루투스 연결 (새 프로젝트에 블록을 넣어 컴파일 → 시험 VM)
 import { describe, expect, it } from 'vitest';
-import { addStart, connect, connectTunnel, cutTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
+import { addStart, connect, connectSeq, connectTunnel, snapNext, SPREAD, cutTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
 import { walkBlocks } from '../ev3file/program';
 import type { Ev3Project, ProgramEntry } from '../ev3file/project';
 import { setParam } from '../ev3file/save';
@@ -368,5 +368,49 @@ describe('터널째 끊기', () => {
     expect(e.program!.root.wires.filter(isData).length).toBe(0);
     for (const id of [s1, s2]) expect((lp().body.nodes.find((n) => n.id === id) as BlockNode).terms.find((t) => t.id === 'SentMessage')!.wire).toBeFalsy();
     expect(compileProgram(proj, e.file).errors).toEqual([]);
+  });
+});
+
+describe('실행 순서 끌어 잇기 · 갈라져 함께 실행 · 붙은 블록 벌리기', () => {
+  it('a 에서 c 로 끌어 이으면 a → b 와 a → c 가 함께 실행, 뒤에서 앞으로는 안 됨', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const ids: string[] = [];
+    for (const name of ['a', 'b', 'c']) {
+      const id = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+      setParam(proj, e, blk(e, id).terms.find((t) => t.id === 'Message Title')!, name);
+      ids.push(id);
+    }
+    const [a, b, c] = ids;
+    connectSeq(proj, e, blk(e, a), blk(e, c));
+    const out = blk(e, a).terms.find((t) => t.id === 'SequenceOut')!.wire;
+    const w = e.program!.root.wires.find((x) => x.id === out)!;
+    const ends = w.joints.filter((j) => j.t === 'N').map((j) => (j as { node: string }).node);
+    expect(ends).toEqual(expect.arrayContaining([a, b, c]));
+    expect(blk(e, b).terms.find((t) => t.id === 'SequenceOut')!.wire).toBeFalsy();
+    const res = compileProgram(proj, e.file);
+    expect(res.errors).toEqual([]);
+    const vm = vmOf(proj, e);
+    vm.run(20000);
+    expect(vm.sent.map((x) => x.name).sort()).toEqual(['a', 'b', 'c']);
+    expect(() => connectSeq(proj, e, blk(e, c), blk(e, a))).toThrow();
+    expect(() => connectSeq(proj, e, blk(e, a), blk(e, c))).toThrow();
+  });
+
+  it('딱 붙은 두 블록에서 두 번 누르면 뒤 블록들이 벌어지고 선은 그대로', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const st = lastInChain(e.program!)!;
+    const a = insertAfter(proj, e, st, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    const b = insertAfter(proj, e, blk(e, a), { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    const ax = blk(e, a).rect.x, bx = blk(e, b).rect.x;
+    expect(blk(e, a).rect.x).toBe(st.rect.x + st.rect.w);
+    expect(snapNext(proj, e, blk(e, st.id))).toBe(true);
+    expect(blk(e, a).rect.x).toBe(ax + SPREAD);
+    expect(blk(e, b).rect.x).toBe(bx + SPREAD);
+    expect(blk(e, a).terms.find((t) => t.id === 'SequenceIn')!.wire).toBeTruthy();
+    // 다시 두 번 누르면 붙음
+    expect(snapNext(proj, e, blk(e, st.id))).toBe(true);
+    expect(blk(e, a).rect.x).toBe(ax);
   });
 });
