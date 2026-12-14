@@ -149,6 +149,10 @@ export interface DiagramOptions {
   onSnapPrev?(n: Node): void;
   /** 출력 칸에서 끌어 입력 칸에 놓음 — 데이터 와이어 잇기 */
   onConnect?(src: BlockNode, srcTerm: Term, dst: BlockNode, dstTerm: Term): void;
+  /** 반복 · 스위치 오른쪽 아래 모서리를 끌어 크기 바꾸기 */
+  onResize?(n: LoopNode | SwitchNode, w: number, h: number): void;
+  /** 이어진 입력 칸의 플러그를 잡아 아래로 끌어 놓음 — 와이어 끊기 */
+  onUnwire?(b: BlockNode, t: Term): void;
   /** 터널에서 끌어 루프 · 스위치 안 블록 입력에 놓음 */
   onTunnelConnect?(owner: LoopNode | SwitchNode, tunnelId: string, dst: BlockNode, dstTerm: Term): void;
   /** 블록 안 칸(값 · 포트 · 모드)을 눌렀을 때 — at 은 그 칸의 화면 자리 */
@@ -178,8 +182,19 @@ function clip(text: string, max: number): string {
   return text;
 }
 
+/** 탭 스위치마다 지금 보는 칸 — 프로그램 이름 · 스위치 Id 로(고친 뒤 다시 그려도 그 칸 그대로) */
+const SHOWN = new Map<string, Map<string, string>>();
+
+/** 탭 스위치에서 보여 줄 칸 정하기(칸을 더했거나 그 칸에 블록을 넣었을 때) */
+export function showCase(prog: string, swId: string, caseId: string): void {
+  let m = SHOWN.get(prog);
+  if (!m) SHOWN.set(prog, (m = new Map()));
+  m.set(swId, caseId);
+}
+
 export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
-  const shownCase = new Map<SwitchNode, string>();
+  let shownCase = SHOWN.get(p.name);
+  if (!shownCase) SHOWN.set(p.name, (shownCase = new Map<string, string>()));
   const wrap = h('div', { class: 'canvas', tabindex: '0' });
   const tools = h('div', { class: 'canvas-tools' });
   const svg = s('svg', { class: 'dg', role: 'img', 'aria-label': `${p.name} 프로그램 그림` });
@@ -547,6 +562,10 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       else vg.append(s('text', { x: r.w / 2, y: r.h / 2 + 4 }, clip(shortValue(pv), 4.6)));
       vg.append(s('title', {}, `${pv.label}: ${pv.text}`));
       hit(vg, b, { kind: 'value', term: t });
+      if (pv.wired && opt.onUnwire) {
+        vg.append(s('title', {}, '아래로 끌어 놓으면 와이어가 끊어져요'));
+        pullPlug(vg, b, t, x + r.x + r.w / 2, y + r.y + r.h, WIRE_COLOR[t.type.replace('[]', '')] ?? '#6b7280');
+      }
       if (t.type !== 'seq') inSlots.push({ b, t, el: vg, x: x + r.x, y: y + r.y, w: r.w, h: r.h });
       g.append(vg);
     }
@@ -586,6 +605,44 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       select(b);
       opt.onSelect(b);
       opt.onSlot!(b, what, (el.firstChild as SVGGraphicsElement).getBoundingClientRect());
+    });
+  }
+
+  /** 크기 조절 손잡이 — 오른쪽 아래 모서리 */
+  function grip(g: SVGGElement, n: LoopNode | SwitchNode, w: number, hh: number) {
+    if (!opt.onResize) return;
+    // 잡는 곳은 모서리 둘레로 넉넉히(작게 보일 때도 잡히게), 보이는 것은 작은 세모
+    const gz = Math.max(14, 10 / k);
+    const gr = s('g', { class: 'frame-grip' },
+      s('rect', { x: w - gz, y: hh - gz, width: gz + 8, height: gz + 8, fill: 'transparent' }),
+      s('path', { d: `M${w - 3} ${hh - 15} L${w - 3} ${hh - 3} L${w - 15} ${hh - 3} Z` }));
+    gr.append(s('title', {}, '끌어서 크기 바꾸기'));
+    g.append(gr);
+    gr.addEventListener('pointerdown', (e) => {
+      if ((e as PointerEvent).button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const sx = (e as PointerEvent).clientX, sy = (e as PointerEvent).clientY;
+      const box = s('rect', { class: 'frame-resize', x: 0, y: 0, width: w, height: hh, rx: 8 });
+      g.append(box);
+      let nw = w, nh = hh;
+      const mv = (ev: PointerEvent) => {
+        nw = Math.max(60, w + (ev.clientX - sx) / k);
+        nh = Math.max(60, hh + (ev.clientY - sy) / k);
+        box.setAttribute('width', String(nw));
+        box.setAttribute('height', String(nh));
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', mv);
+        window.removeEventListener('pointerup', up);
+        box.remove();
+        const stop = (x: Event) => x.stopPropagation();
+        g.addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => g.removeEventListener('click', stop, { capture: true }), 0);
+        if (Math.abs(nw - w) > 2 || Math.abs(nh - hh) > 2) opt.onResize!(n, nw, nh);
+      };
+      window.addEventListener('pointermove', mv);
+      window.addEventListener('pointerup', up);
     });
   }
 
@@ -651,6 +708,46 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
+  }
+
+  /** 데이터 와이어 플러그 뽑기 — 이어진 입력 칸을 잡아 아래로 끌면 선이 따라오고, 충분히 내려 놓으면 끊음 */
+  function pullPlug(el: SVGGElement, b: BlockNode, t: Term, px: number, py: number, col: string) {
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const sx = e.clientX, sy = e.clientY;
+      let cord: SVGElement | null = null;
+      let far = false;
+      const mv = (ev: PointerEvent) => {
+        const dy = (ev.clientY - sy) / k;
+        if (!cord && (dy < 6 || Math.abs(ev.clientX - sx) > Math.abs(ev.clientY - sy))) return;
+        if (!cord) {
+          cord = s('path', { class: 'wire wire-drag', stroke: col, 'stroke-width': /\[\]$/.test(t.type) ? 5 : 2.5, 'stroke-dasharray': '5 4' });
+          svg.append(cord);
+          hintEl.style.display = '';
+        }
+        far = dy > 28;
+        hintEl.textContent = far ? '놓으면 와이어가 끊어져요' : '더 아래로 끌어 놓으면 끊어져요';
+        cord.style.opacity = far ? '0.4' : '1';
+        cord.setAttribute('d', `M${px} ${py - 4} L${px + (ev.clientX - sx) / k} ${py + Math.max(0, dy)}`);
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', mv);
+        window.removeEventListener('pointerup', up);
+        hintEl.style.display = 'none';
+        if (!cord) return;
+        (cord as SVGElement).remove();
+        // 끌었으면 뒤따르는 click(블록 고르기)은 막음
+        const stop = (ce: Event) => {
+          ce.stopPropagation();
+          ce.preventDefault();
+        };
+        el.addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => el.removeEventListener('click', stop, true), 0);
+        if (far) opt.onUnwire!(b, t);
+      };
+      window.addEventListener('pointermove', mv);
+      window.addEventListener('pointerup', up);
+    });
   }
 
   /** 플러그 뽑기 — 뒤 블록 쪽 점을 잡아 끄는 동안 선 끝이 따라오고, 놓으면 끊음 */
@@ -740,6 +837,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     fg.append(s('rect', { class: 'frame-grab', x: 10, y: -8, width: Math.max(0, w - 20), height: 20 }));
     frameClick(fg, sw);
     draggable(fg, sw, [x, y], 12);
+    grip(fg, sw, w, hh);
     layer.append(fg);
     const kind = switchKind(p, sw);
     /** 기본 칸 동그라미(EV3 Lab 처럼 점 찍힌 칸이 기본) */
@@ -781,7 +879,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         if (dflt) tab.append(radio(9, 9, c.id));
         tab.addEventListener('click', (e) => {
           e.stopPropagation();
-          shownCase.set(sw, c.id);
+          shownCase!.set(sw.id, c.id);
           render();
         });
         layer.append(tab);
@@ -813,6 +911,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         g.append(s('rect', { class: 'frame-grab', x: 10, y: -8, width: Math.max(0, w - 20), height: 20 }));
         frameClick(g, l.node);
         draggable(g, l.node, [x, y], 12);
+        grip(g, l.node, w, hh);
         frames.append(g);
       } })),
       ...L.switches.map((sw) => ({ d: sw.depth, f: () => drawSwitch(sw, frames) })),

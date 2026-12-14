@@ -1,6 +1,6 @@
 // 2순위 블록 — 블루투스 메시지 · 파일 · 바뀜 대기 · 블루투스 연결 (새 프로젝트에 블록을 넣어 컴파일 → 시험 VM)
 import { describe, expect, it } from 'vitest';
-import { addStart, connect, connectTunnel, deleteNode, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
+import { addStart, connect, connectTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
 import { walkBlocks } from '../ev3file/program';
 import type { Ev3Project, ProgramEntry } from '../ev3file/project';
 import { setParam } from '../ev3file/save';
@@ -300,5 +300,51 @@ describe('시작 블록 여럿 = 동시에 실행(EV3 Lab 멀티태스킹)', () 
     const left = e.program!.root.nodes.filter((n) => n.kind === 'block' && n.tag === 'StartBlock');
     expect(left.length).toBe(1);
     expect(() => deleteNode(proj, e, left[0])).toThrow();
+  });
+});
+
+describe('반복 · 스위치 크기 · 터널 와이어 끊기', () => {
+  it('반복 크기를 키우면 오른쪽 끝 · 터널이 따라가고, 안 블록보다 작게는 안 됨', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopAfterNumberIterations.vix' });
+    const lp = () => e.program!.root.nodes.find((n) => n.kind === 'loop') as LoopNode;
+    insertAt(proj, e, { loopStart: lp() }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    const after = insertAfter(proj, e, lp(), { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    const ax = blk(e, after).rect.x;
+    const w0 = lp().rect.w;
+    const got = resizeStruct(proj, e, lp(), w0 + 200, lp().rect.h + 80);
+    expect(lp().rect.w).toBe(w0 + 200);
+    expect(blk(e, after).rect.x).toBe(ax + 200);
+    expect(lp().terms.find((t) => t.id === 'SequenceOut')!.rect.x).toBe(got.w - 18);
+    const small = resizeStruct(proj, e, lp(), 10, 10);
+    expect(small.w).toBeGreaterThan(100);
+    expect(compileProgram(proj, e.file).errors).toEqual([]);
+  });
+  it('스위치(탭 보기) 크기를 바꾸면 칸도 같이', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const sw = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'switch', vix: 'CaseSelector_Boolean.vix' });
+    const get = () => e.program!.root.nodes.find((n) => n.id === sw) as SwitchNode;
+    setSwitchView(proj, e, get(), false);
+    const r = resizeStruct(proj, e, get(), 400, 300);
+    expect(get().cases.every((c) => c.rect.w === r.w - 20 && c.rect.h === r.h - 40)).toBe(true);
+    expect(compileProgram(proj, e.file).errors).toEqual([]);
+  });
+  it('터널로 들어간 와이어를 안쪽 입력에서 끊으면 빈 터널 · 바깥 와이어도 없어짐', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const k = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'X3.Lib:GlobalConstSingle' });
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopAfterNumberIterations.vix' });
+    const lp = () => e.program!.root.nodes.find((n) => n.kind === 'loop') as LoopNode;
+    const s1 = insertAt(proj, e, { loopStart: lp() }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    wire(proj, e, k, 'valueOut', s1, 'SentMessage');
+    expect(lp().tunnels.length).toBe(1);
+    const b = lp().body.nodes.find((n) => n.id === s1) as BlockNode;
+    disconnect(proj, e, b, b.terms.find((t) => t.id === 'SentMessage')!);
+    expect(lp().tunnels.length).toBe(0);
+    expect(lp().body.wires.filter((w) => !w.joints.some((j) => j.t === 'N' && /Sequence/.test(j.term))).length).toBe(0);
+    expect(e.program!.root.wires.some((w) => w.joints.some((j) => j.t === 'N' && j.node === k && j.term === 'valueOut'))).toBe(false);
+    expect(compileProgram(proj, e.file).errors).toEqual([]);
   });
 });

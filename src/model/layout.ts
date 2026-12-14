@@ -63,7 +63,7 @@ export interface Layout {
 
 export interface LayoutOptions {
   /** 탭형 스위치마다 보여 줄 칸 Id(없으면 파일의 Selected) */
-  shownCase?: Map<SwitchNode, string>;
+  shownCase?: Map<SwitchNode | string, string>;
 }
 
 interface Anchor {
@@ -71,6 +71,8 @@ interface Anchor {
   terms?: Term[];
   /** 터널: 어느 쪽이든 상자 가운데 */
   tunnel?: true;
+  /** 터널이 달린 루프 · 스위치 */
+  owner?: Node;
 }
 type Scope = Map<string, Anchor>;
 
@@ -110,14 +112,14 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
     maxY = Math.max(maxY, r.y + r.h);
   };
 
-  function tunnelsInto(scope: Scope, ts: TunnelNode[], sx: number, sy: number) {
-    for (const t of ts) scope.set(t.id, { abs: off(t.rect, sx, sy), tunnel: true });
+  function tunnelsInto(scope: Scope, ts: TunnelNode[], sx: number, sy: number, owner: Node) {
+    for (const t of ts) scope.set(t.id, { abs: off(t.rect, sx, sy), tunnel: true, owner });
   }
 
-  function diagram(d: Diagram, ox: number, oy: number, depth: number, inherited: Scope) {
+  function diagram(d: Diagram, ox: number, oy: number, depth: number, inherited: Scope, owner?: Node) {
     const scope: Scope = new Map(inherited);
     for (const n of d.nodes) place(n, ox, oy, depth, scope);
-    wires(d, scope);
+    wires(d, scope, owner);
   }
 
   function place(n: Node, ox: number, oy: number, depth: number, scope: Scope) {
@@ -134,10 +136,10 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
     } else if (n.kind === 'loop') {
       L.loops.push({ node: n, abs, depth });
       grow(abs);
-      tunnelsInto(scope, n.tunnels, abs.x, abs.y);
+      tunnelsInto(scope, n.tunnels, abs.x, abs.y, n);
       for (const t of n.tunnels) L.tunnels.push({ node: t, owner: n, abs: off(t.rect, abs.x, abs.y), type: '' });
       const inner: Scope = new Map();
-      tunnelsInto(inner, n.tunnels, abs.x, abs.y);
+      tunnelsInto(inner, n.tunnels, abs.x, abs.y, n);
       // 안쪽 줄(횟수 블록 · 몸통 · 끝 조건)을 반복의 들어오는 자리 높이에 맞춰 그림 — 파일 위치는 그대로
       const dy = rowShift(n, abs.h);
       for (const [b, role] of [[n.index, 'index'], [n.stop, 'stop']] as const) {
@@ -148,11 +150,13 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
         L.blocks.push({ node: b, abs: babs, depth: depth + 1, role });
         inner.set(b.id, { abs: babs, terms: b.terms });
       }
-      diagram(n.body, abs.x, abs.y + dy, depth + 1, inner);
+      diagram(n.body, abs.x, abs.y + dy, depth + 1, inner, n);
     } else if (n.kind === 'switch') {
-      tunnelsInto(scope, n.tunnels, abs.x, abs.y);
+      tunnelsInto(scope, n.tunnels, abs.x, abs.y, n);
       for (const t of n.tunnels) L.tunnels.push({ node: t, owner: n, abs: off(t.rect, abs.x, abs.y), type: '' });
-      const shown = n.flat ? undefined : opt.shownCase?.get(n) ?? n.selected ?? n.cases[0]?.id;
+      // 고른 칸(구조 객체 또는 Id — 고친 뒤 다시 읽어도 같은 칸이 보이게)
+      const want = opt.shownCase?.get(n) ?? opt.shownCase?.get(n.id);
+      const shown = n.flat ? undefined : want && n.cases.some((c) => c.id === want) ? want : n.selected ?? n.cases[0]?.id;
       const ps: PlacedSwitch = { node: n, abs, depth, cases: [], shown };
       L.switches.push(ps);
       grow(abs);
@@ -161,8 +165,8 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
         const cabs = off(c.rect, abs.x, abs.y);
         ps.cases.push({ c, abs: cabs });
         const inner: Scope = new Map();
-        tunnelsInto(inner, n.tunnels, abs.x, abs.y);
-        diagram(c, cabs.x, cabs.y, depth + 1, inner);
+        tunnelsInto(inner, n.tunnels, abs.x, abs.y, n);
+        diagram(c, cabs.x, cabs.y, depth + 1, inner, n);
       }
     } else if (n.kind === 'seq') {
       // 스위치 칸 안 실행 순서 들어옴 · 나감 점 — 선만 이어 줌
@@ -172,7 +176,7 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
     }
   }
 
-  function wires(d: Diagram, scope: Scope) {
+  function wires(d: Diagram, scope: Scope, owner?: Node) {
     // 이 칸의 블록 · 틀 자리 — 새 데이터 와이어는 그 아래 테두리 바로 밑을 지나감
     const bodies: Rect[] = [];
     for (const n of d.nodes) {
@@ -201,6 +205,10 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
       let cur: Pt | null = null;
       let first = true;
       let prevN = false;
+      // 앞 점 · 이번 점이 이 칸을 감싼 구조의 터널인가(안쪽 와이어는 테두리 안으로만 다님)
+      let prevTun = false;
+      let thisTun = false;
+      const tunAt = new Set<number>();
       for (const j of w.joints) {
         let p: Pt | null = null;
         if (j.t === 'N') {
@@ -223,7 +231,9 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
             if (t && t.type !== 'seq') pw.type = t.type;
           }
           p = q;
+          thisTun = !!(owner && a?.tunnel && a.owner === owner);
         } else if (j.t === 'v' || j.t === 'h') {
+          thisTun = false;
           if (!cur) continue;
           p = j.t === 'v' ? [cur[0], cur[1] + j.d] : [cur[0] + j.d, cur[1]];
         } else {
@@ -231,17 +241,25 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
           const s = all[j.i];
           cur = s ?? null;
           prevN = true;
+          prevTun = tunAt.has(j.i);
           line = s ? [s] : null;
           if (line) pw.lines.push(line);
           continue;
         }
+        if (thisTun) tunAt.add(all.length);
         all.push(p);
         if (!line) {
           line = [p];
           pw.lines.push(line);
         } else {
           // 꺾임 점 없이 바로 이어진 두 끝(새로 이은 와이어) — 데이터 와이어는 칸 아래로 내려가 옆으로 간 뒤 올라옴(블록에 가려지지 않게)
-          if (j.t === 'N' && cur && prevN && !pw.seq && (cur[0] !== p[0] || cur[1] !== p[1])) {
+          if (j.t === 'N' && cur && prevN && !pw.seq && (prevTun || thisTun) && (cur[0] !== p[0] || cur[1] !== p[1])) {
+            // 터널 ↔ 안쪽 블록 — 테두리 아래로 나가지 않고 칸 안에서 꺾음
+            const ty = prevTun ? cur[1] : p[1];
+            const by = prevTun ? p[1] : cur[1];
+            const mid = Math.min(ty - 9, Math.max(by + 8, laneY(cur[0], p[0], by, by)));
+            line.push([cur[0], mid], [p[0], mid]);
+          } else if (j.t === 'N' && cur && prevN && !pw.seq && (cur[0] !== p[0] || cur[1] !== p[1])) {
             const low = laneY(cur[0], p[0], cur[1], p[1]);
             line.push([cur[0], low], [p[0], low]);
           } else if (j.t === 'N' && cur && cur[0] !== p[0] && cur[1] !== p[1] && prevN) {
@@ -252,6 +270,7 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
           line.push(p);
         }
         prevN = j.t === 'N';
+        prevTun = thisTun;
         cur = p;
       }
       pw.lines = pw.lines.filter((l) => l.length > 1);

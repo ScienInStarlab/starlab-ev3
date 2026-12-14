@@ -1,7 +1,7 @@
 // 4-2 고치기 — 블록 넣기 · 지우기 · 옮기기 · 와이어 잇기/끊기.
 // 원본 XML 글에 조각(patch)만 덧대고 다시 읽는다. 손대지 않은 부분의 글자는 그대로 남는다.
 import { allStdBlocks, lookupBlock, unescapeName, type StdBlockDef, type StdParamDef } from '../blocks/registry';
-import type { BlockNode, CaseDiagram, Diagram, LoopNode, Node, Program, SwitchNode, Term, Wire } from '../model/types';
+import type { BlockNode, CaseDiagram, Diagram, LoopNode, Node, Program, SwitchNode, Term, TunnelNode, Wire } from '../model/types';
 import { parseProgram, xmlOf } from './program';
 import type { Ev3Project, ProgramEntry } from './project';
 import { escAttr, startTags, tagEnd } from './save';
@@ -975,11 +975,49 @@ export function deleteNode(proj: Ev3Project, entry: ProgramEntry, n: Node): void
 }
 
 function safeWire(pe: ProgramEdit, d: Diagram, e: { node: string; term: string }, wire: string | null) {
+  if (wire === null && tunnelSide(pe, e.node, e.term)) return;
   try {
     pe.setWireAttr(e.node, e.term, d, wire);
   } catch {
     /* 터널 등 — 와이어 속성이 없는 끝 */
   }
+}
+
+/**
+ * 터널 한쪽의 와이어가 없어짐 — 그 자리를 비우고, 이어진 쪽이 하나 이하로 남으면 터널째 지우며 남은 와이어 끝도 끊음.
+ * 터널이 아니면 false.
+ */
+function tunnelSide(pe: ProgramEdit, tid: string, side: string): boolean {
+  let s: LoopNode | SwitchNode | undefined;
+  let t: TunnelNode | undefined;
+  for (const n of pe.map.places.keys()) {
+    if (n.kind !== 'loop' && n.kind !== 'switch') continue;
+    const f = n.tunnels.find((x) => x.id === tid);
+    if (f) {
+      s = n;
+      t = f;
+      break;
+    }
+  }
+  if (!s || !t) return false;
+  const el = pe.el(t);
+  if (!el.getAttribute('Id')) return true; // 이미 지움
+  const parts = (el.getAttribute('Terminals') || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const out = parts.map((x) => (x.split('=')[0].trim() === side ? side : x));
+  const wired = out.filter((x) => x.includes('='));
+  if (wired.length > 1) {
+    pe.ed.setAttr(el, 'Terminals', out.join(', '));
+    return true;
+  }
+  pe.ed.remove(el);
+  el.removeAttribute('Id');
+  for (const x of wired) {
+    const [sd, w] = x.split('=').map((y) => y.trim());
+    const d = sd === s.id ? pe.map.places.get(s)?.diagram : s.kind === 'loop' ? s.body : s.cases.find((c) => c.id === sd);
+    const wire = d?.wires.find((y) => y.id === w);
+    if (d && wire && pe.el(wire).getAttribute('Id')) dropEnd(pe, d, wire, { node: tid, term: sd });
+  }
+  return true;
 }
 
 /** 노드 옮기기(dx, dy) */
@@ -1257,7 +1295,9 @@ function dropEnd(pe: ProgramEdit, d: Diagram, w: Wire, end: { node: string; term
   const rest = eps.filter((e) => !(e.node === end.node && e.term === end.term));
   safeWire(pe, d, end, null);
   if (rest.length <= 1) {
-    pe.ed.remove(pe.el(w));
+    const we = pe.el(w);
+    pe.ed.remove(we);
+    we.removeAttribute('Id');
     for (const e of rest) safeWire(pe, d, e, null);
   } else pe.ed.setAttr(pe.el(w), 'Joints', rawJoints(pe, d, rest));
 }
@@ -2104,6 +2144,62 @@ export function setSwitchView(proj: Ev3Project, entry: ProgramEntry, sw: SwitchN
   pe.ed.setAttr(swEl, 'Selected', flat ? null : sw.defaultCase && sw.cases.some((c) => c.id === sw.defaultCase) ? sw.defaultCase : sw.cases[0].id);
   fitDown(pe, place.diagram, row - outY + H);
   pe.commit();
+}
+
+/** 칸 안 노드들의 오른쪽 · 아래 끝(칸 좌표) */
+function contentEnd(d: Diagram): { r: number; b: number } {
+  let r = 0, bt = 0;
+  for (const n of d.nodes) {
+    if (n.kind === 'seq' || n.kind === 'comment') continue;
+    r = Math.max(r, n.rect.x + n.rect.w);
+    bt = Math.max(bt, n.rect.y + n.rect.h);
+  }
+  return { r, b: bt };
+}
+
+/**
+ * 반복 · 스위치 크기 바꾸기(EV3 Lab 처럼 오른쪽 아래 모서리를 끌어서) — 안의 블록보다 작아지지는 않음.
+ * 오른쪽 끝(나가는 실행 순서 · 반복 끝 조건)과 아래 테두리(터널)는 따라감. 실제로 정한 크기를 돌려줌.
+ */
+export function resizeStruct(proj: Ev3Project, entry: ProgramEntry, n: LoopNode | SwitchNode, w: number, h: number): { w: number; h: number } {
+  const pe = new ProgramEdit(proj, entry);
+  const place = pe.map.places.get(n);
+  if (!place) throw new EditError('크기를 바꿀 수 없어요');
+  const r = pe.cur(n);
+  let W = Math.round(w), H = Math.round(h);
+  if (n.kind === 'loop') {
+    const c = contentEnd(n.body);
+    const sw = n.stop ? n.stop.rect.w : 60;
+    W = Math.max(W, c.r + sw + 30, 140);
+    H = Math.max(H, c.b + 14, 110);
+  } else {
+    const ce = n.cases.map(contentEnd);
+    W = Math.max(W, Math.max(...ce.map((x) => x.r)) + 40, 120);
+    if (n.flat) {
+      const last = n.cases[n.cases.length - 1];
+      const above = last.rect.y;
+      H = Math.max(H, above + ce[ce.length - 1].b + 14, above + 60);
+      pe.setBounds(last, { ...last.rect, h: H - above - 6 });
+    } else {
+      H = Math.max(H, Math.max(...ce.map((x) => x.b)) + 48, 100);
+      for (const c of n.cases) pe.setBounds(c, { ...c.rect, y: 30, h: H - 40 });
+    }
+  }
+  pe.setBounds(n, { ...pe.cur(n), h: H });
+  for (const t of n.tunnels) pe.setBounds(t, { ...t.rect, x: Math.min(t.rect.x, W - 34), y: H - 32 });
+  // 넓이 — 오른쪽 끝(나가는 점 · 칸 끝)을 옮기고 뒤 블록들을 밈
+  const dw = W - r.w;
+  if (dw) {
+    if (n.kind === 'loop' && n.stop) {
+      try {
+        pe.setBounds(n.stop, { ...n.stop.rect, x: n.stop.rect.x + dw });
+      } catch { /* 그림에서 맞춤 */ }
+    }
+    growStructure(pe, n, dw, new Set([n.id]));
+  }
+  fitDown(pe, place.diagram, r.y + H);
+  pe.commit();
+  return { w: W, h: H };
 }
 
 /** 와이어가 지나갈 구조 중 펼친 스위치가 있으면 막음(EV3 Lab 은 탭 보기에서만 터널) */
