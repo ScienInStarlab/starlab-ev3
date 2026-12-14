@@ -504,6 +504,12 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       hit(pg, b, { kind: 'port', term: portTerm });
       g.append(pg);
     }
+    // 내 블록 — 띠에 블록 이름(흰 글자, 자리만큼 자르고 전체 이름은 말풍선)
+    if (info.myBlock && w >= 40) {
+      const portW = portPv && portTerm && pb.role !== 'index' ? Math.max(18, (portPv.wired ? 2 : portPv.text.length) * 6.5 + 8) + 6 : 0;
+      const room = w - 20 - portW - 4;
+      if (room >= 14) g.append(s('text', { class: 'blk-band-name', x: 20, y: 11.5 }, clip(info.myBlock, room / 10.5)));
+    }
     // 모드 단추(왼쪽) — 큰 그림 + 모드 이름 작게
     const drawIcon = (gx: number, gy: number, sz: number) => {
       const ig = s('g', { class: 'blk-icon', transform: `translate(${gx} ${gy}) scale(${sz / 32})` });

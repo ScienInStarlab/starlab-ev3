@@ -212,6 +212,7 @@ html.in-project #app { height: 100vh; }
 .blk.sel .blk-body { stroke: #111827 !important; stroke-width: 3.5; }
 .blk.blk-err .blk-body { stroke: #dc2626 !important; stroke-width: 4; stroke-dasharray: 6 3; }
 .blk-name { font-size: 10px; font-weight: 700; pointer-events: none; }
+.blk-band-name { font-size: 10.5px; font-weight: 800; fill: #fff; pointer-events: none; }
 .blk-icon { pointer-events: none; }
 .slot-lab { font-size: 9px; text-anchor: middle; font-weight: 700; pointer-events: none; fill: #4b5563; }
 .hit { cursor: pointer; }
