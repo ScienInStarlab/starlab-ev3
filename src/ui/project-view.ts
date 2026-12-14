@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { addStart, connectSeq, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
@@ -443,6 +443,15 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         setPicked(n);
         showStruct(n);
       },
+      onRenameLoop: (n) => {
+        setPicked(n);
+        showStruct(n);
+        const inp = detail.querySelector<HTMLInputElement>('.loop-rename');
+        if (inp) {
+          inp.focus();
+          inp.select();
+        }
+      },
       onDefaultCase: (sw, caseId) => {
         const keep = sw.id;
         edit(() => setDefaultCase(proj, current!, sw, caseId), () => redraw(keep));
@@ -526,10 +535,35 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     put(detail,
       h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, '흐름')),
       h('h2', {}, `반복${n.interrupt ? ' ' + n.interrupt : ''}`),
+      loopNameRow(n),
       h('p', { class: 'muted' }, '끝 조건은 루프 오른쪽 끝 블록을 눌러 바꿔요.'),
       h('h3', {}, '안에 블록 넣기'),
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => insert({ loopStart: n }, '루프 안 맨 앞에 넣을 블록') }, '＋ 루프 안 맨 앞에'),
       h('p', { class: 'hint' }, '위 테두리나 왼쪽 횟수 블록의 띠를 끌면 옮겨져요 · 🗑 삭제는 안의 블록까지 지워요'),
+    );
+  }
+
+  /** 루프 이름 칸 — Enter 나 '바꾸기'로 저장, Esc 는 되돌림 */
+  function loopNameRow(n: LoopNode): HTMLElement {
+    const keep = n.id;
+    const inp = h('input', { type: 'text', class: 'input input-sm loop-rename', maxlength: '30', value: n.interrupt ?? '', 'aria-label': '루프 이름' }) as HTMLInputElement;
+    const save = () => {
+      const v = inp.value.trim();
+      if (v === (n.interrupt ?? '')) return;
+      let moved = 0;
+      edit(() => { moved = renameLoop(proj, current!, n, v); }, () => {
+        redraw(keep);
+        say(moved ? `루프 이름을 '${v}'(으)로 바꿨어요 · 루프 끝내기 블록 ${moved}개도 함께` : `루프 이름을 '${v}'(으)로 바꿨어요`);
+      });
+    };
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') save();
+      else if (e.key === 'Escape') inp.value = n.interrupt ?? '';
+    });
+    return h('div', { class: 'name-row' },
+      h('label', { class: 'muted' }, '이름'),
+      inp,
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: save }, '바꾸기'),
     );
   }
 
