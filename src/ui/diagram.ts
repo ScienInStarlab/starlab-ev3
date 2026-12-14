@@ -132,6 +132,8 @@ export interface DiagramOptions {
   onOpenMyBlock(name: string): void;
   /** 루프 · 스위치 틀을 눌렀을 때 */
   onSelectStruct?(n: LoopNode | SwitchNode): void;
+  /** 루프 이름(반복 01)을 눌렀을 때 — 이름 바꾸기 */
+  onRenameLoop?(n: LoopNode): void;
   /** 스위치 칸 앞 동그라미를 눌러 기본 칸으로 */
   onDefaultCase?(sw: SwitchNode, caseId: string): void;
   /** 고치기 — 블록 · 틀을 끌어 옮기면(그림 단위) */
@@ -1051,9 +1053,24 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       ...L.loops.map((l) => ({ d: l.depth, f: () => {
         const { x, y, w, h: hh } = l.abs;
         const g = s('g', { class: 'frame' + (reach.has(l.node.id) ? '' : ' blk-loose'), transform: `translate(${x} ${y})` }, s('rect', { class: 'loop', x: 0, y: 0, width: w, height: hh, rx: 10 }), ...brackets(w, hh));
-        if (l.node.interrupt) g.append(s('text', { class: 'loop-name', x: 10, y: -4 }, `반복 ${l.node.interrupt}`));
         structTab(g, l.node, w);
         g.append(s('rect', { class: 'frame-grab', x: 10, y: -8, width: Math.max(0, w - 20), height: 20 }));
+        if (l.node.interrupt) {
+          const lbl = `반복 ${l.node.interrupt}`;
+          const t = s('text', { class: 'loop-name' + (opt.onRenameLoop ? ' loop-name-edit' : ''), x: 10, y: -4 }, lbl);
+          if (opt.onRenameLoop) {
+            t.append(s('title', {}, '눌러서 루프 이름 바꾸기'));
+            // 끌기(테두리 옮기기)로 넘어가지 않게
+            t.addEventListener('pointerdown', (e) => e.stopPropagation());
+            t.addEventListener('click', (e) => {
+              e.stopPropagation();
+              select(null);
+              selectStruct(l.node);
+              opt.onRenameLoop!(l.node);
+            });
+          }
+          g.append(t);
+        }
         frameClick(g, l.node);
         draggable(g, l.node, [x, y], 12);
         grip(g, l.node, w, hh);

@@ -552,3 +552,8 @@ html.in-project #app { height: 100vh; }
 .seq-drag { stroke-dasharray: 6 4; opacity: .85; pointer-events: none; }
 .seq-hot { fill: rgba(37, 99, 235, .08); stroke: #2563eb; stroke-width: 2; pointer-events: none; }
 .seq-zone { cursor: crosshair; }
+.loop-name-edit { cursor: text; }
+.loop-name-edit:hover { text-decoration: underline; }
+.name-row { display: flex; align-items: center; margin: 4px 0 10px; }
+.name-row > * + * { margin-left: 6px; }
+.name-row .input { flex: 1; min-width: 0; }

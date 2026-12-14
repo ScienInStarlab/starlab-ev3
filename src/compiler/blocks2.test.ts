@@ -1,6 +1,6 @@
 // 2순위 블록 — 블루투스 메시지 · 파일 · 바뀜 대기 · 블루투스 연결 (새 프로젝트에 블록을 넣어 컴파일 → 시험 VM)
 import { describe, expect, it } from 'vitest';
-import { addStart, connect, connectSeq, connectTunnel, snapNext, SPREAD, cutTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
+import { addStart, connect, connectSeq, renameLoop, connectTunnel, snapNext, SPREAD, cutTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
 import { walkBlocks } from '../ev3file/program';
 import type { Ev3Project, ProgramEntry } from '../ev3file/project';
 import { setParam } from '../ev3file/save';
@@ -412,5 +412,29 @@ describe('실행 순서 끌어 잇기 · 갈라져 함께 실행 · 붙은 블�
     // 다시 두 번 누르면 붙음
     expect(snapNext(proj, e, blk(e, st.id))).toBe(true);
     expect(blk(e, a).rect.x).toBe(ax);
+  });
+});
+
+describe('루프 이름 바꾸기', () => {
+  it('이름이 바뀌고 루프 끝내기 블록도 따라감, 같은 이름 · 빈 이름은 거절', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopAfterNumberIterations.vix' });
+    insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'loop', vix: 'StopAfterNumberIterations.vix' });
+    const loops = () => e.program!.root.nodes.filter((n) => n.kind === 'loop') as LoopNode[];
+    const [a, b] = loops();
+    expect(a.interrupt).toBe('01');
+    expect(b.interrupt).toBe('02');
+    const k = insertAt(proj, e, { loopStart: loops()[0] }, { kind: 'block', vix: 'ToggleInterrupt.vix' });
+    setParam(proj, e, blk(e, k).terms.find((t) => t.canon === 'InterruptName')!, '01');
+    expect(renameLoop(proj, e, loops()[0], '  바깥 루프 ')).toBe(1);
+    expect(loops()[0].interrupt).toBe('바깥 루프');
+    expect(blk(e, k).terms.find((t) => t.canon === 'InterruptName')!.value).toBe('바깥 루프');
+    expect(() => renameLoop(proj, e, loops()[1], '바깥 루프')).toThrow(/이미/);
+    expect(() => renameLoop(proj, e, loops()[1], '  ')).toThrow();
+    expect(renameLoop(proj, e, loops()[1], '02')).toBe(0);
+    const r = compileProgram(proj, e.file);
+    expect(r.errors).toEqual([]);
+    expect(new TextDecoder().decode(proj.files.get(e.file)!)).toContain('InterruptName="바깥 루프"');
   });
 });

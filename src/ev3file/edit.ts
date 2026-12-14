@@ -2,7 +2,7 @@
 // 원본 XML 글에 조각(patch)만 덧대고 다시 읽는다. 손대지 않은 부분의 글자는 그대로 남는다.
 import { allStdBlocks, lookupBlock, unescapeName, type StdBlockDef, type StdParamDef } from '../blocks/registry';
 import type { BlockNode, CaseDiagram, Diagram, LoopNode, Node, Program, SwitchNode, Term, TunnelNode, Wire } from '../model/types';
-import { parseProgram, xmlOf } from './program';
+import { parseProgram, walkBlocks, xmlOf } from './program';
 import type { Ev3Project, ProgramEntry } from './project';
 import { escAttr, startTags, tagEnd } from './save';
 
@@ -2167,6 +2167,39 @@ export function setCasePattern(proj: Ev3Project, entry: ProgramEntry, sw: Switch
   if (sw.cases.some((x) => x !== c && x.pattern === v)) throw new EditError('같은 값의 칸이 이미 있어요');
   pe.ed.setAttr(pe.el(c), 'Pattern', v);
   pe.commit();
+}
+
+/**
+ * 루프 이름 바꾸기 — EV3 Lab 의 '반복 01' 같은 이름(InterruptName).
+ * 같은 프로그램 안에서 옛 이름을 끝내던 '루프 끝내기' 블록(값으로 넣은 것)도 새 이름으로.
+ * 다른 루프와 같은 이름은 안 됨(어느 루프를 끝낼지 헷갈려서).
+ */
+export function renameLoop(proj: Ev3Project, entry: ProgramEntry, n: LoopNode, name: string): number {
+  const v = name.trim();
+  if (!v) throw new EditError('루프 이름을 넣어 주세요');
+  if (v.length > 30) throw new EditError('루프 이름은 30자까지예요');
+  if (/[\u0000-\u001f]/.test(v)) throw new EditError('이름에 쓸 수 없는 글자가 있어요');
+  const old = n.interrupt ?? '';
+  if (v === old) return 0;
+  const pe = new ProgramEdit(proj, entry);
+  if (pe.map.interrupts.has(v)) throw new EditError(`'${v}' 이름의 루프가 이미 있어요`);
+  pe.ed.setAttr(pe.el(n), 'InterruptName', v);
+  // 옛 이름의 다른 루프가 없을 때만 '루프 끝내기' 블록을 따라 바꿈
+  let moved = 0;
+  const others = [...pe.map.places.keys()].some((x) => x !== n && x.kind === 'loop' && x.interrupt === old);
+  if (old && !others && entry.program) {
+    for (const b of walkBlocks(entry.program.root)) {
+      if (!/ToggleInterrupt\.vix$/.test(b.target)) continue;
+      const t = b.terms.find((x) => x.canon === 'InterruptName');
+      if (!t || t.wire || t.value !== old) continue;
+      const cmt = xmlOf(t);
+      if (!cmt) continue;
+      pe.ed.setAttr(cmt, 'ConfiguredValue', v);
+      moved++;
+    }
+  }
+  pe.commit();
+  return moved;
 }
 
 /** 기본 칸(어느 칸에도 안 맞을 때 가는 칸) 정하기 */
