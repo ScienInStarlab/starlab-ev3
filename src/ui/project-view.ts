@@ -4,12 +4,12 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { addStart, connectTunnel, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { addStart, connectTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
 import type { Support } from '../support';
-import { diagramView, type DiagramView, FAMILY_COLOR, type SlotHit } from './diagram';
+import { diagramView, showCase, type DiagramView, FAMILY_COLOR, type SlotHit } from './diagram';
 import { add, h, put } from './dom';
 import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
@@ -484,6 +484,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       },
       onSlot: (b, what, at) => slot(b, what, at),
       onConnect: (src, st, dst, dt) => edit(() => wireConnect(proj, current!, src, st, dst, dt), () => redraw(dst.id)),
+      onResize: (n, w, h) => edit(() => { resizeStruct(proj, current!, n, w, h); }, () => redraw(n.id)),
+      onUnwire: (b, t) => edit(() => disconnect(proj, current!, b, t), () => redraw(b.id)),
       onTunnelConnect: (owner, tid, dst, dt) => edit(() => connectTunnel(proj, current!, owner, tid, dst, dt), () => redraw(dst.id)),
       onOpenMyBlock: (name) => {
         const t = proj.programs.find((x) => x.myBlock && x.name === name);
@@ -570,7 +572,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       return h('div', { class: 'case-row' },
         canEdit ? h('label', { class: 'case-def' }, radio) : null,
         val,
-        h('button', { type: 'button', class: 'btn btn-sm', title: '이 칸 맨 앞에 블록 넣기', onclick: () => insert({ caseStart: sw, caseId: c.id }, `'${label}' 칸 맨 앞에 넣을 블록`) }, '＋ 블록'),
+        h('button', { type: 'button', class: 'btn btn-sm', title: '이 칸 맨 앞에 블록 넣기', onclick: () => { showCase(current!.program!.name, sw.id, c.id); insert({ caseStart: sw, caseId: c.id }, `'${label}' 칸 맨 앞에 넣을 블록`); } }, '＋ 블록'),
         ...(del ? [del] : []),
       );
     });
@@ -593,7 +595,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       canEdit ? h('p', { class: 'hint' }, '● 동그라미를 찍은 칸이 기본 칸(default) — 어느 칸에도 맞지 않으면 그 칸을 실행해요.') : null,
       h('div', { class: 'case-list' }, ...rows),
       canEdit
-        ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => edit(() => addCase(proj, current!, sw), () => redraw(keep)) }, '＋ 칸 더하기')
+        ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => edit(() => addCase(proj, current!, sw), (id) => { if (typeof id === 'string') showCase(current!.program!.name, sw.id, id); redraw(keep); }) }, '＋ 칸 더하기')
         : h('p', { class: 'hint' }, '참/거짓 스위치는 칸이 두 개예요. 칸을 더하려면 조건을 색 · 숫자 같은 측정으로 바꿔 주세요.'),
       h('p', { class: 'hint' }, '위 테두리를 끌면 옮겨져요 · 🗑 삭제는 안의 블록까지 지워요'),
     );

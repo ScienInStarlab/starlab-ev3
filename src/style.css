@@ -540,3 +540,9 @@ html.in-project #app { height: 100vh; }
 .seg { display: flex; }
 .seg .btn { margin-right: 6px; }
 .seg .btn.on { background: #1f2937; color: #fff; opacity: 1; }
+
+/* 반복 · 스위치 크기 조절 */
+.frame-grip { cursor: nwse-resize; }
+.frame-grip path { fill: #9ca3af; }
+.frame-grip:hover path { fill: #2563eb; }
+.frame-resize { fill: none; stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
