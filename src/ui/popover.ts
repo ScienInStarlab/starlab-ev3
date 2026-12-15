@@ -278,3 +278,34 @@ export function modePopover(anchor: DOMRect, choices: StdBlockDef[], current: st
   close = popover(anchor, h('div', {}, h('div', { class: 'pop-title' }, L('모드', 'Mode')), body), 'pop-modebox');
   return true;
 }
+
+/** 변수 이름 — 그 꼴의 변수 목록에서 고르거나 새 변수를 추가 */
+export function varPopover(anchor: DOMRect, names: string[], current: string, onPick: (name: string) => void, onAdd: (name: string) => void): boolean {
+  let close = () => {};
+  const inp = h('input', { type: 'text', class: 'input input-sm', maxlength: '40', placeholder: L('새 변수 이름', 'New variable name'), 'aria-label': L('새 변수 이름', 'New variable name') }) as HTMLInputElement;
+  const add = () => {
+    const v = inp.value.trim();
+    if (!v) return inp.focus();
+    if (tryChange(onAdd, v)) close();
+  };
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') add();
+    e.stopPropagation();
+  });
+  const body = h('div', {},
+    h('div', { class: 'pop-title' }, L('변수', 'Variable')),
+    names.length
+      ? h('div', { class: 'pop-vars' }, ...names.map((n) => h('button', {
+          type: 'button',
+          class: 'pop-var' + (n === current ? ' on' : ''),
+          onclick: () => {
+            if (n === current || tryChange(onPick, n)) close();
+          },
+        }, n)))
+      : h('p', { class: 'pop-empty' }, L('아직 이 꼴의 변수가 없어요', 'No variables of this type yet')),
+    h('div', { class: 'pop-varadd' }, inp, h('button', { type: 'button', class: 'btn btn-sm', onclick: add }, L('＋ 추가', '＋ Add'))),
+  );
+  close = popover(anchor, body, 'pop-varbox');
+  if (!names.length) inp.focus();
+  return true;
+}

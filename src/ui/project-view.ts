@@ -5,7 +5,7 @@ import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type Su
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
 import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, insertLoose, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
-import { addProgram, ev3NameOk, renameProgram, renameProject } from '../ev3file/template';
+import { addProgram, addVariable, ev3NameOk, renameProgram, renameProject, varNamesOf, varTypeOfVix } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
 import type { Support } from '../support';
@@ -13,7 +13,7 @@ import { diagramView, showCase, type DiagramView, FAMILY_COLOR, type SlotHit } f
 import { add, h, put } from './dom';
 import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
-import { modePopover, portPopover, valuePopover } from './popover';
+import { modePopover, portPopover, valuePopover, varPopover } from './popover';
 import { portPanel } from './port-panel';
 import { saveProject, setParam } from '../ev3file/save';
 import { L } from '../i18n';
@@ -466,6 +466,13 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     }));
   const section = (name: string, n: number, body: HTMLElement | null, open = true) =>
     n ? h('details', { class: 'sec', open }, h('summary', {}, `${name} `, h('span', { class: 'count' }, String(n))), body) : null;
+  /** 변수 목록 — 블록에서 새 변수를 추가하면 다시 그림 */
+  const varsBox = h('div', { class: 'vars-box' });
+  function refreshVars() {
+    put(varsBox, section(L('변수', 'Variables'), proj.variables.length,
+      h('ul', { class: 'list plain' }, ...proj.variables.map((v) => h('li', {}, h('span', {}, v.name), h('span', { class: 'muted' }, VAR_TYPE[v.type] ?? v.type))))));
+  }
+  refreshVars();
   add(side, 
     h('div', { class: 'proj-head' },
       h('div', { class: 'proj-btns' },
@@ -503,8 +510,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       }
     } }, L('＋ 새 프로그램', '＋ New program')),
     section(L('내 블록', 'My Blocks'), blocks.length, listOf(blocks)),
-    section(L('변수', 'Variables'), proj.variables.length,
-      h('ul', { class: 'list plain' }, ...proj.variables.map((v) => h('li', {}, h('span', {}, v.name), h('span', { class: 'muted' }, VAR_TYPE[v.type] ?? v.type))))),
+    varsBox,
     section(L('소리 파일', 'Sound files'), proj.sounds.length, h('ul', { class: 'list plain' }, ...proj.sounds.map((n) => h('li', {}, n))), false),
     section(L('그림 파일', 'Image files'), proj.images.length, h('ul', { class: 'list plain' }, ...proj.images.map((n) => h('li', {}, n))), false),
     section(L('그 밖의 파일 (그대로 둠)', 'Other files (kept as is)'), proj.others.length, h('ul', { class: 'list plain' }, ...proj.others.map((n) => h('li', { class: 'muted' }, n))), false),
@@ -539,7 +545,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       ins.length ? h('h3', {}, L('설정 값', 'Settings')) : null,
       ins.length ? h('table', { class: 'ptable' }, ...ins.map((p) => {
         const t = b.terms.find((x) => x.param && x.id === p.id);
-        const ed = t && current ? paramEditor(p, t, (v) => {
+        const vty = info.def?.group === 'Variable' && t && t.id === 'name' ? varTypeOfVix(b.target) : null;
+        const ed = vty && t && current && !p.wired ? varSelect(b, t, vty) : t && current ? paramEditor(p, t, (v) => {
           setParam(proj, current!, t, v);
           dv?.refresh();
           showDirty();
@@ -655,6 +662,38 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     setPicked(null);
   }
 
+  /** 오른쪽 칸의 변수 고르기 — 그 꼴의 변수 + 맨 아래 '새 변수 추가' */
+  function varSelect(b: BlockNode, t: Term, ty: string): HTMLElement {
+    const keep = b.id;
+    const names = varNamesOf(proj, ty);
+    const cur = t.value ?? '';
+    const NEW = '\u0000new';
+    const opts: [string, string][] = names.map((n) => [n, n]);
+    if (cur && !names.includes(cur)) opts.unshift([cur, cur]);
+    if (!cur) opts.unshift(['', L('— 변수 고르기 —', '— Pick a variable —')]);
+    opts.push([NEW, L('＋ 새 변수 추가…', '＋ Add a new variable…')]);
+    const sel = h('select', { class: 'input input-sm pe' }, ...opts.map(([v, l]) => h('option', { value: v, selected: v === cur }, l))) as HTMLSelectElement;
+    sel.addEventListener('change', () => {
+      const v = sel.value;
+      if (v === cur) return;
+      if (v === NEW) {
+        const name = prompt(L('새 변수 이름', 'New variable name'), '');
+        if (!name || !name.trim()) {
+          sel.value = cur;
+          return;
+        }
+        edit(() => {
+          const n = addVariable(proj, name, ty);
+          setParam(proj, current!, t, n);
+        }, () => { redraw(keep); refreshVars(); });
+        return;
+      }
+      if (!v) return;
+      edit(() => setParam(proj, current!, t, v), () => redraw(keep));
+    });
+    return sel;
+  }
+
   /** 블록 위 칸을 눌렀을 때 — 그 자리에 작은 창 */
   function slot(b: BlockNode, what: SlotHit, at: DOMRect) {
     if (!current?.program) return;
@@ -669,6 +708,15 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     const pv = paramViews(b).find((x) => x.id === t.id);
     if (!pv) return;
     const set = (v: string) => edit(() => setParam(proj, current!, t, v), () => redraw(keep));
+    if (what.kind === 'var') {
+      const ty = varTypeOfVix(b.target);
+      if (!ty) return;
+      varPopover(at, varNamesOf(proj, ty), t.value ?? '', set, (name) => edit(() => {
+        const n = addVariable(proj, name, ty);
+        setParam(proj, current!, t, n);
+      }, () => { redraw(keep); refreshVars(); }));
+      return;
+    }
     if (what.kind === 'port') {
       if (!portPopover(at, t.value ?? '', set)) say(pv.wired ? L('와이어로 정하는 포트예요', 'This port is set by a wire') : L('이 포트는 바꿀 수 없어요', 'This port cannot be changed'));
       return;

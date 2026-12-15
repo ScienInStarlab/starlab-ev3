@@ -3,7 +3,9 @@
 import { L } from '../i18n';
 import { buildProject, type Ev3Project, type ProgramEntry } from './project';
 import { escAttr } from './save';
-import { escapeName } from './edit';
+import { escapeName, varNamesOf, varTypeOfVix } from './edit';
+
+export { varNamesOf, varTypeOfVix };
 
 const BOM = '﻿';
 const SEQ_T = 'NationalInstruments:SourceModel:DataTypes:X3SequenceWireDataType';
@@ -189,4 +191,38 @@ export function renameProgram(proj: Ev3Project, entry: ProgramEntry, name: strin
   proj.programs = rebuilt.programs;
   proj.dirty = true;
   return proj.programs.find((e) => e.file === to)!;
+}
+
+// ───────────────────────── 변수 ─────────────────────────
+
+const escX = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** 새 변수 — Project.lvprojx 의 변수 목록(NamedGlobalData)에 넣음. 넣은 이름을 돌려줌 */
+export function addVariable(proj: Ev3Project, name: string, type: string): string {
+  const n = name.trim();
+  if (!n) throw new Error(L('변수 이름을 넣어 주세요', 'Please enter a variable name'));
+  if (/["<>&\\/:*?|]/.test(n) || n.length > 40) throw new Error(L('변수 이름에 쓸 수 없는 글자가 있어요 (" < > & \\ / : * ? | 빼고, 40자까지)', 'The variable name has characters that are not allowed (no " < > & \\ / : * ? |, up to 40 characters)'));
+  if (proj.variables.some((v) => v.name === n && v.type === type)) return n;
+  const line = `<Datum Name="${escX(n)}" Kind="Variable" Type="${escX(type)}" />`;
+  const lv = proj.files.get('Project.lvprojx');
+  if (lv) {
+    const t = new TextDecoder().decode(lv);
+    let out: string;
+    const open = /<NamedGlobalData\b[^>]*?\/>/.exec(t);
+    if (open) out = t.slice(0, open.index) + open[0].replace(/\s*\/>$/, '>') + line + '</NamedGlobalData>' + t.slice(open.index + open[0].length);
+    else {
+      const at = t.indexOf('</NamedGlobalData>');
+      if (at >= 0) out = t.slice(0, at) + line + t.slice(at);
+      else {
+        const ps = t.indexOf('<ProjectSettings>');
+        if (ps < 0) throw new Error(L('Project.lvprojx 를 고칠 수 없어요', "Can't update Project.lvprojx"));
+        const k = ps + '<ProjectSettings>'.length;
+        out = t.slice(0, k) + '<NamedGlobalData xmlns="http://www.ni.com/X3NamedGlobalData.xsd">' + line + '</NamedGlobalData>' + t.slice(k);
+      }
+    }
+    proj.files.set('Project.lvprojx', enc.encode(out));
+  }
+  proj.variables.push({ name: n, type });
+  proj.dirty = true;
+  return n;
 }
