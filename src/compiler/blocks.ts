@@ -162,6 +162,22 @@ const siRead =
     readSI(u, n, mode)[0];
 
 // 모터 회전 센서
+/**
+ * 모터가 끝날 때까지 기다림. 데이지체인 브릭(층 1~3)은 펌웨어 OUTPUT_READY 가 바쁨 값을 버려서(lms2012 c_output.c
+ * cOutputReady 의 `Bits = 0;`) 기다리지 않음 → OUTPUT_TEST(이건 데이지 바쁨을 읽음)를 되풀이.
+ */
+function motorWait(u: Unit, p: { layer: number; nos: Arg }): void {
+  if (p.layer === 0) {
+    u.c.op('OUTPUT_READY', 0, p.nos);
+    return;
+  }
+  const busy = u.tmp('B');
+  const top = u.c.label();
+  u.c.mark(top);
+  u.c.op('OUTPUT_TEST', p.layer, p.nos, busy);
+  u.c.op('JR_TRUE', busy, { lab: top });
+}
+
 function rotPort(u: Unit, n: BlockNode): { layer: number; no: Arg; nos: Arg } {
   return u.port(n, 'MotorPort');
 }
@@ -289,7 +305,7 @@ function motor(kind: 'on' | 'deg' | 'rot' | 'time' | 'stop'): Emitter {
         const ms = msOf(u, n);
         skipZero(u, ms, () => {
           c.op('OUTPUT_TIME_SPEED', p.layer, p.nos, toB(u, speed), 0, ms, 0, brake(u, n));
-          c.op('OUTPUT_READY', p.layer, p.nos);
+          motorWait(u, p);
         });
         return;
       }
@@ -299,7 +315,7 @@ function motor(kind: 'on' | 'deg' | 'rot' | 'time' | 'stop'): Emitter {
       const steps = toW(u, deg);
       skipZero(u, steps, () => {
         c.op('OUTPUT_STEP_SPEED', p.layer, p.nos, toB(u, speed), 0, steps, 0, brake(u, n));
-        c.op('OUTPUT_READY', p.layer, p.nos);
+        motorWait(u, p);
       });
     },
   };
@@ -375,7 +391,7 @@ function syncRun(
     const ms = msOf(u, n);
     skipZero(u, ms, () => {
       c.op('OUTPUT_TIME_SYNC', p.layer, p.nos, toB(u, speed), turn, ms, brake(u, n));
-      c.op('OUTPUT_READY', p.layer, p.nos);
+      motorWait(u, p);
     });
     return;
   }
@@ -385,7 +401,7 @@ function syncRun(
   const steps = toW(u, deg);
   skipZero(u, steps, () => {
     c.op('OUTPUT_STEP_SYNC', p.layer, p.nos, toB(u, speed), turn, steps, brake(u, n));
-    c.op('OUTPUT_READY', p.layer, p.nos);
+    motorWait(u, p);
   });
 }
 

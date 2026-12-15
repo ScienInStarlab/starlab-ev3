@@ -502,11 +502,23 @@ describe('데이지체인 — 포트의 브릭 번호가 모터 명령의 층으
     const res = compileProgram(proj, e.file);
     expect(res.errors).toEqual([]);
     const vm = new Vm(res.rbf!);
+    // 모터마다 300ms 도는 것처럼 — 어느 브릭이든 시작한 뒤 300ms 동안 바쁨
+    const since = new Map<string, number>();
+    vm.io = { hw: () => undefined, busy: (name: string, a: (number | string)[]) => {
+      if (name !== 'OUTPUT_READY') return false;
+      const k = `${a[0]}:${a[1]}`;
+      if (!since.has(k)) since.set(k, vm.now);
+      return vm.now - since.get(k)! < 300;
+    } } as never;
     vm.run(200000);
     const firsts = vm.outputs.filter((o) => o.name !== 'OUTPUT_READY');
     const layers = (nos: number) => [...new Set(firsts.filter((o) => o.nos === nos).map((o) => o.layer))];
     expect(layers(2)).toEqual([1]); // B
     expect(layers(9)).toEqual([3]); // A+D
     expect(layers(4)).toEqual([0]); // C
+    // 브릭 2 모터가 끝난 뒤에 다음 블록 (펌웨어 OUTPUT_READY 는 데이지 브릭을 기다리지 않아 OUTPUT_TEST 되풀이)
+    const t1 = firsts.find((o) => o.layer === 1)!.t;
+    const t3 = firsts.find((o) => o.layer === 3)!.t;
+    expect(t3).toBeGreaterThan(t1 + 100);
   });
 });

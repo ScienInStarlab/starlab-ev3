@@ -5,7 +5,7 @@ import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type Su
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
 import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, insertLoose, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
-import { addProgram } from '../ev3file/template';
+import { addProgram, renameProgram, renameProject } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
 import type { Support } from '../support';
@@ -191,7 +191,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
 
   let current: ProgramEntry | undefined;
   let dv: DiagramView | null = null;
-  const fileLabel = h('div', { class: 'proj-file' }, proj.fileName);
+  const fileLabel = h('div', { class: 'proj-file' }, proj.fileName + (proj.dirty ? ' · 저장 안 함' : ''));
   const saveBtn = h('button', { type: 'button', class: 'btn btn-sm btn-save', title: '.ev3 파일로 저장 (⌘/Ctrl + S)' }, '💾 저장') as HTMLButtonElement;
   const guard = (e: BeforeUnloadEvent) => {
     if (!proj.dirty) return;
@@ -402,6 +402,19 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
           h('span', { class: 'item-name' }, e.name),
           e.error ? h('span', { class: 'tag tag-err' }, '열 수 없음') : st && st.supported < st.total ? h('span', { class: 'tag tag-warn' }, `미지원 ${st.total - st.supported}`) : null,
         ),
+        e.myBlock ? null : h('button', { type: 'button', class: 'rename-btn', title: '이름 바꾸기', 'aria-label': `${e.name} 이름 바꾸기`, onclick: () => {
+          const name = prompt('프로그램 이름', e.name);
+          if (!name || name.trim() === e.name) return;
+          try {
+            const wasCurrent = current === e;
+            const ne = renameProgram(proj, e, name);
+            window.removeEventListener('beforeunload', guard);
+            const go = wasCurrent || !current ? ne.file : current.file;
+            if (opts.reopen) opts.reopen(go);
+          } catch (err) {
+            say((err as Error).message);
+          }
+        } }, '✎'),
       );
       items.set(e, li);
       return li;
@@ -414,7 +427,20 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         h('button', { type: 'button', class: 'btn btn-sm btn-ghost back', onclick: () => { if (!proj.dirty || confirm('저장하지 않은 수정이 있어요. 그래도 나갈까요?')) { window.removeEventListener('beforeunload', guard); onClose(); } } }, '← 처음으로'),
         saveBtn,
       ),
-      h('h1', { class: 'proj-title', title: proj.fileName }, proj.title),
+      h('div', { class: 'proj-title-row' },
+        h('h1', { class: 'proj-title', title: proj.fileName }, proj.title),
+        h('button', { type: 'button', class: 'rename-btn', title: '프로젝트 이름 바꾸기', 'aria-label': '프로젝트 이름 바꾸기', onclick: () => {
+          const name = prompt('프로젝트 이름 (저장할 파일 이름도 바뀌어요)', proj.title);
+          if (!name || name.trim() === proj.title) return;
+          try {
+            renameProject(proj, name);
+            window.removeEventListener('beforeunload', guard);
+            if (opts.reopen) opts.reopen(current?.file ?? '');
+          } catch (err) {
+            say((err as Error).message);
+          }
+        } }, '✎'),
+      ),
       fileLabel,
     ),
     statBox(all, '이 프로젝트 지원률'),
