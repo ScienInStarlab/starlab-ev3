@@ -560,7 +560,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       onMove: (n, dx, dy) => edit(() => moveNode(proj, current!, n, dx, dy)),
       onMoveMany: (ns, dx, dy) => many(ns.map((n) => n.id), (n) => moveNode(proj, current!, n, dx, dy)),
       onDeleteMany: (ns) => many(ns.filter((n) => !(n.kind === 'block' && n.tag === 'StartBlock')).map((n) => n.id), (n) => deleteNode(proj, current!, n)),
-      onCutWire: (id) => edit(() => cutWire(proj, current!, id)),
+      onCutWire: (id, rear) => edit(() => cutWire(proj, current!, id, rear)),
       onSnapPrev: (n) => {
         let same = false;
         edit(() => {

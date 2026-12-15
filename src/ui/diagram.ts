@@ -150,7 +150,8 @@ export interface DiagramOptions {
   /** 오른쪽 홈에서 끌어 다른 블록에 놓음 — 실행 순서 잇기(이미 나가는 선이 있으면 갈라져 병렬) */
   onSeqConnect?(a: Node, b: Node): void;
   /** 실행 순서 선 끊기 */
-  onCutWire?(wireId: string): void;
+  /** rear = 갈라진 선에서 끊을 가지의 뒤 블록(없으면 선 전체) */
+  onCutWire?(wireId: string, rear?: Node): void;
   /** 뒤 블록 n 은 그대로, 앞 블록들을 그 왼쪽에 붙임 */
   onSnapPrev?(n: Node): void;
   /** 출력 칸에서 끌어 입력 칸에 놓음 — 데이터 와이어 잇기 */
@@ -214,7 +215,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   /** 시작 블록에서 닿는 노드 — 닿지 않으면 흐리게(실행되지 않음) */
   let reach = new Set<string>();
   // 실행 순서 선 고르기 · 끊기
-  let wirePicked: { id: string; el: SVGElement } | null = null;
+  let wirePicked: { id: string; el: SVGElement; rear?: Node } | null = null;
   const cutBtn = document.createElement('button');
   cutBtn.type = 'button';
   cutBtn.className = 'btn btn-sm cut-btn';
@@ -225,20 +226,21 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   cutBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     const id = wirePicked?.id;
+    const rear = wirePicked?.rear;
     unpickWire();
-    if (id) opt.onCutWire?.(id);
+    if (id) opt.onCutWire?.(id, rear);
   });
   function unpickWire() {
     wirePicked?.el.classList.remove('sel');
     wirePicked = null;
     cutBtn.style.display = 'none';
   }
-  function pickWire(id: string, el: SVGElement, e: MouseEvent) {
+  function pickWire(id: string, el: SVGElement, e: MouseEvent, rear?: Node) {
     unpickWire();
     select(null);
     selectStruct(null);
     opt.onSelect(null);
-    wirePicked = { id, el };
+    wirePicked = { id, el, rear };
     el.classList.add('sel');
     const r = wrap.getBoundingClientRect();
     cutBtn.style.left = `${e.clientX - r.left + 8}px`;
@@ -940,7 +942,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       hot?.remove();
       void at;
       if (pulled && target && front) opt.onSeqConnect!(front, target.n);
-      else if (pulled) opt.onCutWire!(wireId);
+      else if (pulled) opt.onCutWire!(wireId, rear);
     };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
@@ -1102,15 +1104,19 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const d = w.lines.map((l) => 'M' + l.map((p) => `${p[0]} ${p[1]}`).join(' L')).join(' ');
       if (!d) continue;
       if (w.seq && !w.unresolved) {
+        // 갈라진 실행 순서는 가지(line)마다 뒤 블록이 따로 — 가지마다 끝 점 · 플러그
         const first = w.lines[0]?.[0];
-        const lastL = w.lines[w.lines.length - 1];
-        const last = lastL?.[lastL.length - 1];
-        for (const pt of [first, last]) if (pt) joints.append(s('circle', { class: 'seq-joint', cx: pt[0], cy: pt[1], r: 6.5 }));
-        // 뒤 블록 쪽 점 — 플러그처럼 잡아 끌었다 놓으면 연결이 끊어짐,
-        // 연결선이 보이면(떨어져 있으면) 두 번 누르면 앞 블록들이 와서 붙음
-        const len = w.lines.reduce((n0, l) => n0 + l.slice(1).reduce((m, q, i) => m + Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), 0), 0);
-        const rear = last ? rearOf(w.id, last) : undefined;
-        if (rear && last && first && (opt.onCutWire || opt.onSnapPrev)) {
+        if (first) joints.append(s('circle', { class: 'seq-joint', cx: first[0], cy: first[1], r: 6.5 }));
+        for (const ln of w.lines) {
+          const last = ln[ln.length - 1];
+          if (!last) continue;
+          joints.append(s('circle', { class: 'seq-joint', cx: last[0], cy: last[1], r: 6.5 }));
+          // 뒤 블록 쪽 점 — 플러그처럼 잡아 끌었다 놓으면 연결이 끊어짐,
+          // 연결선이 보이면(떨어져 있으면) 두 번 누르면 앞 블록들이 와서 붙음
+          const len = ln.slice(1).reduce((m, q, i) => m + Math.hypot(q[0] - ln[i][0], q[1] - ln[i][1]), 0);
+          const rear = rearOf(w.id, last);
+          if (!(rear && first && (opt.onCutWire || opt.onSnapPrev))) continue;
+          const lfirst = ln[0];
           const hit = s('circle', { class: 'seq-joint-hit', cx: last[0], cy: last[1], r: 11 });
           hit.append(s('title', {}, (len > 4 ? '두 번 누르면 앞 블록들이 와서 붙어요' : '두 번 누르면 두 블록 사이가 벌어져요') + ' · 빈 곳에 끌어 놓으면 연결이 끊어지고, 다른 블록 위에 놓으면 갈라져 함께 실행돼요'));
           hit.addEventListener('click', (e) => e.stopPropagation());
@@ -1125,23 +1131,27 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
           hit.addEventListener('pointerdown', (e) => {
             e.stopPropagation();
             if (e.button !== 0 || !opt.onCutWire) return;
-            unplug(e, w.id, first, last, rear);
+            unplug(e, w.id, lfirst, last, rear);
           });
           joints.append(hit);
         }
       }
       if (w.seq) {
-        const vis = s('path', { class: 'wire-seq', d, 'data-w': w.id });
-        wiresG.append(vis);
-        if (opt.onCutWire) {
-          const hp = s('path', { class: 'wire-hit', d });
-          hp.append(s('title', {}, '누르면 이 선을 끊을 수 있어요'));
-          hp.addEventListener('pointerdown', (e) => e.stopPropagation());
-          hp.addEventListener('click', (e) => {
-            e.stopPropagation();
-            pickWire(w.id, vis, e as MouseEvent);
-          });
-          wiresG.append(hp);
+        // 갈라진 선은 가지마다 따로 그려 누른 가지만 끊음
+        const parts = w.lines.length > 1 && !w.unresolved ? w.lines.map((ln) => ({ d: 'M' + ln.map((p) => `${p[0]} ${p[1]}`).join(' L'), rear: rearOf(w.id, ln[ln.length - 1]) })) : [{ d, rear: undefined as Node | undefined }];
+        for (const part of parts) {
+          const vis = s('path', { class: 'wire-seq', d: part.d, 'data-w': w.id });
+          wiresG.append(vis);
+          if (opt.onCutWire) {
+            const hp = s('path', { class: 'wire-hit', d: part.d });
+            hp.append(s('title', {}, '누르면 이 선을 끊을 수 있어요'));
+            hp.addEventListener('pointerdown', (e) => e.stopPropagation());
+            hp.addEventListener('click', (e) => {
+              e.stopPropagation();
+              pickWire(w.id, vis, e as MouseEvent, part.rear);
+            });
+            wiresG.append(hp);
+          }
         }
       }
       else {
