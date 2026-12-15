@@ -301,6 +301,27 @@ describe('시작 블록 여럿 = 동시에 실행(EV3 Lab 멀티태스킹)', () 
     expect(left.length).toBe(1);
     expect(() => deleteNode(proj, e, left[0])).toThrow();
   });
+
+  it('시작 블록을 눌러 실행 = 그 시작 블록 줄만', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const first = e.program!.root.nodes.find((n) => n.kind === 'block' && n.tag === 'StartBlock')!;
+    const a = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, a).terms.find((t) => t.id === 'Message Title')!, 'a');
+    const st = addStart(proj, e);
+    const b = insertAfter(proj, e, blk(e, st), { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, b).terms.find((t) => t.id === 'Message Title')!, 'b');
+    const sentBy = (only: string) => {
+      const res = compileProgram(proj, e.file, only);
+      expect(res.errors).toEqual([]);
+      const vm = new Vm(res.rbf!);
+      vm.run(20000);
+      return vm.sent.map((x) => x.name);
+    };
+    expect(sentBy(st)).toEqual(['b']);
+    expect(sentBy(first.id)).toEqual(['a']);
+    expect(compileProgram(proj, e.file, 'nope').errors[0].text).toMatch(/찾지 못했어요/);
+  });
 });
 
 describe('반복 · 스위치 크기 · 터널 와이어 끊기', () => {

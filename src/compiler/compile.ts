@@ -773,7 +773,7 @@ export class Compiler {
   }
 
   /** 프로그램 하나 컴파일 */
-  compile(entry: ProgramEntry): CompileResult {
+  compile(entry: ProgramEntry, onlyStart?: string): CompileResult {
     const res: CompileResult = { errors: this.errors, warnings: this.warnings, files: [], myBlocks: [] };
     if (!entry.program) {
       this.errors.push({ program: entry.file, text: entry.error ?? '프로그램을 읽지 못했어요' });
@@ -785,8 +785,11 @@ export class Compiler {
     const main: ObjDef = { kind: 'thread', code: body, locals: 0 };
     this.objs.push(main);
     const u = new Unit(this, entry, g, body);
-    const starts = entry.program.root.nodes.filter((x): x is BlockNode => x.kind === 'block' && /StartBlockTest$/.test(x.target));
-    if (!starts.length) this.errors.push({ program: entry.file, text: '시작 블록이 없어요' });
+    let starts = entry.program.root.nodes.filter((x): x is BlockNode => x.kind === 'block' && /StartBlockTest$/.test(x.target));
+    if (onlyStart) {
+      starts = starts.filter((x) => x.id === onlyStart);
+      if (!starts.length) this.errors.push({ program: entry.file, text: '누른 시작 블록을 찾지 못했어요' });
+    } else if (!starts.length) this.errors.push({ program: entry.file, text: '시작 블록이 없어요' });
     // 타이머는 프로그램 시작 때 모두 0
     this.timer(1);
     try {
@@ -839,10 +842,11 @@ function* walkAll(d: Diagram): Generator<LoopNode | SwitchNode | BlockNode> {
 }
 
 /** 프로젝트의 프로그램 하나 → .rbf */
-export function compileProgram(proj: Ev3Project, file: string): CompileResult {
+/** onlyStart: 그 시작 블록(id)의 줄만 — 시작 블록을 눌러 실행할 때(EV3 Lab 처럼) */
+export function compileProgram(proj: Ev3Project, file: string, onlyStart?: string): CompileResult {
   const e = proj.programs.find((p) => p.file === file || p.name === file);
   if (!e) return { errors: [{ program: file, text: '프로그램을 찾지 못했어요' }], warnings: [], files: [], myBlocks: [] };
-  return new Compiler(proj).compile(e);
+  return new Compiler(proj).compile(e, onlyStart);
 }
 
 export type { Step };

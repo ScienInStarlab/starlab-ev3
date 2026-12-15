@@ -30,6 +30,8 @@ export interface RunPanel {
   el: HTMLElement;
   /** 프로그램을 바꿔 열 때 */
   refresh(): void;
+  /** 시작 블록 하나의 줄만 다운로드 후 실행 */
+  runStart(startId: string): void;
   dispose(): void;
 }
 
@@ -105,15 +107,20 @@ export function runPanel(o: RunPanelOptions): RunPanel {
   runBtn.addEventListener('click', () => go(true));
   dlBtn.addEventListener('click', () => go(false));
 
-  /** run = 다운로드 후 실행, 아니면 다운로드만 */
-  async function go(run: boolean) {
+  /** run = 다운로드 후 실행, 아니면 다운로드만 · onlyStart = 그 시작 블록 줄만 */
+  async function go(run: boolean, onlyStart?: string) {
     const e = o.current();
     if (!e?.program || busy) return;
+    if (e.myBlock) {
+      o.toast('내 블록은 그것을 쓰는 프로그램 안에서 실행돼요.');
+      return;
+    }
+    const part = onlyStart && e.program.root.nodes.filter((x) => x.kind === 'block' && x.tag === 'StartBlock').length > 1 ? ' (누른 시작 블록만)' : '';
     busy = true;
     refresh();
     try {
       say('컴파일하는 중…', 'busy');
-      const res = compileProgram(o.proj, e.file);
+      const res = compileProgram(o.proj, e.file, onlyStart);
       o.onProblems(res.errors);
       if (!res.rbf) {
         say(`고칠 곳 ${res.errors.length}개`, 'err');
@@ -156,9 +163,10 @@ export function runPanel(o: RunPanelOptions): RunPanel {
         );
         return;
       }
-      say(`실행 중 · ${plan.rbfPath.replace('../prjs/', '')}`, 'ok');
+      say(`실행 중${part} · ${plan.rbfPath.replace('../prjs/', '')}`, 'ok');
       o.showDetail(
-        h('h2', {}, '실행 중이에요'),
+        h('h2', {}, '실행 중이에요' + part),
+        part ? h('p', { class: 'hint' }, '다른 시작 블록 줄은 이번엔 돌지 않아요. 브릭에 저장된 파일도 이 줄만 들어 있어요 — 전체를 보내려면 ▶ 다운로드 후 실행.') : null,
         h('p', { class: 'muted' }, `브릭의 ${plan.rbfPath.replace('../prjs/', '')} 에 저장했어요. 다음엔 브릭 메뉴에서도 실행할 수 있어요.`),
         res.warnings.length ? h('ul', { class: 'errs warn-list' }, ...res.warnings.map((w) => h('li', {}, w.text))) : null,
         h('p', { class: 'hint' }, '멈추려면 ■ 멈춤, 또는 브릭의 뒤로 버튼.'),
@@ -259,6 +267,6 @@ export function runPanel(o: RunPanelOptions): RunPanel {
   }
 
   refresh();
-  return { el, refresh, dispose };
+  return { el, refresh, dispose, runStart: (id) => void go(true, id) };
 }
 
