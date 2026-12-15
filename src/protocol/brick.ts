@@ -98,7 +98,7 @@ export class Brick {
     return this.queue(async () => readSystem(await this.t.send(system(this.next(), cmd, payload), timeoutMs)));
   }
 
-  async info(): Promise<BrickInfo> {
+  async info(timeoutMs?: number): Promise<BrickInfo> {
     // 이름 32 · 펌웨어 16 · 배터리 % 1 · 전압 4 바이트
     const d = await this.run(
       [
@@ -108,6 +108,7 @@ export class Brick {
         op.UI_READ, ...lc0(sub.GET_VBATT), ...gv(49),
       ],
       53,
+      timeoutMs,
     );
     return {
       name: cText(d.subarray(0, 32)),

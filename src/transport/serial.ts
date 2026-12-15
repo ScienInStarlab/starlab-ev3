@@ -18,7 +18,10 @@ export async function connectBluetooth(): Promise<Transport> {
     if ((e as Error).name === 'NotFoundError') throw new TransportError('포트를 고르지 않았어요.');
     throw e;
   }
+  const info = port.getInfo?.() ?? {};
+  log(info.bluetoothServiceClassId ? `고른 포트: 블루투스 기기 (${String(info.bluetoothServiceClassId)})` : '고른 포트: 시리얼 포트(cu.…)');
   await openWithRetry(port);
+  log('블루투스 포트 열림 — 브릭에게 물어봄');
   return serialTransport(port);
 }
 
