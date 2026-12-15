@@ -588,3 +588,12 @@ html.in-project #app { height: 100vh; }
 .stage { position: relative; }
 .layer-seg { margin: 0 12px; }
 .pp-layer { width: auto; height: 26px; padding: 0 6px; font-size: 12px; }
+/* 이름 바꾸기 ✎ */
+.proj-title-row { display: flex; align-items: center; }
+.proj-title-row .proj-title { flex: 1 1 auto; min-width: 0; }
+.list li { position: relative; }
+.rename-btn { flex: none; border: 0; background: none; color: #6b7280; cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 4px; }
+.rename-btn:hover { background: #eef2f7; color: #111827; }
+.list li .rename-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); opacity: 0; }
+.list li:hover .rename-btn, .list li .rename-btn:focus { opacity: 1; }
+@media (hover: none) { .list li .rename-btn { opacity: 1; } }

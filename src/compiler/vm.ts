@@ -73,7 +73,7 @@ export class Vm {
   /** 보낸 메시지(시험에서 확인) */
   sent: { brick: string; name: string; v: number | string }[] = [];
   /** 모터 명령 기록 — 이름 · 브릭 층(0 = 연결한 브릭, 1~3 = 데이지체인) · 포트 비트 */
-  outputs: { name: string; layer: number; nos: number }[] = [];
+  outputs: { name: string; layer: number; nos: number; t: number }[] = [];
   /** 파일(이름 → 내용) · 열린 핸들 */
   files = new Map<string, string>();
   private fh = new Map<number, { name: string; pos: number; write: boolean }>();
@@ -219,7 +219,7 @@ export class Vm {
     const F = (i: number) => this.float(f, P[i]);
     const I = (i: number, ty = 'w') => this.int(f, P[i], ty);
     const n = ins.name;
-    if (/^OUTPUT_(SPEED|POWER|START|STOP|TIME_SPEED|STEP_SPEED|TIME_SYNC|STEP_SYNC|TIME_POWER|STEP_POWER|CLR_COUNT|RESET)$/.test(n)) this.outputs.push({ name: n, layer: I(0, 'b'), nos: I(1, 'b') });
+    if (/^OUTPUT_(SPEED|POWER|START|STOP|TIME_SPEED|STEP_SPEED|TIME_SYNC|STEP_SYNC|TIME_POWER|STEP_POWER|CLR_COUNT|RESET)$/.test(n)) this.outputs.push({ name: n, layer: I(0, 'b'), nos: I(1, 'b'), t: this.now });
 
     // 계산 — 이름 끝 꼴(8 16 32 F)
     let m = /^(ADD|SUB|MUL|DIV|AND|OR|XOR)(8|16|32|F)$/.exec(n);
@@ -369,6 +369,13 @@ export class Vm {
         const i = I(1);
         a.v[i] = a.f ? F(2) : I(2, 'b');
         for (let k = 0; k < i; k++) a.v[k] ??= 0;
+        return;
+      }
+      case 'OUTPUT_TEST': {
+        const args = [I(0, 'b'), I(1, 'b')];
+        this.setInt(f, P[2], 'b', this.io?.busy?.('OUTPUT_READY', args) ? 1 : 0);
+        if (!this.io?.busy?.('OUTPUT_READY', args)) this.hw.push({ t: this.now, name: 'OUTPUT_READY', args });
+        else t.until = this.now + 2;
         return;
       }
       case 'OUTPUT_READY':

@@ -126,3 +126,46 @@ export function addProgram(proj: Ev3Project, name: string): ProgramEntry {
   proj.dirty = true;
   return proj.programs.find((e) => e.file === file)!;
 }
+
+const cleanName = (s: string) => s.trim().replace(/[\\/:*?"<>|]/g, '_');
+
+/** 프로젝트 이름 바꾸기 — 안의 제목(___ProjectTitle)과 저장할 파일 이름 */
+export function renameProject(proj: Ev3Project, name: string): void {
+  const clean = cleanName(name.replace(/\.ev3$/i, ''));
+  if (!clean) throw new Error('프로젝트 이름을 넣어 주세요');
+  proj.title = clean;
+  proj.files.set('___ProjectTitle', enc.encode(clean));
+  proj.fileName = clean + '.ev3';
+  proj.dirty = true;
+}
+
+/** 프로그램 이름 바꾸기 — 파일 이름과 Project.lvprojx 목록(순서 그대로). 내 블록은 다른 프로그램이 이름으로 불러서 아직 안 됨 */
+export function renameProgram(proj: Ev3Project, entry: ProgramEntry, name: string): ProgramEntry {
+  if (entry.myBlock) throw new Error('내 블록 이름은 아직 바꿀 수 없어요 (다른 프로그램이 이 이름으로 불러요)');
+  const clean = cleanName(name.replace(/\.ev3p$/i, ''));
+  if (!clean) throw new Error('프로그램 이름을 넣어 주세요');
+  const from = entry.file;
+  const to = clean + '.ev3p';
+  if (to === from) return entry;
+  if ([...proj.files.keys()].some((k) => k.toLowerCase() === to.toLowerCase() && k !== from)) throw new Error('같은 이름의 프로그램이 있어요');
+  const files = new Map<string, Uint8Array>();
+  for (const [k, v] of proj.files) files.set(k === from ? to : k, v);
+  const lv = files.get('Project.lvprojx');
+  if (lv) {
+    const t = dec.decode(lv);
+    const re = new RegExp(`<SourceFileReference [^>]*StoragePath="${escAttr(from).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`);
+    if (!re.test(t)) throw new Error('Project.lvprojx 에서 이 프로그램을 찾지 못했어요');
+    files.set('Project.lvprojx', enc.encode(t.replace(re, progRef(to))));
+  }
+  proj.files.clear();
+  for (const [k, v] of files) proj.files.set(k, v);
+  if (proj.dates?.has(from)) {
+    const d = proj.dates.get(from)!;
+    proj.dates.delete(from);
+    proj.dates.set(to, d);
+  }
+  const rebuilt = buildProject(proj.files, proj.fileName);
+  proj.programs = rebuilt.programs;
+  proj.dirty = true;
+  return proj.programs.find((e) => e.file === to)!;
+}
