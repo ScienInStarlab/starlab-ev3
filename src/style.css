@@ -606,3 +606,15 @@ html.in-project #app { height: 100vh; }
 .pb-tabs { min-width: 0; overflow: hidden; }
 .pb-tab { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
 @media (max-width: 1200px) { html[lang="en"] .pb-tab span { display: none; } html[lang="en"] .pb-tab svg { margin-right: 0; } }
+/* 변수 고르기 창 · 블록 띠의 변수 이름 */
+.pop-varbox { min-width: 200px; }
+.pop-vars { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; margin-bottom: 8px; }
+.pop-var { text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 4px; font: inherit; font-size: 13px; cursor: pointer; }
+.pop-var:hover { background: #eef2f7; }
+.pop-var.on { background: #e0e7ff; font-weight: 700; }
+.pop-empty { color: #6b7280; font-size: 12.5px; margin: 0 0 8px; }
+.pop-varadd { display: flex; align-items: center; }
+.pop-varadd .input { flex: 1; min-width: 0; margin-right: 6px; }
+.hit-var rect { fill: #fff; stroke: rgba(0,0,0,.35); }
+.hit-var text { font-size: 9px; font-weight: 700; fill: #111827; text-anchor: start; }
+.hit-var.empty text { fill: #9ca3af; }

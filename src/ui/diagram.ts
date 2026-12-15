@@ -36,7 +36,7 @@ const DARK: Record<Family, string> = {
   Unknown: '#6b7280',
 };
 
-export type SlotHit = { kind: 'value' | 'port'; term: Term } | { kind: 'mode' };
+export type SlotHit = { kind: 'value' | 'port' | 'var'; term: Term } | { kind: 'mode' };
 
 /** 값 칸 위 짧은 이름 — 우리 말(LEGO 그림 대신) */
 const SHORT: Record<string, string> = {
@@ -510,6 +510,20 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       );
       hit(pg, b, { kind: 'port', term: portTerm });
       g.append(pg);
+    }
+    // 변수 블록 — 띠 오른쪽에 변수 이름(EV3 Lab 처럼), 누르면 변수 고르기 · 추가
+    const varTerm = group === 'Variable' ? b.terms.find((t) => t.param && t.id === 'name' && t.dir === 'in') : undefined;
+    if (varTerm && w >= 40) {
+      const nm = varTerm.value ?? '';
+      const txt = nm ? clip(nm, (w - 26) / 5.6) : tr('변수 고르기', 'Pick variable');
+      const vw = Math.min(w - 22, Math.max(30, txt.length * 5.6 + 8));
+      const vg = s('g', { class: 'hit hit-var' + (nm ? '' : ' empty'), transform: `translate(${w - vw - 3} 2)` },
+        s('rect', { width: vw, height: 11, rx: 2 }),
+        s('text', { x: 4, y: 9 }, txt),
+      );
+      vg.append(s('title', {}, nm ? tr(`변수 '${nm}' — 누르면 다른 변수를 고르거나 새로 추가해요`, `Variable '${nm}' — click to pick another or add a new one`) : tr('누르면 변수를 고르거나 새로 추가해요', 'Click to pick or add a variable')));
+      hit(vg, b, { kind: 'var', term: varTerm });
+      g.append(vg);
     }
     // 내 블록 — 띠에 블록 이름(흰 글자, 자리만큼 자르고 전체 이름은 말풍선)
     if (info.myBlock && w >= 40) {

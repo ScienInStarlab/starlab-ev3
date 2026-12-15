@@ -374,7 +374,8 @@ function wireLine(id: string, a: string, b: string): string {
 }
 
 export type NewThing =
-  | { kind: 'block'; vix: string }
+  /** values = 처음 넣을 값(파라미터 이름 → 값) */
+  | { kind: 'block'; vix: string; values?: Record<string, string> }
   | { kind: 'wait'; vix: string }
   | { kind: 'loop'; vix: string }
   | { kind: 'switch'; vix: string }
@@ -439,7 +440,7 @@ export function buildNew(map: ProgramMap, thing: NewThing, x: number, seqY: numb
   const def = defOf(thing.vix);
   if (thing.kind === 'block' || thing.kind === 'wait') {
     const id = map.newId('n');
-    const r = blockXml(def, { id, x, y: seqY - 33, tag: thing.kind === 'wait' ? 'ConfigurableWaitFor' : undefined, seqIn, seqOut });
+    const r = blockXml(def, { id, x, y: seqY - 33, tag: thing.kind === 'wait' ? 'ConfigurableWaitFor' : undefined, seqIn, seqOut, values: thing.kind === 'block' ? thing.values : undefined });
     return { ...r, id, inNode: id, outNode: id, inTerm: 'SequenceIn', outTerm: 'SequenceOut', seqY: 33 };
   }
   if (thing.kind === 'loop') {
@@ -823,8 +824,34 @@ function insertBefore(pe: ProgramEdit, bef: Node, thing: NewThing): string {
   return b.id;
 }
 
+const VAR_X3: Record<string, string> = { Single: 'X3Numeric', Boolean: 'X3Boolean', String: 'X3String', NumericArray: 'X3NumericArray', BooleanArray: 'X3BooleanArray' };
+
+/** 변수 블록(X3.Lib:GlobalGetSingle …)이 쓰는 변수 꼴(X3Numeric …) — 변수 블록이 아니면 null */
+export function varTypeOfVix(vix: string): string | null {
+  const m = /Global(?:Get|Set)(Single|Boolean|String|NumericArray|BooleanArray)$/.exec(vix);
+  return m ? VAR_X3[m[1]] : null;
+}
+
+/** 그 꼴의 변수 이름들(프로젝트 목록 순서) */
+export function varNamesOf(proj: Ev3Project, type: string): string[] {
+  return proj.variables.filter((v) => v.type === type).map((v) => v.name);
+}
+
+/** 변수 블록 — 변수 이름이 비었으면 그 꼴의 첫 변수로(EV3 Lab 처럼 바로 이름이 보이게) */
+function varDefault(proj: Ev3Project, vix: string, name: string | undefined): string | undefined {
+  if (name) return name;
+  const ty = varTypeOfVix(vix);
+  return ty ? varNamesOf(proj, ty)[0] : undefined;
+}
+function withDefaults(proj: Ev3Project, thing: NewThing): NewThing {
+  if (thing.kind !== 'block') return thing;
+  const n = varDefault(proj, thing.vix, thing.values?.name);
+  return n ? { ...thing, values: { ...thing.values, name: n } } : thing;
+}
+
 export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Spot, thing: NewThing): string {
   if (thing.kind === 'start') return addStart(proj, entry);
+  thing = withDefaults(proj, thing);
   if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError(L('내 블록이 자기 자신을 부르게 될 수는 없어요', "A My Block can't call itself"));
   const pe = new ProgramEdit(proj, entry);
   if ('before' in where) return insertBefore(pe, where.before, thing);
@@ -924,6 +951,7 @@ export function addStart(proj: Ev3Project, entry: ProgramEntry, at?: { x: number
  */
 export function insertLoose(proj: Ev3Project, entry: ProgramEntry, at: { x: number; y: number }, thing: NewThing): string {
   if (thing.kind === 'start') return addStart(proj, entry, at);
+  thing = withDefaults(proj, thing);
   if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError(L('내 블록이 자기 자신을 부르게 될 수는 없어요', "A My Block can't call itself"));
   const pe = new ProgramEdit(proj, entry);
   const sh = newShape(thing);
@@ -1445,6 +1473,8 @@ export function changeMode(proj: Ev3Project, entry: ProgramEntry, b: BlockNode, 
       else if (w) dropped.push({ w, term: t.id });
     }
   }
+  const vn = varDefault(proj, vix, values.name);
+  if (vn) values.name = vn;
   const sIn = b.terms.find((t) => t.id === 'SequenceIn');
   const sOut = b.terms.find((t) => t.id === 'SequenceOut');
   const r = blockXml(def, {
