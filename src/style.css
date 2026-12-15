@@ -642,3 +642,5 @@ html.in-project #app { height: 100vh; }
 .mb-padd { display: flex; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .mb-padd > * { margin: 0 6px 6px 0; }
 .mb-padd .input[type=text] { flex: 1; min-width: 90px; }
+.mb-pbox td.mb-ord { white-space: nowrap; width: 1%; }
+.mb-pbox td.mb-ord .btn { padding-left: 6px; padding-right: 6px; }

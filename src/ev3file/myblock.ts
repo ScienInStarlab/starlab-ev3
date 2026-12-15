@@ -480,3 +480,42 @@ export function removeMyBlockParam(proj: Ev3Project, file: string, name: string)
   put(proj, file + '.mbxml', mb);
   afterParamChange(proj, file);
 }
+
+/**
+ * 마이 블록 칸 순서 바꾸기 — 같은 쪽(입력끼리 · 출력끼리) 안에서 앞(-1) · 뒤(+1)로.
+ * 부르는 블록의 칸 순서도 따라 바뀜(값 · 와이어 그대로).
+ */
+export function moveMyBlockParam(proj: Ev3Project, file: string, name: string, delta: -1 | 1): void {
+  if (!proj.files.has(file + '.mbxml')) throw new EditError(L('마이 블록을 찾지 못했어요', "Couldn't find the My Block"));
+  let mb = txt(proj, file + '.mbxml');
+  const rows = [...mb.matchAll(/[ \t]*<ParamInfo\b[^>]*\/>/g)].map((m) => ({
+    at: m.index!, text: m[0],
+    name: /\bName="([^"]*)"/.exec(m[0])?.[1] ?? '',
+    dir: /\bDirection="Output"/.test(m[0]) ? 'Output' : 'Input',
+  }));
+  const i = rows.findIndex((r) => r.name === escAttr(name));
+  if (i < 0) throw new EditError(L(`'${name}' 칸이 없어요`, `There is no parameter named '${name}'`));
+  const same = rows.filter((r) => r.dir === rows[i].dir);
+  const k = same.indexOf(rows[i]);
+  const other = same[k + delta];
+  if (!other) return;
+  // 두 줄 바꾸기(뒤쪽부터)
+  const [a, b] = rows[i].at < other.at ? [rows[i], other] : [other, rows[i]];
+  mb = mb.slice(0, a.at) + b.text + mb.slice(a.at + a.text.length, b.at) + a.text + mb.slice(b.at + b.text.length);
+  put(proj, file + '.mbxml', mb);
+  // DataItem CallIndex — 새 순서대로(입력 2.., 출력 1..)
+  const order = same.map((r) => r.name);
+  [order[k], order[k + delta]] = [order[k + delta], order[k]];
+  const base = rows[i].dir === 'Input' ? 2 : 1;
+  let x = txt(proj, file);
+  x = x.replace(/<DataItem\b[^>]*\/>/g, (item) => {
+    const nm = /\bName="([^"]*)"/.exec(item)?.[1] ?? '';
+    const j = order.findIndex((o) => escAttr(escapeName(unesc(o))) === nm);
+    if (j < 0 || !new RegExp(`CallDirection="${rows[i].dir}"`).test(item)) return item;
+    return item.replace(/\bCallIndex="\d+"/, `CallIndex="${base + j}"`);
+  });
+  put(proj, file, x);
+  afterParamChange(proj, file);
+}
+
+const unesc = (v: string) => v.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
