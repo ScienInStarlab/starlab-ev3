@@ -1,5 +1,6 @@
 // 브릭 하나 — 명령을 줄 세워 하나씩(응답을 받은 뒤 다음, 지시서 4장) 보내고 결과를 읽음
 import type { Transport } from '../transport/types';
+import { log } from '../transport/log';
 import { gv, lc, lc0, op, portBits, sub, USER_SLOT } from './bytecode';
 import { Code, type Var } from '../compiler/asm';
 import { cstr, direct, le16, le32, readDirect, readSystem, STATUS, SYS, system, type SystemReply } from './packet';
@@ -104,22 +105,26 @@ export class Brick {
   }
 
   async info(timeoutMs?: number): Promise<BrickInfo> {
-    // 이름 32 · 펌웨어 16 · 배터리 % 1 · 전압 4 바이트
-    const d = await this.run(
-      [
-        op.COM_GET, ...lc0(sub.GET_BRICKNAME), ...lc(32), ...gv(0),
-        op.UI_READ, ...lc0(sub.GET_FW_VERS), ...lc(16), ...gv(32),
-        op.UI_READ, ...lc0(sub.GET_LBATT), ...gv(48),
-        op.UI_READ, ...lc0(sub.GET_VBATT), ...gv(49),
-      ],
-      53,
-      timeoutMs,
-    );
+    // 이름은 꼭(블루투스로 확인한 명령), 나머지는 하나씩 — 하나가 안 돼도 연결은 됨.
+    // 전압(float)은 4의 배수 자리(0)에: 어긋난 자리에 쓰면 브릭이 '실행 못 함'으로 거절하기도 함
+    const name = cText(await this.run([op.COM_GET, ...lc0(sub.GET_BRICKNAME), ...lc(32), ...gv(0)], 32, timeoutMs));
+    const part = async (code: number[], size: number) => {
+      try {
+        return await this.run(code, size, timeoutMs);
+      } catch (e) {
+        if (!(e instanceof BrickError)) throw e;
+        log(`브릭 정보 일부를 읽지 못함 (${code[0].toString(16)} ${code[1]})`, true);
+        return null;
+      }
+    };
+    const fw = await part([op.UI_READ, ...lc0(sub.GET_FW_VERS), ...lc(16), ...gv(0)], 16);
+    const lb = await part([op.UI_READ, ...lc0(sub.GET_LBATT), ...gv(0)], 4);
+    const vb = await part([op.UI_READ, ...lc0(sub.GET_VBATT), ...gv(0)], 4);
     return {
-      name: cText(d.subarray(0, 32)),
-      firmware: cText(d.subarray(32, 48)),
-      battery: d[48],
-      volts: f32(d, 49) ?? 0,
+      name,
+      firmware: fw ? cText(fw) : '?',
+      battery: lb ? lb[0] : 0,
+      volts: vb ? f32(vb, 0) ?? 0 : 0,
     };
   }
 
