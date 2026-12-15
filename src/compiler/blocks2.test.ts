@@ -1,6 +1,6 @@
 // 2순위 블록 — 블루투스 메시지 · 파일 · 바뀜 대기 · 블루투스 연결 (새 프로젝트에 블록을 넣어 컴파일 → 시험 VM)
 import { describe, expect, it } from 'vitest';
-import { addStart, insertLoose, connect, connectSeq, renameLoop, connectTunnel, snapNext, SPREAD, cutTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
+import { addStart, insertLoose, cutWire, connect, connectSeq, renameLoop, connectTunnel, snapNext, SPREAD, cutTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
 import { walkBlocks } from '../ev3file/program';
 import type { Ev3Project, ProgramEntry } from '../ev3file/project';
 import { setParam } from '../ev3file/save';
@@ -520,5 +520,37 @@ describe('데이지체인 — 포트의 브릭 번호가 모터 명령의 층으
     const t1 = firsts.find((o) => o.layer === 1)!.t;
     const t3 = firsts.find((o) => o.layer === 3)!.t;
     expect(t3).toBeGreaterThan(t1 + 100);
+  });
+});
+
+describe('갈라진 실행 순서에서 한 가지만 끊기', () => {
+  it('a → b · a → c 에서 c 가지만 끊으면 b 는 그대로 이어져 실행', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const ids: string[] = [];
+    for (const name of ['a', 'b', 'c']) {
+      const id = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+      setParam(proj, e, blk(e, id).terms.find((t) => t.id === 'Message Title')!, name);
+      ids.push(id);
+    }
+    const [a, b, c] = ids;
+    connectSeq(proj, e, blk(e, a), blk(e, c));
+    const wid = blk(e, a).terms.find((t) => t.id === 'SequenceOut')!.wire!;
+    cutWire(proj, e, wid, blk(e, c));
+    expect(blk(e, b).terms.find((t) => t.id === 'SequenceIn')!.wire).toBeTruthy();
+    expect(blk(e, c).terms.find((t) => t.id === 'SequenceIn')!.wire).toBeFalsy();
+    expect(compileProgram(proj, e.file).errors).toEqual([]);
+    let vm = vmOf(proj, e);
+    vm.run(20000);
+    expect(vm.sent.map((x) => x.name)).toEqual(['a', 'b']);
+    // 다시 갈라 놓고 b 가지만 끊기
+    connectSeq(proj, e, blk(e, a), blk(e, c));
+    const wid2 = blk(e, a).terms.find((t) => t.id === 'SequenceOut')!.wire!;
+    cutWire(proj, e, wid2, blk(e, b));
+    expect(blk(e, b).terms.find((t) => t.id === 'SequenceIn')!.wire).toBeFalsy();
+    expect(blk(e, c).terms.find((t) => t.id === 'SequenceIn')!.wire).toBeTruthy();
+    vm = vmOf(proj, e);
+    vm.run(20000);
+    expect(vm.sent.map((x) => x.name)).toEqual(['a', 'c']);
   });
 });

@@ -2056,12 +2056,22 @@ export function connectSeq(proj: Ev3Project, entry: ProgramEntry, a: Node, b: No
 }
 
 /** 와이어 하나를 끊음(실행 순서 선이면 그 뒤 블록들이 떨어져 실행되지 않음) */
-export function cutWire(proj: Ev3Project, entry: ProgramEntry, wireId: string): void {
+export function cutWire(proj: Ev3Project, entry: ProgramEntry, wireId: string, rear?: Node): void {
   const pe = new ProgramEdit(proj, entry);
   const ds: Diagram[] = [pe.map.p.root, ...pe.map.parentDiagram.keys()];
   for (const d of ds) {
     const w = d.wires.find((x) => x.id === wireId);
     if (!w) continue;
+    // 갈라진 실행 순서(끝이 셋 이상) — 누른 가지(뒤 블록)만 떼고 나머지는 그대로
+    if (rear && endpoints(w).length > 2) {
+      const ids = new Set([rear.id, ...(rear.kind === 'switch' && rear.pairedId ? [rear.pairedId] : [])]);
+      const end = endpoints(w).slice(1).find((e) => ids.has(e.node));
+      if (end) {
+        dropEnd(pe, d, w, end);
+        pe.commit();
+        return;
+      }
+    }
     for (const e of endpoints(w)) safeWire(pe, d, e, null);
     pe.ed.remove(pe.el(w));
     pe.commit();
