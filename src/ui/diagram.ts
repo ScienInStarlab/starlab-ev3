@@ -144,6 +144,8 @@ export interface DiagramOptions {
   /** 여러 개 함께 옮기기 · 지우기(빈 곳을 끌어 고른 것) */
   onMoveMany?(ns: Node[], dx: number, dy: number): void;
   onDeleteMany?(ns: Node[]): void;
+  /** 여러 개 고름이 바뀜(빈 곳을 끌어 네모) — 비면 [] */
+  onMulti?(ns: Node[]): void;
   /** 끌어서 다른 블록 위에 놓음 — 그 블록 뒤로 실행 순서를 옮김 */
   onRelocate?(n: Node, where: Spot): void;
   /** 나가는 반원을 두 번 누름 — 이어진 다음 블록을 붙임 */
@@ -294,6 +296,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     multi.clear();
     for (const n of ns) multi.add(n);
     for (const n of multi) elOf(n)?.classList.add('msel');
+    opt.onMulti?.(multi.size ? multiTop() : []);
   }
   /** 고른 것 중 다른 고른 반복 · 스위치 안에 든 것은 빼고(같이 움직임) */
   function multiTop(): Node[] {

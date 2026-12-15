@@ -226,3 +226,41 @@ export function addVariable(proj: Ev3Project, name: string, type: string): strin
   proj.dirty = true;
   return n;
 }
+
+/**
+ * 새 마이 블록 등록 — <이름>.ev3p · <이름>.ev3p.mbxml 을 넣고 Project.lvprojx 목록에도.
+ * outerFile · outerText = 함께 바뀐 프로그램(블록을 마이 블록으로 바꾼 쪽).
+ */
+export function registerMyBlock(proj: Ev3Project, file: string, ev3p: string, mbxml: string, outerFile: string, outerText: string): void {
+  const mb = file + '.mbxml';
+  const lv = proj.files.get('Project.lvprojx');
+  if (lv) {
+    let t = dec.decode(lv);
+    const nl = t.includes('\r\n') ? '\r\n' : '\n';
+    const refs = [...t.matchAll(/^([ \t]*)<SourceFileReference [^>]*\.ev3p"[^>]*\/>/gm)];
+    const extLine = `<DefinitionReference DocumentTypeIdentifier="NationalInstruments.ExternalFileSupport.Modeling.ExternalFileType" Name="${escAttr(escapeName(mb))}" Bindings="Envoy,DefinitionReference,EmbeddedReference,ProjectItemDragDropDefaultService" />`;
+    if (refs.length) {
+      const last = refs[refs.length - 1];
+      const at = last.index! + last[0].length;
+      t = t.slice(0, at) + nl + last[1] + progRef(file) + nl + last[1] + extLine + t.slice(at);
+    } else {
+      const at = t.indexOf('</Target>');
+      if (at < 0) throw new Error(L('Project.lvprojx 를 고칠 수 없어요', "Can't update Project.lvprojx"));
+      let s0 = at;
+      while (s0 > 0 && /[ \t]/.test(t[s0 - 1])) s0--;
+      const ind = t.slice(s0, at) + '    ';
+      t = t.slice(0, s0) + ind + progRef(file) + nl + ind + extLine + nl + t.slice(s0);
+    }
+    const end = t.lastIndexOf('</SourceFile>');
+    if (end < 0) throw new Error(L('Project.lvprojx 를 고칠 수 없어요', "Can't update Project.lvprojx"));
+    const ns = `    <Namespace Name="${escAttr(escapeName(mb))}">${nl}        <ExternalFile xmlns="http://www.ni.com/ExternalFile.xsd">${nl}            <RelativeStoragePath>${escAttr(mb)}</RelativeStoragePath>${nl}            <StoragePath></StoragePath>${nl}        </ExternalFile>${nl}    </Namespace>${nl}`;
+    t = t.slice(0, end) + ns + t.slice(end);
+    proj.files.set('Project.lvprojx', enc.encode(t));
+  }
+  proj.files.set(file, enc.encode(ev3p));
+  proj.files.set(mb, enc.encode(mbxml));
+  proj.files.set(outerFile, enc.encode(outerText));
+  const re = buildProject(proj.files, proj.fileName);
+  proj.programs = re.programs;
+  proj.dirty = true;
+}

@@ -7,8 +7,8 @@ import { parseProgram, walkBlocks, xmlOf } from './program';
 import type { Ev3Project, ProgramEntry } from './project';
 import { escAttr, startTags, tagEnd } from './save';
 
-const SEQ_T = 'NationalInstruments:SourceModel:DataTypes:X3SequenceWireDataType';
-const INTR = 'InterruptsToListenFor_16B03592_CD76_4D58_8DC3_E3C3091E327A';
+export const SEQ_T = 'NationalInstruments:SourceModel:DataTypes:X3SequenceWireDataType';
+export const INTR = 'InterruptsToListenFor_16B03592_CD76_4D58_8DC3_E3C3091E327A';
 const BOM = '﻿';
 const enc = new TextEncoder();
 const dec = new TextDecoder('utf-8');
@@ -541,12 +541,12 @@ export function endpoints(w: Wire): { node: string; term: string }[] {
   return w.joints.filter((j) => j.t === 'N').map((j) => ({ node: (j as { node: string }).node, term: (j as { term: string }).term }));
 }
 
-function wireAt(d: Diagram, node: string, term: string): Wire | undefined {
+export function wireAt(d: Diagram, node: string, term: string): Wire | undefined {
   return d.wires.find((w) => endpoints(w).some((e) => e.node === node && e.term === term));
 }
 
 /** 와이어 Joints — 첫 끝이 내보내는 쪽, 나머지는 거기서 가지 */
-function joints(src: { node: string; term: string; raw?: string }, sinks: { node: string; term: string; raw?: string }[]): string {
+export function joints(src: { node: string; term: string; raw?: string }, sinks: { node: string; term: string; raw?: string }[]): string {
   const n = (e: { node: string; term: string; raw?: string }) => `N(${escapeName(e.node)}:${e.raw ?? escapeName(e.term)})`;
   return [n(src), ...sinks.map((s, i) => (i === 0 ? n(s) : `B(0) ${n(s)}`))].join(' ');
 }
@@ -650,7 +650,7 @@ export function restore(proj: Ev3Project, entry: ProgramEntry, bytes: Uint8Array
 /** 밀지 않고 건너뛸 노드(옮기는 중인 블록) */
 let SKIP: Set<string> | null = null;
 
-function shiftChain(pe: ProgramEdit, d: Diagram, fromId: string | undefined, dx: number, moved: Set<string>) {
+export function shiftChain(pe: ProgramEdit, d: Diagram, fromId: string | undefined, dx: number, moved: Set<string>) {
   if (!dx) return;
   let id = fromId;
   const seen = new Set<string>();
@@ -731,7 +731,7 @@ function growStructure(pe: ProgramEdit, s: LoopNode | SwitchNode, dx: number, mo
 }
 
 /** 옮긴 노드에 닿은 데이터 와이어의 꺾임 점(v · h)을 지움 — 화면이 다시 그림 */
-function straighten(pe: ProgramEdit, d: Diagram, moved: Set<string>) {
+export function straighten(pe: ProgramEdit, d: Diagram, moved: Set<string>) {
   for (const w of d.wires) {
     if (!w.joints.some((j) => j.t === 'v' || j.t === 'h')) continue;
     const eps = endpoints(w);
@@ -742,7 +742,7 @@ function straighten(pe: ProgramEdit, d: Diagram, moved: Set<string>) {
 }
 
 /** 끝점들(원래 Joints 의 차례 = 첫째가 내보내는 쪽)로 새 Joints 글 */
-function rawJoints(pe: ProgramEdit, d: Diagram, eps: { node: string; term: string }[]): string {
+export function rawJoints(pe: ProgramEdit, d: Diagram, eps: { node: string; term: string }[]): string {
   const withRaw = eps.map((e) => ({ ...e, raw: rawTermId(pe, d, e.node, e.term) }));
   return joints(withRaw[0], withRaw.slice(1));
 }
@@ -912,7 +912,7 @@ export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Spot, thi
   return b.id;
 }
 
-const isStart = (n: Node) => n.kind === 'block' && n.tag === 'StartBlock';
+export const isStart = (n: Node) => n.kind === 'block' && n.tag === 'StartBlock';
 
 /**
  * 시작 블록 하나 더 — EV3 Lab 처럼 시작 블록마다 따로 동시에(멀티태스킹) 실행됨.
@@ -1764,7 +1764,7 @@ export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: 
 type EP = { node: string; term: string };
 
 /** 블록 x 의 실행 순서 들어오는 곳 가운데 높이(블록 위 기준) */
-function seqInY(x: Node): number {
+export function seqInY(x: Node): number {
   const t = x.kind === 'block' || x.kind === 'loop' || x.kind === 'switch' ? x.terms.find((q) => q.id === 'SequenceIn') : undefined;
   return t ? t.rect.y + t.rect.h / 2 : 42;
 }
