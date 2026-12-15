@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, insertLoose, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
@@ -59,7 +59,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   const titleText = h('div', { class: 'stage-name' });
   const title = h('div', { class: 'stage-title' }, titleText);
   const holder = h('div', { class: 'stage-canvas' });
-  stage.append(title, holder);
+  const carryHint = h('div', { class: 'carry-hint', hidden: true }, '캔버스를 누르면 그 자리에 놓여요 · 블록 끝 가까이 가면 붙어요 · Esc 로 그만');
+  stage.append(title, holder, carryHint);
   // 끌어 놓기 — 팔레트 블록을 그림 위에 놓으면 그 자리에
   // 끄는 동안 — 앞 · 뒤 끝 가까이 오면 회색 그림자, 놓으면 그 자리에 붙음
   let dragShape: { thing: NewThing; shape: { w: number; h: number; seq: number } | null } | null = null;
@@ -99,13 +100,92 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         if (typeof id === 'string') redraw(id);
       });
     }
-    const where = dv.snapNew(e.clientX, e.clientY, shapeOf(paletteDrag ?? thing));
-    dv.clearGhost();
-    if (!where) return say('블록 위나 루프 · 스위치 안에 놓아 주세요 (놓은 블록 뒤에 들어가요)');
-    edit(() => insertAt(proj, current!, where, thing), (id) => {
-      if (typeof id === 'string') redraw(id);
-    });
+    placeAt(thing, e.clientX, e.clientY);
   });
+
+  /** 팔레트 블록을 그 자리에 — 앞 · 뒤 끝 가까이면 붙이고, 아니면 잇지 않고 꺼내 둠(EV3 Lab 처럼) */
+  function placeAt(thing: NewThing, cx: number, cy: number) {
+    if (!dv || !current?.program) return;
+    const shape = shapeOf(thing);
+    const where = thing.kind === 'start' ? null : dv.snapNew(cx, cy, shape);
+    dv.clearGhost();
+    const pt = dv.pointAt(cx, cy);
+    // 마우스가 블록 왼쪽 위에서 조금 안쪽을 쥔 것처럼
+    const at = { x: pt.x - 20, y: pt.y - (shape ? Math.min(shape.seq, 42) : 42) };
+    edit(() => (where ? insertAt(proj, current!, where, thing) : insertLoose(proj, current!, at, thing)), (id) => {
+      if (typeof id === 'string') redraw(id);
+      if (!where && thing.kind !== 'start') say('잇지 않고 놓았어요 — 끌어 붙여야 실행돼요');
+    });
+  }
+
+  // ── 들고 다니기: 팔레트 블록을 누르면 마우스를 따라오고, 캔버스를 누르면 그 자리에 놓임(Esc · 오른쪽 단추 = 그만)
+  let carry: { thing: NewThing; float: HTMLElement; tile: HTMLElement } | null = null;
+  const endCarry = () => {
+    if (!carry) return;
+    carry.float.remove();
+    carry.tile.classList.remove('carrying');
+    carry = null;
+    holder.classList.remove('carry-on');
+    carryHint.hidden = true;
+    dv?.clearGhost();
+  };
+  const startCarry = (thing: NewThing, tile: HTMLElement, cx?: number, cy?: number) => {
+    const same = carry?.tile === tile;
+    endCarry();
+    if (same) return; // 같은 블록을 다시 누르면 내려놓기 그만
+    const float = tile.cloneNode(true) as HTMLElement;
+    float.className = 'pb-tile carry-float';
+    float.removeAttribute('title');
+    document.body.append(float);
+    if (cx !== undefined && cy !== undefined) moveFloat(float, cx, cy);
+    tile.classList.add('carrying');
+    holder.classList.add('carry-on');
+    carry = { thing, float, tile };
+    carryHint.hidden = false;
+  };
+  const moveFloat = (f: HTMLElement, cx: number, cy: number) => {
+    f.style.left = `${cx + 12}px`;
+    f.style.top = `${cy + 12}px`;
+  };
+  window.addEventListener('pointermove', (e) => {
+    if (!carry) return;
+    if (!root.isConnected) return endCarry();
+    moveFloat(carry.float, e.clientX, e.clientY);
+    const over = holder.contains(e.target as globalThis.Node);
+    if (over && dv && carry.thing.kind !== 'start') dv.snapNew(e.clientX, e.clientY, shapeOf(carry.thing));
+    else dv?.clearGhost();
+  });
+  // 캔버스를 누름 = 놓기 (블록 고르기 · 끌기보다 먼저 가로챔)
+  holder.addEventListener('pointerdown', (e) => {
+    if (!carry || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  holder.addEventListener('click', (e) => {
+    if (!carry) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const thing = carry.thing;
+    endCarry();
+    placeAt(thing, e.clientX, e.clientY);
+  }, true);
+  holder.addEventListener('contextmenu', (e) => {
+    if (!carry) return;
+    e.preventDefault();
+    endCarry();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (carry && e.key === 'Escape') {
+      endCarry();
+    }
+  });
+  // 캔버스 · 팔레트 밖을 누르면 그만
+  window.addEventListener('pointerdown', (e) => {
+    if (!carry) return;
+    const t = e.target as globalThis.Node;
+    if (holder.contains(t) || carry.tile.parentElement?.parentElement?.contains(t)) return;
+    endCarry();
+  }, true);
   detailCol.append(detail, portPanel({ toast: (m) => (opts.toast ?? alert)(m) }));
   root.append(side, stage, detailCol);
 
@@ -268,16 +348,10 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     );
   }
   addBtn.addEventListener('click', () => insert(null));
-  const pickThing = (thing: NewThing) => {
+  const pickThing = (thing: NewThing, tile: HTMLElement) => {
     if (!current?.program) return say('프로그램을 먼저 열어 주세요');
-    edit(() => {
-      const e = current!;
-      const after = picked && picked.kind !== 'seq' ? picked : lastInChain(e.program!);
-      if (!after) throw new EditError('넣을 자리가 없어요 — 시작 블록이 없는 프로그램이에요');
-      return insertAfter(proj, e, after, thing);
-    }, (id) => {
-      if (typeof id === 'string') redraw(id);
-    });
+    const r = tile.getBoundingClientRect();
+    startCarry(thing, tile, r.x + r.width / 2, r.y + r.height / 2);
   };
   stage.append(paletteBar({
     onPick: pickThing,

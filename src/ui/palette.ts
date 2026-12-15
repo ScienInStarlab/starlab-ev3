@@ -187,14 +187,15 @@ const TILE_INK: Record<Family, string> = {
 };
 
 export interface PaletteBarOptions {
-  onPick(t: NewThing): void;
+  /** 누르면 — tile 은 누른 그림(마우스를 따라다닐 모양) */
+  onPick(t: NewThing, tile: HTMLElement): void;
   /** 내 블록 탭에 보일 이름들 */
   myBlocks: string[];
   /** 내 블록 이름 → 넣을 것 */
   myThing(name: string): NewThing;
 }
 
-/** 프로그램 그림 아래 팔레트 — 색 탭을 누르면 블록 그림 줄, 누르면 넣고 · 끌어 놓으면 그 자리에 */
+/** 프로그램 그림 아래 팔레트 — 색 탭을 누르면 블록 그림 줄, 블록을 누르면 마우스를 따라오고 캔버스를 누르면 그 자리에(EV3 Lab 처럼) · 끌어 놓아도 됨 */
 export function paletteBar(o: PaletteBarOptions): HTMLElement {
   const tabsEl = h('div', { class: 'pb-tabs', role: 'tablist' });
   const row = h('div', { class: 'pb-row' });
@@ -209,11 +210,11 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
     if (cur === 'MyBlock') {
       if (!o.myBlocks.length) row.append(h('p', { class: 'pb-note' }, '이 프로젝트에는 내 블록이 없어요.'));
       for (const n of o.myBlocks) {
-        const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${n} — 누르면 고른 블록 뒤에, 끌어 놓으면 그 자리에` }) as HTMLButtonElement;
+        const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${n} — 누르면 마우스를 따라와요, 캔버스를 누르면 그 자리에 놓여요(끌어 놓아도 돼요)` }) as HTMLButtonElement;
         t.innerHTML = iconSvg('MyBlock', TILE_INK.MyBlock, 30);
         t.append(h('span', {}, n));
         const thing = () => o.myThing(n);
-        t.addEventListener('click', () => o.onPick(thing()));
+        t.addEventListener('click', () => o.onPick(thing(), t));
         t.addEventListener('dragstart', (e) => {
           paletteDrag = thing();
           e.dataTransfer!.setData('application/x-ev3-thing', JSON.stringify(thing()));
@@ -224,10 +225,10 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
       return;
     }
     for (const tile of tilesOf(cur)) {
-      const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${tile.name} — 누르면 고른 블록 뒤에, 끌어 놓으면 그 자리에` }) as HTMLButtonElement;
+      const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${tile.name} — 누르면 마우스를 따라와요, 캔버스를 누르면 그 자리에 놓여요(끌어 놓아도 돼요)` }) as HTMLButtonElement;
       t.innerHTML = iconSvg(tile.group, TILE_INK[cur], 30);
       t.append(h('span', {}, tile.name));
-      t.addEventListener('click', () => o.onPick(tile.thing));
+      t.addEventListener('click', () => o.onPick(tile.thing, t));
       t.addEventListener('dragstart', (e) => {
         paletteDrag = tile.thing;
         e.dataTransfer!.setData('application/x-ev3-thing', JSON.stringify(tile.thing));

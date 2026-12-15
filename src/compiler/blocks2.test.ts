@@ -1,6 +1,6 @@
 // 2순위 블록 — 블루투스 메시지 · 파일 · 바뀜 대기 · 블루투스 연결 (새 프로젝트에 블록을 넣어 컴파일 → 시험 VM)
 import { describe, expect, it } from 'vitest';
-import { addStart, connect, connectSeq, renameLoop, connectTunnel, snapNext, SPREAD, cutTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
+import { addStart, insertLoose, connect, connectSeq, renameLoop, connectTunnel, snapNext, SPREAD, cutTunnel, deleteNode, disconnect, resizeStruct, setSwitchView, insertAfter, insertAt, lastInChain, type NewThing } from '../ev3file/edit';
 import { walkBlocks } from '../ev3file/program';
 import type { Ev3Project, ProgramEntry } from '../ev3file/project';
 import { setParam } from '../ev3file/save';
@@ -457,5 +457,29 @@ describe('루프 이름 바꾸기', () => {
     const r = compileProgram(proj, e.file);
     expect(r.errors).toEqual([]);
     expect(new TextDecoder().decode(proj.files.get(e.file)!)).toContain('InterruptName="바깥 루프"');
+  });
+});
+
+describe('팔레트 블록을 캔버스에 꺼내 두기(잇지 않음)', () => {
+  it('블록 · 루프 · 스위치 · 시작 블록을 그 자리에 — 실행 순서에 안 이어져 실행은 안 되고, 컴파일은 됨', () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    const a = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, a).terms.find((t) => t.id === 'Message Title')!, 'a');
+    const loose = insertLoose(proj, e, { x: 400, y: 300 }, { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    setParam(proj, e, blk(e, loose).terms.find((t) => t.id === 'Message Title')!, 'loose');
+    const lb = blk(e, loose);
+    expect([lb.rect.x, lb.rect.y]).toEqual([400, 300]);
+    expect(lb.terms.find((t) => t.id === 'SequenceIn')?.wire).toBeFalsy();
+    const lp = insertLoose(proj, e, { x: 100, y: 500 }, { kind: 'loop', vix: 'StopAfterNumberIterations.vix' });
+    const sw = insertLoose(proj, e, { x: 600, y: 500 }, { kind: 'switch', vix: 'CaseSelector_Boolean.vix' });
+    const st = insertLoose(proj, e, { x: 0, y: 800 }, { kind: 'start', vix: 'StartBlock.vix' });
+    const ids = e.program!.root.nodes.map((n) => n.id);
+    for (const id of [loose, lp, sw, st]) expect(ids).toContain(id);
+    const res = compileProgram(proj, e.file);
+    expect(res.errors).toEqual([]);
+    const vm = new Vm(res.rbf!);
+    vm.run(20000);
+    expect(vm.sent.map((x) => x.name)).toEqual(['a']);
   });
 });

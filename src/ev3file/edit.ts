@@ -917,6 +917,22 @@ export function addStart(proj: Ev3Project, entry: ProgramEntry, at?: { x: number
   return id;
 }
 
+/**
+ * 아무 데도 잇지 않고 그 자리에 놓기(EV3 Lab 처럼 팔레트 블록을 캔버스에 꺼내 둠) — at = 블록 왼쪽 위.
+ * 실행 순서에 이어지지 않은 블록은 실행되지 않음(나중에 끌어 붙임).
+ */
+export function insertLoose(proj: Ev3Project, entry: ProgramEntry, at: { x: number; y: number }, thing: NewThing): string {
+  if (thing.kind === 'start') return addStart(proj, entry, at);
+  if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError('내 블록이 자기 자신을 부르게 될 수는 없어요');
+  const pe = new ProgramEdit(proj, entry);
+  const sh = newShape(thing);
+  // buildNew 의 seqY = 실행 순서 줄 — 위쪽 끝이 at.y 가 되게
+  const b = buildNew(pe.map, thing, Math.round(at.x), Math.round(at.y + sh.seq - 9), undefined, undefined);
+  pe.ed.append(pe.container(entry.program!.root), b.lines);
+  pe.commit();
+  return b.id;
+}
+
 /** 노드 지우기 — 앞뒤 실행 순서는 다시 이음, 데이터 와이어는 끊음 */
 export function deleteNode(proj: Ev3Project, entry: ProgramEntry, n: Node): void {
   if (isStart(n) && entry.program!.root.nodes.filter(isStart).length < 2) throw new EditError('시작 블록이 하나뿐이면 지울 수 없어요');

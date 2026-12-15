@@ -578,3 +578,11 @@ html.in-project #app { height: 100vh; }
 /* 시작 블록 — 누르면 그 줄만 다운로드 후 실행 */
 .blk-start { cursor: pointer; }
 .blk-start:hover .blk-body { stroke: #16a34a; stroke-width: 2; }
+
+/* 팔레트 블록 들고 다니기 — 누르면 마우스를 따라오고, 캔버스를 누르면 그 자리에 */
+.carry-float { position: fixed; z-index: 1000; pointer-events: none; opacity: .85; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); transform: scale(.9); transform-origin: 0 0; }
+.pb-tile.carrying { outline: 2px solid var(--accent, #2563eb); outline-offset: -2px; }
+.stage-canvas.carry-on, .stage-canvas.carry-on * { cursor: copy !important; }
+.carry-hint { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); z-index: 20; padding: 5px 12px; border-radius: 999px; background: rgba(17, 24, 39, .85); color: #fff; font-size: 13px; pointer-events: none; white-space: nowrap; }
+.carry-hint[hidden] { display: none; }
+.stage { position: relative; }
