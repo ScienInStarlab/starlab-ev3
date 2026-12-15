@@ -39,7 +39,12 @@ export interface PortPanelOptions {
 /** 붙여 넣을 요소 — 화면에서 빠지면 저절로 멈춤 */
 export function portPanel(o: PortPanelOptions): HTMLElement {
   const el = h('section', { class: 'pp' });
-  const head = h('div', { class: 'pp-head' }, h('b', {}, '포트 뷰'));
+  // 데이지체인 — 브릭 1 = 연결한 브릭, 2~4 = USB 케이블로 이은 브릭
+  let layer = 0;
+  const layerSel = h('select', { class: 'input input-sm pp-layer', 'aria-label': '데이지체인 브릭 고르기', title: '데이지체인으로 이은 브릭의 포트도 볼 수 있어요' },
+    ...[0, 1, 2, 3].map((l) => h('option', { value: String(l) }, `브릭 ${l + 1}`)),
+  ) as HTMLSelectElement;
+  const head = h('div', { class: 'pp-head' }, h('b', {}, '포트 뷰'), layerSel);
   const grid = h('div', { class: 'pp-grid' });
   const note = h('p', { class: 'pp-note' });
   el.append(head, grid, note);
@@ -137,8 +142,13 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
     try {
       const modes = pending.slice();
       pending.length = 0;
-      const ps = await b.ports(modes);
+      const want = layer;
+      const ps = await b.ports(modes, want);
       if (!alive) return;
+      if (want !== layer) {
+        timer = setTimeout(loop, 0);
+        return;
+      }
       el.classList.remove('idle');
       put(note);
       ps.forEach(draw);
@@ -174,6 +184,13 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
       stop();
     }
   }, 2000);
+  layerSel.addEventListener('change', () => {
+    layer = Number(layerSel.value);
+    for (const c of cells) c.key = '';
+    pending.length = 0;
+    clearTimeout(timer);
+    loop();
+  });
   idle();
   loop();
   return el;

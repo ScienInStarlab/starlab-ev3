@@ -134,15 +134,31 @@ function connected(root: HTMLElement, o: BrickViewOptions): () => void {
   const speedIn = h('input', { type: 'range', min: '10', max: '100', step: '10', value: '50', class: 'speed', 'aria-label': '모터 속도' }) as HTMLInputElement;
   const speedOut = h('b', {}, '50');
   speedIn.addEventListener('input', () => (speedOut.textContent = speedIn.value));
+  // 데이지체인 — 브릭 1 = 연결한 브릭, 2~4 = USB 케이블로 이어진 브릭
+  let layer = 0;
+  const layerBtns = [0, 1, 2, 3].map((l) => h('button', {
+    type: 'button', class: 'btn btn-sm btn-ghost' + (l === 0 ? ' on' : ''), 'aria-pressed': l === 0 ? 'true' : 'false',
+    title: l === 0 ? '연결한 브릭' : `데이지체인 ${l + 1}번 브릭 (1번 브릭에 USB 케이블로 이은 브릭)`,
+    onclick: () => {
+      if (layer === l) return;
+      layer = l;
+      layerBtns.forEach((x, i) => { x.classList.toggle('on', i === l); x.setAttribute('aria-pressed', i === l ? 'true' : 'false'); });
+      for (const c of cells) c.key = '';
+      pendingMode.length = 0;
+      clearTimeout(timer);
+      loop();
+    },
+  }, `브릭 ${l + 1}`));
 
   add(root,
     status,
     h('section', { class: 'b-sec' },
       h('div', { class: 'b-sec-head' },
         h('h2', {}, '포트 뷰'),
+        h('div', { class: 'seg layer-seg', role: 'group', 'aria-label': '데이지체인 브릭 고르기' }, ...layerBtns),
         h('div', { class: 'speed-box' }, h('span', { class: 'muted' }, '모터 속도 '), speedIn, speedOut),
       ),
-      h('p', { class: 'hint' }, '모터 칸의 ◀ ▶ 를 누르고 있는 동안 돌아요(손을 떼면 멈춤). 센서는 칸 아래에서 모드를 고를 수 있어요.'),
+      h('p', { class: 'hint' }, '모터 칸의 ◀ ▶ 를 누르고 있는 동안 돌아요(손을 떼면 멈춤). 센서는 칸 아래에서 모드를 고를 수 있어요. 데이지체인으로 이은 브릭은 브릭 2~4 를 눌러 봐요.'),
       portsEl,
     ),
     h('section', { class: 'b-sec' }, filesEl),
@@ -228,13 +244,13 @@ function connected(root: HTMLElement, o: BrickViewOptions): () => void {
         if (down) return;
         down = true;
         btn.classList.add('on');
-        b.motorRun(port, dir * Number(speedIn.value)).catch((err) => o.toast((err as Error).message));
+        b.motorRun(port, dir * Number(speedIn.value), layer).catch((err) => o.toast((err as Error).message));
       };
       const stop = () => {
         if (!down) return;
         down = false;
         btn.classList.remove('on');
-        b.motorStop(port, true).catch(() => undefined);
+        b.motorStop(port, true, layer).catch(() => undefined);
       };
       btn.addEventListener('pointerdown', start);
       btn.addEventListener('pointerup', stop);
@@ -247,7 +263,7 @@ function connected(root: HTMLElement, o: BrickViewOptions): () => void {
     return h('div', { class: 'motor-btns' },
       hold(-1, '◀'),
       hold(1, '▶'),
-      h('button', { type: 'button', class: 'btn btn-sm btn-ghost', disabled: !on, title: '각도를 0 으로', onclick: () => run(() => b.motorReset(port)) }, '0°'),
+      h('button', { type: 'button', class: 'btn btn-sm btn-ghost', disabled: !on, title: '각도를 0 으로', onclick: () => run(() => b.motorReset(port, layer)) }, '0°'),
     );
   };
 
@@ -265,9 +281,10 @@ function connected(root: HTMLElement, o: BrickViewOptions): () => void {
     try {
       const modes = pendingMode.slice();
       pendingMode.length = 0;
-      const ps = await b.ports(modes);
+      const want = layer;
+      const ps = await b.ports(modes, want);
       if (!alive) return;
-      ps.forEach(drawPort);
+      if (want === layer) ps.forEach(drawPort);
       fails = 0;
     } catch (e) {
       // 블루투스는 가끔 한두 번 늦을 수 있어 여러 번 연달아 실패할 때만 끊음

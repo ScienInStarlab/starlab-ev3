@@ -128,16 +128,16 @@ export class Brick {
     };
   }
 
-  /** 포트 8개(센서 1~4, 모터 A~D)의 종류 · 모드 · 값 — 한 번에 */
-  async ports(modes?: (number | undefined)[]): Promise<PortState[]> {
+  /** 포트 8개(센서 1~4, 모터 A~D)의 종류 · 모드 · 값 — 한 번에. layer 0 = 연결한 브릭, 1~3 = 데이지체인 브릭 2~4 */
+  async ports(modes?: (number | undefined)[], layer = 0): Promise<PortState[]> {
     const code: number[] = [];
     for (let i = 0; i < PORTS; i++) {
       const dev = i < 4 ? i : MOTOR_DEVICE + (i - 4);
       const g = i * 6;
-      code.push(op.INPUT_DEVICE, ...lc0(sub.GET_TYPEMODE), ...lc0(0), ...lc(dev), ...gv(g), ...gv(g + 1));
+      code.push(op.INPUT_DEVICE, ...lc0(sub.GET_TYPEMODE), ...lc0(layer), ...lc(dev), ...gv(g), ...gv(g + 1));
       // 종류 0 = 그대로, 모드 -1 = 그대로 (TYPE_KEEP · MODE_KEEP)
       const m = modes?.[i];
-      code.push(op.INPUT_DEVICE, ...lc0(sub.READY_SI), ...lc0(0), ...lc(dev), ...lc0(0), ...lc(m ?? -1), ...lc0(1), ...gv(g + 2));
+      code.push(op.INPUT_DEVICE, ...lc0(sub.READY_SI), ...lc0(layer), ...lc(dev), ...lc0(0), ...lc(m ?? -1), ...lc0(1), ...gv(g + 2));
     }
     const d = await this.run(code, PORTS * 6);
     const out: PortState[] = [];
@@ -150,19 +150,19 @@ export class Brick {
   }
 
   /** 모터 돌리기 — 속도 −100 ~ 100 (멈출 때까지) */
-  motorRun(ports: string, speed: number): Promise<Uint8Array> {
+  motorRun(ports: string, speed: number, layer = 0): Promise<Uint8Array> {
     const b = portBits(ports);
-    return this.run([op.OUTPUT_SPEED, ...lc0(0), ...lc0(b), ...lc(clamp(speed)), op.OUTPUT_START, ...lc0(0), ...lc0(b)]);
+    return this.run([op.OUTPUT_SPEED, ...lc0(layer), ...lc0(b), ...lc(clamp(speed)), op.OUTPUT_START, ...lc0(layer), ...lc0(b)]);
   }
 
   /** 모터 멈추기 — brake 참 = 브레이크, 거짓 = 풀기 */
-  motorStop(ports: string, brake = true): Promise<Uint8Array> {
-    return this.run([op.OUTPUT_STOP, ...lc0(0), ...lc0(portBits(ports)), ...lc0(brake ? 1 : 0)]);
+  motorStop(ports: string, brake = true, layer = 0): Promise<Uint8Array> {
+    return this.run([op.OUTPUT_STOP, ...lc0(layer), ...lc0(portBits(ports)), ...lc0(brake ? 1 : 0)]);
   }
 
   /** 모터 회전 수 0 으로 */
-  motorReset(ports: string): Promise<Uint8Array> {
-    return this.run([op.OUTPUT_CLR_COUNT, ...lc0(0), ...lc0(portBits(ports))]);
+  motorReset(ports: string, layer = 0): Promise<Uint8Array> {
+    return this.run([op.OUTPUT_CLR_COUNT, ...lc0(layer), ...lc0(portBits(ports))]);
   }
 
   /** 센서 값 초기화(자이로 0 등) */
@@ -171,8 +171,11 @@ export class Brick {
   }
 
   /** 실행 중인 프로그램 멈추기 + 모든 모터 멈춤 */
-  stopProgram(): Promise<Uint8Array> {
-    return this.run([op.PROGRAM_STOP, ...lc0(USER_SLOT), op.OUTPUT_STOP, ...lc0(0), ...lc0(15), ...lc0(0)]);
+  async stopProgram(): Promise<Uint8Array> {
+    const r = await this.run([op.PROGRAM_STOP, ...lc0(USER_SLOT), op.OUTPUT_STOP, ...lc0(0), ...lc0(15), ...lc0(0)]);
+    // 데이지체인 브릭 2~4 모터도 — 이어진 브릭이 없으면 거절될 수 있어 따로 · 실패는 무시
+    for (const l of [1, 2, 3]) await this.run([op.OUTPUT_STOP, ...lc0(l), ...lc0(15), ...lc0(0)], 0, 1500).catch(() => undefined);
+    return r;
   }
 
   /**

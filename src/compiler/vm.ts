@@ -72,6 +72,8 @@ export class Vm {
   boxes = new Map<number, { name: string; type: number; v: number | string; w: number; r: number }>();
   /** 보낸 메시지(시험에서 확인) */
   sent: { brick: string; name: string; v: number | string }[] = [];
+  /** 모터 명령 기록 — 이름 · 브릭 층(0 = 연결한 브릭, 1~3 = 데이지체인) · 포트 비트 */
+  outputs: { name: string; layer: number; nos: number }[] = [];
   /** 파일(이름 → 내용) · 열린 핸들 */
   files = new Map<string, string>();
   private fh = new Map<number, { name: string; pos: number; write: boolean }>();
@@ -217,6 +219,7 @@ export class Vm {
     const F = (i: number) => this.float(f, P[i]);
     const I = (i: number, ty = 'w') => this.int(f, P[i], ty);
     const n = ins.name;
+    if (/^OUTPUT_(SPEED|POWER|START|STOP|TIME_SPEED|STEP_SPEED|TIME_SYNC|STEP_SYNC|TIME_POWER|STEP_POWER|CLR_COUNT|RESET)$/.test(n)) this.outputs.push({ name: n, layer: I(0, 'b'), nos: I(1, 'b') });
 
     // 계산 — 이름 끝 꼴(8 16 32 F)
     let m = /^(ADD|SUB|MUL|DIV|AND|OR|XOR)(8|16|32|F)$/.exec(n);
