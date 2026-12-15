@@ -81,7 +81,7 @@ ${LOADER('vi\\.lib_PBR', 'vi.lib_PBR')}
 }
 
 /** 빈 프로젝트 — 시작 블록 하나 있는 Program */
-export function newProject(title = L('새 프로젝트', 'New Project')): Ev3Project {
+export function newProject(title = 'New Project'): Ev3Project {
   const files = new Map<string, Uint8Array>();
   files.set('Project.lvprojx', enc.encode(projectXml(['Program.ev3p'])));
   files.set('Program.ev3p', enc.encode(programXml()));
@@ -97,6 +97,7 @@ export function newProject(title = L('새 프로젝트', 'New Project')): Ev3Pro
 export function addProgram(proj: Ev3Project, name: string): ProgramEntry {
   const clean = name.trim().replace(/[\\/:*?"<>|]/g, '_');
   if (!clean) throw new Error(L('프로그램 이름을 넣어 주세요', 'Please enter a program name'));
+  ev3NameCheck(clean, 'program');
   const file = clean + '.ev3p';
   if (proj.files.has(file)) throw new Error(L('같은 이름의 프로그램이 있어요', 'A program with that name already exists'));
   proj.files.set(file, enc.encode(programXml()));
@@ -130,9 +131,27 @@ export function addProgram(proj: Ev3Project, name: string): ProgramEntry {
 
 const cleanName = (s: string) => s.trim().replace(/[\\/:*?"<>|]/g, '_');
 
+/** EV3 브릭이 받는 이름 — 영문 · 숫자 · 띄어쓰기 · _ - . ( ), 32자까지(한글 이름은 브릭에서 실행되지 않음) */
+export const EV3_NAME = /^[A-Za-z0-9 _\-.()]{1,32}$/;
+
+export function ev3NameOk(name: string): boolean {
+  return EV3_NAME.test(name.trim());
+}
+
+/** 영어 이름이 아니면 오류 */
+export function ev3NameCheck(name: string, what: 'project' | 'program'): void {
+  if (ev3NameOk(name)) return;
+  const ko = what === 'project' ? '프로젝트' : '프로그램';
+  throw new Error(L(
+    `${ko} 이름은 영어로 써 주세요 — 영문 · 숫자 · 띄어쓰기 · _ - . ( ) 만, 32자까지 (한글 이름은 EV3 브릭에서 실행되지 않아요)`,
+    `Please use English for the ${what} name — letters, numbers, spaces and _ - . ( ) only, up to 32 characters (the EV3 brick can't run non-English names)`,
+  ));
+}
+
 /** 프로젝트 이름 바꾸기 — 안의 제목(___ProjectTitle)과 저장할 파일 이름 */
 export function renameProject(proj: Ev3Project, name: string): void {
   const clean = cleanName(name.replace(/\.ev3$/i, ''));
+  ev3NameCheck(clean || 'x', 'project');
   if (!clean) throw new Error(L('프로젝트 이름을 넣어 주세요', 'Please enter a project name'));
   proj.title = clean;
   proj.files.set('___ProjectTitle', enc.encode(clean));
@@ -144,6 +163,7 @@ export function renameProject(proj: Ev3Project, name: string): void {
 export function renameProgram(proj: Ev3Project, entry: ProgramEntry, name: string): ProgramEntry {
   if (entry.myBlock) throw new Error(L('내 블록 이름은 아직 바꿀 수 없어요 (다른 프로그램이 이 이름으로 불러요)', "My Block names can't be changed yet (other programs call it by this name)"));
   const clean = cleanName(name.replace(/\.ev3p$/i, ''));
+  ev3NameCheck(clean || 'x', 'program');
   if (!clean) throw new Error(L('프로그램 이름을 넣어 주세요', 'Please enter a program name'));
   const from = entry.file;
   const to = clean + '.ev3p';
