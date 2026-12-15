@@ -17,6 +17,7 @@ import { modePopover, popover, portPopover, valuePopover, varPopover } from './p
 import { importButton, importGuide, mediaKindFor, mediaPicker } from './media-picker';
 import { mediaFind, mediaList, type MediaKind } from '../media/library';
 import { rgfCanvas } from '../media/preview';
+import { mediaFromHelper } from '../media/from-helper';
 import { myBlockDialog } from './myblock-dialog';
 import { PARAM_TYPES, addMyBlockParam, makeMyBlock, moveMyBlockParam, planMyBlock, removeMyBlockParam } from '../ev3file/myblock';
 import { paramTypeLabel } from './myblock-dialog';
@@ -483,6 +484,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   const mediaBox = h('div', { class: 'media-box' });
   function refreshMedia() {
     void mediaList().then((lib) => {
+      // 맥: 보관함이 비었으면 연결 도우미가 이 맥의 EV3 Lab 에서 읽어 줌(한 번)
+      if (!lib.length) void mediaFromHelper().then((n) => { if (n) refreshMedia(); });
       const nI = lib.filter((x) => x.kind === 'rgf').length;
       const nS = lib.filter((x) => x.kind === 'rsf').length;
       put(mediaBox,

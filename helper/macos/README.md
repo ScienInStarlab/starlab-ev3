@@ -14,6 +14,7 @@
   - 웹앱 → 도우미: `{op:'list'}` · `{op:'open', address}` · `{op:'close'}`
   - 도우미 → 웹앱: `{op:'hello', version}` · `{op:'list', devices:[{name, address, ev3, connected}]}` · `{op:'open', ok, name?, error?}` · `{op:'closed', why}`
 - 이진 메시지: EV3 바이트 그대로 (양쪽 모두).
+- 그림 · 소리(1.0.2~): 웹앱 → `{op:'media'}`, 도우미 → `{op:'media-file', kind, cat, file, data(base64)}` 여러 개 · `{op:'media-done', count, app}`. 이 맥의 `/Applications` · `~/Applications`에 있는 EV3 Lab(이름에 MINDSTORMS 또는 EV3) 앱 안 `Contents/MonoBundle/Resources/BrickResources`의 .rgf · .rsf 를 읽어 넘긴다. 이 질문은 브릭을 쓰는 탭을 빼앗지 않는다. LEGO 파일은 웹앱 · 저장소에 넣지 않고, 사용자 맥에 깔린 EV3 Lab 에서만 읽는다.
 - 허락한 주소에서 온 연결만 받는다(`ALLOWED_ORIGINS` — GitHub Pages 와 개발 서버). 127.0.0.1 에만 열린다.
 - 웹앱 탭은 하나가 주인이다. 새 탭은 붙기만 해서는 아무것도 빼앗지 않고(hello 의 `busy`), 말을 하면 주인이 되며 브릭 연결은 그대로 넘겨받는다.
 - 주인 웹앱이 떠나도(새로 고침 · 탭 닫기) 브릭 연결을 60초 붙잡는다. hello 의 `brick` 이 있으면 웹앱이 `{op:"adopt"}` 로 이어받는다(웹앱은 열 때 저절로).

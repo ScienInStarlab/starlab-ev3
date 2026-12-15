@@ -7,11 +7,14 @@
 //                    도우미 → {op:'hello', version} · {op:'list', devices:[{name, address, ev3, connected}]}
 //                             · {op:'open', ok, name?, error?} · {op:'closed', why}
 //   이진 메시지: EV3 바이트 그대로 (양쪽 모두)
+//   그림 · 소리(1.0.2): 웹앱 → {op:'media'} — 브릭을 쓰는 탭을 빼앗지 않고 물은 연결에만 대답
+//                    도우미 → {op:'media-file', kind, cat, file, data(base64)} … {op:'media-done', count, app}
+//     이 맥에 깔린 EV3 Lab 의 BrickResources 에서 .rgf · .rsf 를 읽어 넘김(이 컴퓨터 안에서만, 어디에도 올리지 않음)
 import AppKit
 import IOBluetooth
 import Network
 
-let VERSION = "1.0.1"
+let VERSION = "1.0.2"
 /// 웹앱이 떠나도(새로 고침 · 탭 닫기) 브릭 연결을 붙잡아 두는 시간 — 그 안에 웹앱이 다시 오면 이어받음
 let GRACE: TimeInterval = 60
 let PORT: UInt16 = 48230
@@ -152,7 +155,15 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDel
       if err != nil { c.cancel(); return }
       if let md = ctx?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata {
         switch md.opcode {
-        case .text: if let d = data { self.promote(c); self.handle(d) }
+        case .text:
+          if let d = data {
+            if let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (o["op"] as? String) == "media" {
+              self.sendMedia(c)
+            } else {
+              self.promote(c)
+              self.handle(d)
+            }
+          }
         case .binary: if let d = data, self.client === c { self.write(d) }
         case .close: c.cancel(); return
         default: break
@@ -203,6 +214,52 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDel
     case "close":
       closeChannel(why: "웹앱이 끊음")
     default: break
+    }
+  }
+
+  // ── 그림 · 소리 — 이 맥의 EV3 Lab 에서
+  /// EV3 Lab 앱 안의 BrickResources 폴더들(/Applications · ~/Applications, 이름에 MINDSTORMS 또는 EV3)
+  func ev3LabResources() -> [(app: String, dir: URL)] {
+    let fm = FileManager.default
+    var out: [(String, URL)] = []
+    let roots = [URL(fileURLWithPath: "/Applications"), fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+    for r in roots {
+      guard let apps = try? fm.contentsOfDirectory(at: r, includingPropertiesForKeys: nil) else { continue }
+      for a in apps where a.pathExtension == "app" {
+        let n = a.deletingPathExtension().lastPathComponent
+        if !(n.uppercased().contains("MINDSTORMS") || n.uppercased().contains("EV3")) || n.contains("STARLAB") { continue }
+        let d = a.appendingPathComponent("Contents/MonoBundle/Resources/BrickResources")
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: d.path, isDirectory: &isDir), isDir.boolValue { out.append((n, d)) }
+      }
+    }
+    return out
+  }
+
+  func sendMedia(_ c: NWConnection) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      var seen = Set<String>()
+      var files: [[String: Any]] = []
+      var apps: [String] = []
+      for (app, dir) in self.ev3LabResources() {
+        apps.append(app)
+        guard let en = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil) else { continue }
+        for case let f as URL in en {
+          let ext = f.pathExtension.lowercased()
+          guard ext == "rgf" || ext == "rsf" else { continue }
+          let k = ext + ":" + f.lastPathComponent.lowercased()
+          if seen.contains(k) { continue }
+          guard let d = try? Data(contentsOf: f), d.count <= 256 * 1024 else { continue }
+          seen.insert(k)
+          var cat = f.deletingLastPathComponent().lastPathComponent
+          if cat == "files" { cat = "" }
+          files.append(["op": "media-file", "kind": ext, "cat": cat, "file": f.lastPathComponent, "data": d.base64EncodedString()])
+        }
+      }
+      DispatchQueue.main.async {
+        for o in files { self.send(c, json: o) }
+        self.send(c, json: ["op": "media-done", "count": files.count, "app": apps.first ?? NSNull()])
+      }
     }
   }
 

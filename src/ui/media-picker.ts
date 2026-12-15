@@ -3,6 +3,7 @@ import { L } from '../i18n';
 import type { BlockNode, Term } from '../model/types';
 import { mediaImport, mediaList, type MediaItem, type MediaKind } from '../media/library';
 import { playRsf, rgfCanvas, stopRsf } from '../media/preview';
+import { mediaFromHelper } from '../media/from-helper';
 import { h, put } from './dom';
 
 /** 이 칸이 그림 · 소리 파일 이름 칸인가 */
@@ -68,8 +69,13 @@ export function mediaPicker(kind: MediaKind, current: string, host: PickerHost):
   const box = h('div', { class: 'media-pick ' + kind });
   const search = h('input', { type: 'search', class: 'input input-sm', placeholder: L('이름으로 찾기', 'Search by name') }) as HTMLInputElement;
   const body = h('div', { class: 'media-body' });
+  let asked = false;
   const render = async () => {
     const lib = (await mediaList()).filter((x) => x.kind === kind);
+    if (!lib.length && !asked) {
+      asked = true;
+      void mediaFromHelper(true).then((n) => { if (n) void render(); });
+    }
     const proj = host.projectFiles(kind);
     const q = search.value.trim().toLowerCase();
     const groups: { title: string; items: { file: string; bytes: Uint8Array; lib?: MediaItem }[] }[] = [];
@@ -104,8 +110,8 @@ export function mediaPicker(kind: MediaKind, current: string, host: PickerHost):
       kids.push(h('div', { class: 'media-cat' }, g.title), h('div', { class: kind === 'rgf' ? 'media-grid' : 'media-list' }, ...items.map(tile)));
     }
     if (!lib.length) kids.push(h('p', { class: 'media-empty' }, kind === 'rgf'
-      ? L('EV3 Lab 그림을 아직 가져오지 않았어요. 아래 단추로 한 번만 가져오면 돼요.', "EV3 Lab images haven't been imported yet. Import them once with the button below.")
-      : L('EV3 Lab 소리를 아직 가져오지 않았어요. 아래 단추로 한 번만 가져오면 돼요.', "EV3 Lab sounds haven't been imported yet. Import them once with the button below.")));
+      ? L('EV3 Lab 그림이 아직 없어요. 맥에서는 연결 도우미(1.0.2 이상)를 켜 두면 저절로 불러와요. 아니면 아래 단추로 한 번만 가져오세요.', "No EV3 Lab images yet. On a Mac, keep the connection helper (1.0.2 or later) running and they load automatically. Otherwise import them once with the button below.")
+      : L('EV3 Lab 소리가 아직 없어요. 맥에서는 연결 도우미(1.0.2 이상)를 켜 두면 저절로 불러와요. 아니면 아래 단추로 한 번만 가져오세요.', "No EV3 Lab sounds yet. On a Mac, keep the connection helper (1.0.2 or later) running and they load automatically. Otherwise import them once with the button below.")));
     else if (!kids.length) kids.push(h('p', { class: 'muted small' }, L('찾는 이름이 없어요', 'No matches')));
     put(body, ...kids);
   };
