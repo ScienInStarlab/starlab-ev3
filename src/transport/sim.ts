@@ -3,6 +3,7 @@
 import { op, sub } from '../protocol/bytecode';
 import { SYS, T } from '../protocol/packet';
 import { counterOf, type Transport } from './types';
+import { L } from '../i18n';
 
 interface SimMotor {
   type: number;
@@ -245,11 +246,11 @@ export function simTransport(state: SimState = defaultSim(), latencyMs = 15): Tr
   const t: Transport = {
     kind: 'sim',
     async send(msg) {
-      if (closed) throw new Error('연결이 끊겼어요.');
+      if (closed) throw new Error(L('연결이 끊겼어요.', 'Disconnected.'));
       await new Promise((r) => setTimeout(r, latencyMs));
       const type = msg[4] & 0x7f;
       const r = type === 0 ? directReply(msg) : systemReply(msg);
-      if (counterOf(r) !== counterOf(msg)) throw new Error('카운터');
+      if (counterOf(r) !== counterOf(msg)) throw new Error(L('카운터', 'Counter mismatch'));
       return r;
     },
     async post(msg) {

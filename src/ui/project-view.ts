@@ -16,13 +16,14 @@ import { paramEditor } from './param-edit';
 import { modePopover, portPopover, valuePopover } from './popover';
 import { portPanel } from './port-panel';
 import { saveProject, setParam } from '../ev3file/save';
+import { L } from '../i18n';
 
 const VAR_TYPE: Record<string, string> = {
-  X3Numeric: '숫자',
-  X3Boolean: '참/거짓',
-  X3String: '글자',
-  X3NumericArray: '숫자 배열',
-  X3BooleanArray: '참/거짓 배열',
+  X3Numeric: L('숫자', 'Number'),
+  X3Boolean: L('참/거짓', 'Logic'),
+  X3String: L('글자', 'Text'),
+  X3NumericArray: L('숫자 배열', 'Number array'),
+  X3BooleanArray: L('참/거짓 배열', 'Logic array'),
 };
 
 function pct(st: SupportStats): number {
@@ -35,8 +36,8 @@ function statBox(st: SupportStats, label: string): HTMLElement {
   return h('div', { class: 'stat' },
     h('div', { class: 'stat-top' }, h('span', {}, label), h('b', {}, `${p}%`)),
     h('div', { class: 'bar' }, h('i', { style: `width:${p}%` })),
-    h('div', { class: 'stat-sub' }, `블록 ${st.total.toLocaleString()}개 중 ${st.supported.toLocaleString()}개 지원`),
-    missing.length ? h('ul', { class: 'missing' }, ...missing.map(([n, c]) => h('li', {}, `미지원 · ${n} ${c}개`))) : null,
+    h('div', { class: 'stat-sub' }, L(`블록 ${st.total.toLocaleString()}개 중 ${st.supported.toLocaleString()}개 지원`, `${st.supported.toLocaleString()} of ${st.total.toLocaleString()} blocks supported`)),
+    missing.length ? h('ul', { class: 'missing' }, ...missing.map(([n, c]) => h('li', {}, L(`미지원 · ${n} ${c}개`, `Unsupported · ${n} ×${c}`)))) : null,
   );
 }
 
@@ -59,7 +60,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   const titleText = h('div', { class: 'stage-name' });
   const title = h('div', { class: 'stage-title' }, titleText);
   const holder = h('div', { class: 'stage-canvas' });
-  const carryHint = h('div', { class: 'carry-hint', hidden: true }, '캔버스를 누르면 그 자리에 놓여요 · 블록 끝 가까이 가면 붙어요 · Esc 로 그만');
+  const carryHint = h('div', { class: 'carry-hint', hidden: true }, L('캔버스를 누르면 그 자리에 놓여요 · 블록 끝 가까이 가면 붙어요 · Esc 로 그만', 'Click the canvas to place it · move near a block end to attach · Esc to cancel'));
   stage.append(title, holder, carryHint);
   // 끌어 놓기 — 팔레트 블록을 그림 위에 놓으면 그 자리에
   // 끄는 동안 — 앞 · 뒤 끝 가까이 오면 회색 그림자, 놓으면 그 자리에 붙음
@@ -114,7 +115,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     const at = { x: pt.x - 20, y: pt.y - (shape ? Math.min(shape.seq, 42) : 42) };
     edit(() => (where ? insertAt(proj, current!, where, thing) : insertLoose(proj, current!, at, thing)), (id) => {
       if (typeof id === 'string') redraw(id);
-      if (!where && thing.kind !== 'start') say('잇지 않고 놓았어요 — 끌어 붙여야 실행돼요');
+      if (!where && thing.kind !== 'start') say(L('잇지 않고 놓았어요 — 끌어 붙여야 실행돼요', 'Placed unlinked — drag it onto the sequence so it runs'));
     });
   }
 
@@ -191,8 +192,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
 
   let current: ProgramEntry | undefined;
   let dv: DiagramView | null = null;
-  const fileLabel = h('div', { class: 'proj-file' }, proj.fileName + (proj.dirty ? ' · 저장 안 함' : ''));
-  const saveBtn = h('button', { type: 'button', class: 'btn btn-sm btn-save', title: '.ev3 파일로 저장 (⌘/Ctrl + S)' }, '💾 저장') as HTMLButtonElement;
+  const fileLabel = h('div', { class: 'proj-file' }, proj.fileName + (proj.dirty ? L(' · 저장 안 함', ' · unsaved') : ''));
+  const saveBtn = h('button', { type: 'button', class: 'btn btn-sm btn-save', title: L('.ev3 파일로 저장 (⌘/Ctrl + S)', 'Save as .ev3 file (⌘/Ctrl + S)') }, L('💾 저장', '💾 Save')) as HTMLButtonElement;
   const guard = (e: BeforeUnloadEvent) => {
     if (!proj.dirty) return;
     e.preventDefault();
@@ -201,14 +202,14 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   window.addEventListener('beforeunload', guard);
   const showDirty = () => {
     saveBtn.classList.toggle('on', !!proj.dirty);
-    fileLabel.textContent = proj.fileName + (proj.dirty ? ' · 저장 안 함' : '');
+    fileLabel.textContent = proj.fileName + (proj.dirty ? L(' · 저장 안 함', ' · unsaved') : '');
   };
   const doSave = async () => {
     try {
       const n = await saveProject(proj);
-      if (n) (opts.toast ?? alert)(`저장했어요: ${n}`);
+      if (n) (opts.toast ?? alert)(L(`저장했어요: ${n}`, `Saved: ${n}`));
     } catch (e) {
-      (opts.toast ?? alert)((e as Error).message || '저장하지 못했어요.');
+      (opts.toast ?? alert)((e as Error).message || L('저장하지 못했어요.', 'Could not save.'));
     }
     showDirty();
   };
@@ -257,9 +258,9 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   let picked: Node | null = null;
   const undo: { entry: ProgramEntry; bytes: Uint8Array }[] = [];
   const say = opts.toast ?? ((m: string) => alert(m));
-  const addBtn = h('button', { type: 'button', class: 'btn btn-sm', title: '고른 블록 뒤에 넣어요 (안 고르면 맨 끝)' }, '🔍 찾아 넣기') as HTMLButtonElement;
-  const delBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: '고른 블록 삭제 (Delete)', disabled: true }, '🗑 삭제') as HTMLButtonElement;
-  const undoBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: '되돌리기 (⌘/Ctrl + Z)', disabled: true }, '↶ 되돌리기') as HTMLButtonElement;
+  const addBtn = h('button', { type: 'button', class: 'btn btn-sm', title: L('고른 블록 뒤에 넣어요 (안 고르면 맨 끝)', 'Insert after the selected block (or at the end if none)') }, L('🔍 찾아 넣기', '🔍 Add block')) as HTMLButtonElement;
+  const delBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('고른 블록 삭제 (Delete)', 'Delete selected blocks (Delete)'), disabled: true }, L('🗑 삭제', '🗑 Delete')) as HTMLButtonElement;
+  const undoBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('되돌리기 (⌘/Ctrl + Z)', 'Undo (⌘/Ctrl + Z)'), disabled: true }, L('↶ 되돌리기', '↶ Undo')) as HTMLButtonElement;
   title.append(h('div', { class: 'editbar' }, addBtn, delBtn, undoBtn));
   const setPicked = (n: Node | null) => {
     picked = n;
@@ -279,7 +280,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       redraw();
       after?.(r);
     } catch (e) {
-      if (!(e instanceof EditError && !e.message)) say(e instanceof EditError ? e.message : `고치지 못했어요: ${(e as Error).message}`);
+      if (!(e instanceof EditError && !e.message)) say(e instanceof EditError ? e.message : L(`고치지 못했어요: ${(e as Error).message}`, `Could not edit: ${(e as Error).message}`));
       if (!(e instanceof EditError)) console.error(e);
     }
   }
@@ -333,14 +334,14 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     };
     return e.program ? walk(e.program.root.nodes) : undefined;
   }
-  function insert(where: Where | null, title = '넣을 블록 고르기') {
+  function insert(where: Where | null, title = L('넣을 블록 고르기', 'Choose a block to add')) {
     if (!current?.program) return;
     openPalette(title, (thing: NewThing) =>
       edit(() => {
         const e = current!;
         if (where) return insertAt(proj, e, where, thing);
         const after = picked && picked.kind !== 'seq' ? picked : lastInChain(e.program!);
-        if (!after) throw new EditError('넣을 자리가 없어요 — 시작 블록이 없는 프로그램이에요');
+        if (!after) throw new EditError(L('넣을 자리가 없어요 — 시작 블록이 없는 프로그램이에요', 'Nowhere to insert — this program has no start block'));
         return insertAfter(proj, e, after, thing);
       }, (id) => {
         if (typeof id === 'string') redraw(id);
@@ -349,7 +350,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   }
   addBtn.addEventListener('click', () => insert(null));
   const pickThing = (thing: NewThing, tile: HTMLElement) => {
-    if (!current?.program) return say('프로그램을 먼저 열어 주세요');
+    if (!current?.program) return say(L('프로그램을 먼저 열어 주세요', 'Open a program first'));
     const r = tile.getBoundingClientRect();
     startCarry(thing, tile, r.x + r.width / 2, r.y + r.height / 2);
   };
@@ -400,10 +401,10 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       const li = h('li', {},
         h('button', { type: 'button', class: 'item', onclick: () => open(e) },
           h('span', { class: 'item-name' }, e.name),
-          e.error ? h('span', { class: 'tag tag-err' }, '열 수 없음') : st && st.supported < st.total ? h('span', { class: 'tag tag-warn' }, `미지원 ${st.total - st.supported}`) : null,
+          e.error ? h('span', { class: 'tag tag-err' }, L('열 수 없음', 'Cannot open')) : st && st.supported < st.total ? h('span', { class: 'tag tag-warn' }, L(`미지원 ${st.total - st.supported}`, `Unsupported ${st.total - st.supported}`)) : null,
         ),
-        e.myBlock ? null : h('button', { type: 'button', class: 'rename-btn', title: '이름 바꾸기', 'aria-label': `${e.name} 이름 바꾸기`, onclick: () => {
-          const name = prompt('프로그램 이름', e.name);
+        e.myBlock ? null : h('button', { type: 'button', class: 'rename-btn', title: L('이름 바꾸기', 'Rename'), 'aria-label': L(`${e.name} 이름 바꾸기`, `Rename ${e.name}`), onclick: () => {
+          const name = prompt(L('프로그램 이름', 'Program name'), e.name);
           if (!name || name.trim() === e.name) return;
           try {
             const wasCurrent = current === e;
@@ -424,13 +425,13 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   add(side, 
     h('div', { class: 'proj-head' },
       h('div', { class: 'proj-btns' },
-        h('button', { type: 'button', class: 'btn btn-sm btn-ghost back', onclick: () => { if (!proj.dirty || confirm('저장하지 않은 수정이 있어요. 그래도 나갈까요?')) { window.removeEventListener('beforeunload', guard); onClose(); } } }, '← 처음으로'),
+        h('button', { type: 'button', class: 'btn btn-sm btn-ghost back', onclick: () => { if (!proj.dirty || confirm(L('저장하지 않은 수정이 있어요. 그래도 나갈까요?', 'You have unsaved changes. Leave anyway?'))) { window.removeEventListener('beforeunload', guard); onClose(); } } }, L('← 처음으로', '← Home')),
         saveBtn,
       ),
       h('div', { class: 'proj-title-row' },
         h('h1', { class: 'proj-title', title: proj.fileName }, proj.title),
-        h('button', { type: 'button', class: 'rename-btn', title: '프로젝트 이름 바꾸기', 'aria-label': '프로젝트 이름 바꾸기', onclick: () => {
-          const name = prompt('프로젝트 이름 (저장할 파일 이름도 바뀌어요)', proj.title);
+        h('button', { type: 'button', class: 'rename-btn', title: L('프로젝트 이름 바꾸기', 'Rename project'), 'aria-label': L('프로젝트 이름 바꾸기', 'Rename project'), onclick: () => {
+          const name = prompt(L('프로젝트 이름 (저장할 파일 이름도 바뀌어요)', 'Project name (the saved file name changes too)'), proj.title);
           if (!name || name.trim() === proj.title) return;
           try {
             renameProject(proj, name);
@@ -443,10 +444,10 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       ),
       fileLabel,
     ),
-    statBox(all, '이 프로젝트 지원률'),
-    section('프로그램', programs.length, listOf(programs)),
+    statBox(all, L('이 프로젝트 지원률', 'Project support')),
+    section(L('프로그램', 'Programs'), programs.length, listOf(programs)),
     h('button', { type: 'button', class: 'btn btn-sm btn-ghost add-prog', onclick: () => {
-      const name = prompt('새 프로그램 이름', `Program ${proj.programs.filter((x) => !x.myBlock).length + 1}`);
+      const name = prompt(L('새 프로그램 이름', 'New program name'), `Program ${proj.programs.filter((x) => !x.myBlock).length + 1}`);
       if (!name) return;
       try {
         const e = addProgram(proj, name);
@@ -456,23 +457,23 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       } catch (err) {
         say((err as Error).message);
       }
-    } }, '＋ 새 프로그램'),
-    section('내 블록', blocks.length, listOf(blocks)),
-    section('변수', proj.variables.length,
+    } }, L('＋ 새 프로그램', '＋ New program')),
+    section(L('내 블록', 'My Blocks'), blocks.length, listOf(blocks)),
+    section(L('변수', 'Variables'), proj.variables.length,
       h('ul', { class: 'list plain' }, ...proj.variables.map((v) => h('li', {}, h('span', {}, v.name), h('span', { class: 'muted' }, VAR_TYPE[v.type] ?? v.type))))),
-    section('소리 파일', proj.sounds.length, h('ul', { class: 'list plain' }, ...proj.sounds.map((n) => h('li', {}, n))), false),
-    section('그림 파일', proj.images.length, h('ul', { class: 'list plain' }, ...proj.images.map((n) => h('li', {}, n))), false),
-    section('그 밖의 파일 (그대로 둠)', proj.others.length, h('ul', { class: 'list plain' }, ...proj.others.map((n) => h('li', { class: 'muted' }, n))), false),
+    section(L('소리 파일', 'Sound files'), proj.sounds.length, h('ul', { class: 'list plain' }, ...proj.sounds.map((n) => h('li', {}, n))), false),
+    section(L('그림 파일', 'Image files'), proj.images.length, h('ul', { class: 'list plain' }, ...proj.images.map((n) => h('li', {}, n))), false),
+    section(L('그 밖의 파일 (그대로 둠)', 'Other files (kept as is)'), proj.others.length, h('ul', { class: 'list plain' }, ...proj.others.map((n) => h('li', { class: 'muted' }, n))), false),
   );
 
   // ── 오른쪽 설명
   function showProgramInfo(e: ProgramEntry) {
     const st = supportStats(proj, e);
     put(detail, 
-      h('h2', {}, e.myBlock ? '내 블록' : '프로그램'),
-      h('p', { class: 'muted' }, '블록을 누르면 설정 값이 여기에 나와요. 내 블록은 두 번 누르면 열려요.'),
-      statBox(st, '이 프로그램 지원률'),
-      h('p', { class: 'hint' }, '블록 옮기기: 위쪽 진한 색 띠를 끌기(반복은 왼쪽 횟수 블록의 띠나 위 테두리) · 여러 개 고르기: 빈 곳을 끌기(Delete 로 지우기) · 화면 움직이기: Ctrl + 끌기 또는 스크롤 · 확대: ⌘/Ctrl + 스크롤 · 한눈에: 맞춤'),
+      h('h2', {}, e.myBlock ? L('내 블록', 'My Block') : L('프로그램', 'Program')),
+      h('p', { class: 'muted' }, L('블록을 누르면 설정 값이 여기에 나와요. 내 블록은 두 번 누르면 열려요.', 'Click a block to see its settings here. Double-click a My Block to open it.')),
+      statBox(st, L('이 프로그램 지원률', 'Program support')),
+      h('p', { class: 'hint' }, L('블록 옮기기: 위쪽 진한 색 띠를 끌기(반복은 왼쪽 횟수 블록의 띠나 위 테두리) · 여러 개 고르기: 빈 곳을 끌기(Delete 로 지우기) · 화면 움직이기: Ctrl + 끌기 또는 스크롤 · 확대: ⌘/Ctrl + 스크롤 · 한눈에: 맞춤', 'Move a block: drag its dark top strip (for loops, the strip of the left count block or the top border) · Select several: drag on empty space (Delete removes them) · Pan: Ctrl + drag or scroll · Zoom: ⌘/Ctrl + scroll · Fit: Fit')),
     );
   }
 
@@ -485,13 +486,13 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     put(detail, 
       h('div', { class: 'd-head' },
         h('span', { class: 'chip', style: `background:${FAMILY_COLOR[fam]}` }, familyKo(fam)),
-        info.supported ? null : h('span', { class: 'chip chip-no' }, '미지원'),
+        info.supported ? null : h('span', { class: 'chip chip-no' }, L('미지원', 'Unsupported')),
       ),
       h('h2', {}, info.name),
       info.mode ? h('div', { class: 'd-mode' }, info.mode) : null,
       info.why ? h('p', { class: 'warn' }, info.why) : null,
       h('p', { class: 'd-sum' }, summary(b, mine)),
-      ins.length ? h('h3', {}, '설정 값') : null,
+      ins.length ? h('h3', {}, L('설정 값', 'Settings')) : null,
       ins.length ? h('table', { class: 'ptable' }, ...ins.map((p) => {
         const t = b.terms.find((x) => x.param && x.id === p.id);
         const ed = t && current ? paramEditor(p, t, (v) => {
@@ -503,15 +504,15 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         const wp = t ? wirePick(b, t) : null;
         return h('tr', {}, h('th', {}, p.label), h('td', { class: p.wired ? 'wired' : '' }, ed ?? (p.text || '—'), wp));
       })) : null,
-      outs.length ? h('h3', {}, '내보내는 값') : null,
-      outs.length ? h('table', { class: 'ptable' }, ...outs.map((p) => h('tr', {}, h('th', {}, p.label), h('td', { class: 'muted' }, p.text || '쓰지 않음')))) : null,
+      outs.length ? h('h3', {}, L('내보내는 값', 'Outputs')) : null,
+      outs.length ? h('table', { class: 'ptable' }, ...outs.map((p) => h('tr', {}, h('th', {}, p.label), h('td', { class: 'muted' }, p.text || L('쓰지 않음', 'unused'))))) : null,
       info.myBlock && info.supported
         ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => {
             const e = proj.programs.find((x) => x.myBlock && x.name === info.myBlock);
             if (e) open(e);
-          } }, `‘${info.myBlock}’ 열기`)
+          } }, L(`‘${info.myBlock}’ 열기`, `Open ‘${info.myBlock}’`))
         : null,
-      b.note ? h('p', { class: 'note-t' }, `메모: ${b.note}`) : null,
+      b.note ? h('p', { class: 'note-t' }, L(`메모: ${b.note}`, `Note: ${b.note}`)) : null,
       h('p', { class: 'raw' }, b.target),
     );
   }
@@ -522,12 +523,12 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     if (current) items.get(current)?.classList.remove('on');
     current = e;
     items.get(e)?.classList.add('on');
-    put(titleText, h('span', { class: 'kind' }, e.myBlock ? '내 블록' : '프로그램'), h('b', {}, e.name));
+    put(titleText, h('span', { class: 'kind' }, e.myBlock ? L('내 블록', 'My Block') : L('프로그램', 'Program')), h('b', {}, e.name));
     run.refresh();
     dv = null;
     put(holder);
     if (!e.program) {
-      holder.append(h('div', { class: 'empty' }, h('p', {}, '이 프로그램을 읽지 못했어요.'), h('p', { class: 'muted' }, e.error ?? '')));
+      holder.append(h('div', { class: 'empty' }, h('p', {}, L('이 프로그램을 읽지 못했어요.', 'Could not read this program.')), h('p', { class: 'muted' }, e.error ?? '')));
       put(detail, );
       return;
     }
@@ -617,7 +618,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     if (what.kind === 'mode') {
       const ch = modeChoices(current.program, b);
       if (!modePopover(at, ch, b.target, (vix) => edit(() => changeMode(proj, current!, b, vix), () => redraw(keep))))
-        say('이 블록은 모드를 바꿀 수 없어요');
+        say(L('이 블록은 모드를 바꿀 수 없어요', 'This block\'s mode cannot be changed'));
       return;
     }
     const t = what.term;
@@ -625,36 +626,36 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     if (!pv) return;
     const set = (v: string) => edit(() => setParam(proj, current!, t, v), () => redraw(keep));
     if (what.kind === 'port') {
-      if (!portPopover(at, t.value ?? '', set)) say(pv.wired ? '와이어로 정하는 포트예요' : '이 포트는 바꿀 수 없어요');
+      if (!portPopover(at, t.value ?? '', set)) say(pv.wired ? L('와이어로 정하는 포트예요', 'This port is set by a wire') : L('이 포트는 바꿀 수 없어요', 'This port cannot be changed'));
       return;
     }
-    if (!valuePopover(at, pv, t, set)) say(pv.wired ? '와이어로 받는 값이에요 — 오른쪽 칸에서 끊을 수 있어요' : '이 값은 바꿀 수 없어요');
+    if (!valuePopover(at, pv, t, set)) say(pv.wired ? L('와이어로 받는 값이에요 — 오른쪽 칸에서 끊을 수 있어요', 'This value comes from a wire — you can cut it in the right panel') : L('이 값은 바꿀 수 없어요', 'This value cannot be changed'));
   }
 
   function showStruct(n: LoopNode | SwitchNode) {
     if (n.kind === 'switch') return showSwitch(n);
     put(detail,
-      h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, '흐름')),
-      h('h2', {}, `반복${n.interrupt ? ' ' + n.interrupt : ''}`),
+      h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, L('흐름', 'Flow'))),
+      h('h2', {}, L(`반복${n.interrupt ? ' ' + n.interrupt : ''}`, `Loop${n.interrupt ? ' ' + n.interrupt : ''}`)),
       loopNameRow(n),
-      h('p', { class: 'muted' }, '끝 조건은 루프 오른쪽 끝 블록을 눌러 바꿔요.'),
-      h('h3', {}, '안에 블록 넣기'),
-      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => insert({ loopStart: n }, '루프 안 맨 앞에 넣을 블록') }, '＋ 루프 안 맨 앞에'),
-      h('p', { class: 'hint' }, '위 테두리나 왼쪽 횟수 블록의 띠를 끌면 옮겨져요 · 🗑 삭제는 안의 블록까지 지워요'),
+      h('p', { class: 'muted' }, L('끝 조건은 루프 오른쪽 끝 블록을 눌러 바꿔요.', 'Change the exit condition by clicking the block at the right end of the loop.')),
+      h('h3', {}, L('안에 블록 넣기', 'Add blocks inside')),
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => insert({ loopStart: n }, L('루프 안 맨 앞에 넣을 블록', 'Block to add at the start of the loop')) }, L('＋ 루프 안 맨 앞에', '＋ At start of loop')),
+      h('p', { class: 'hint' }, L('위 테두리나 왼쪽 횟수 블록의 띠를 끌면 옮겨져요 · 🗑 삭제는 안의 블록까지 지워요', 'Drag the top border or the strip of the left count block to move it · 🗑 Delete also removes the blocks inside')),
     );
   }
 
   /** 루프 이름 칸 — Enter 나 '바꾸기'로 저장, Esc 는 되돌림 */
   function loopNameRow(n: LoopNode): HTMLElement {
     const keep = n.id;
-    const inp = h('input', { type: 'text', class: 'input input-sm loop-rename', maxlength: '30', value: n.interrupt ?? '', 'aria-label': '루프 이름' }) as HTMLInputElement;
+    const inp = h('input', { type: 'text', class: 'input input-sm loop-rename', maxlength: '30', value: n.interrupt ?? '', 'aria-label': L('루프 이름', 'Loop name') }) as HTMLInputElement;
     const save = () => {
       const v = inp.value.trim();
       if (v === (n.interrupt ?? '')) return;
       let moved = 0;
       edit(() => { moved = renameLoop(proj, current!, n, v); }, () => {
         redraw(keep);
-        say(moved ? `루프 이름을 '${v}'(으)로 바꿨어요 · 루프 끝내기 블록 ${moved}개도 함께` : `루프 이름을 '${v}'(으)로 바꿨어요`);
+        say(moved ? L(`루프 이름을 '${v}'(으)로 바꿨어요 · 루프 끝내기 블록 ${moved}개도 함께`, `Renamed the loop to '${v}' · also updated ${moved} Loop Interrupt block(s)`) : L(`루프 이름을 '${v}'(으)로 바꿨어요`, `Renamed the loop to '${v}'`));
       });
     };
     inp.addEventListener('keydown', (e) => {
@@ -662,9 +663,9 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       else if (e.key === 'Escape') inp.value = n.interrupt ?? '';
     });
     return h('div', { class: 'name-row' },
-      h('label', { class: 'muted' }, '이름'),
+      h('label', { class: 'muted' }, L('이름', 'Name')),
       inp,
-      h('button', { type: 'button', class: 'btn btn-sm', onclick: save }, '바꾸기'),
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: save }, L('바꾸기', 'Rename')),
     );
   }
 
@@ -676,7 +677,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     const keep = sw.id;
     const canEdit = kind !== 'bool';
     const rows = sw.cases.map((c) => {
-      const radio = h('input', { type: 'radio', name: 'sw-def', title: '기본 칸 — 어느 칸에도 맞지 않으면 여기로 가요' }) as HTMLInputElement;
+      const radio = h('input', { type: 'radio', name: 'sw-def', title: L('기본 칸 — 어느 칸에도 맞지 않으면 여기로 가요', 'Default case — used when no other case matches') }) as HTMLInputElement;
       radio.checked = c.id === sw.defaultCase;
       radio.addEventListener('change', () => edit(() => setDefaultCase(proj, current!, sw, c.id), () => redraw(keep)));
       let val: HTMLElement;
@@ -686,7 +687,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         const known = vals.some((v) => v.v === c.pattern);
         for (const v of known ? vals : [{ v: c.pattern, label: c.pattern }, ...vals]) {
           const usedElse = sw.cases.some((x) => x !== c && x.pattern === v.v);
-          const o = h('option', { value: v.v }, v.label + (usedElse ? ' (다른 칸)' : '')) as HTMLOptionElement;
+          const o = h('option', { value: v.v }, v.label + (usedElse ? L(' (다른 칸)', ' (other case)') : '')) as HTMLOptionElement;
           if (usedElse) o.disabled = true;
           sel.append(o);
         }
@@ -694,47 +695,47 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         sel.addEventListener('change', () => edit(() => setCasePattern(proj, current!, sw, c.id, sel.value), () => redraw(keep)));
         val = sel;
       } else {
-        const inp = h('input', { class: 'input input-sm', value: c.pattern, inputmode: kind === 'num' ? 'numeric' : 'text', title: kind === 'num' ? '이 숫자가 나오면 이 칸으로' : '이 글자가 나오면 이 칸으로' }) as HTMLInputElement;
+        const inp = h('input', { class: 'input input-sm', value: c.pattern, inputmode: kind === 'num' ? 'numeric' : 'text', title: kind === 'num' ? L('이 숫자가 나오면 이 칸으로', 'Run this case for this number') : L('이 글자가 나오면 이 칸으로', 'Run this case for this text') }) as HTMLInputElement;
         inp.addEventListener('change', () => edit(() => setCasePattern(proj, current!, sw, c.id, inp.value), () => redraw(keep)));
         val = inp;
       }
       const label = caseLabel(sw, c.pattern, current!.program!);
       const filled = c.nodes.some((x) => x.kind !== 'seq');
       const del = canEdit && sw.cases.length > 2
-        ? h('button', { type: 'button', class: 'btn btn-sm', title: '이 칸 지우기', onclick: () => {
-            if (filled && !confirm(`'${label}' 칸 안의 블록도 함께 지워져요. 지울까요?`)) return;
+        ? h('button', { type: 'button', class: 'btn btn-sm', title: L('이 칸 지우기', 'Delete this case'), onclick: () => {
+            if (filled && !confirm(L(`'${label}' 칸 안의 블록도 함께 지워져요. 지울까요?`, `The blocks inside case '${label}' will be deleted too. Delete?`))) return;
             edit(() => removeCase(proj, current!, sw, c.id), () => redraw(keep));
           } }, '🗑')
         : null;
       return h('div', { class: 'case-row' },
         canEdit ? h('label', { class: 'case-def' }, radio) : null,
         val,
-        h('button', { type: 'button', class: 'btn btn-sm', title: '이 칸 맨 앞에 블록 넣기', onclick: () => { showCase(current!.program!.name, sw.id, c.id); insert({ caseStart: sw, caseId: c.id }, `'${label}' 칸 맨 앞에 넣을 블록`); } }, '＋ 블록'),
+        h('button', { type: 'button', class: 'btn btn-sm', title: L('이 칸 맨 앞에 블록 넣기', 'Add a block at the start of this case'), onclick: () => { showCase(current!.program!.name, sw.id, c.id); insert({ caseStart: sw, caseId: c.id }, L(`'${label}' 칸 맨 앞에 넣을 블록`, `Block to add at the start of case '${label}'`)); } }, L('＋ 블록', '＋ Block')),
         ...(del ? [del] : []),
       );
     });
     put(detail,
-      h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, '흐름')),
-      h('h2', {}, '조건 분기 (스위치)'),
+      h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, L('흐름', 'Flow'))),
+      h('h2', {}, L('조건 분기 (스위치)', 'Switch')),
       h('p', { class: 'muted' }, canEdit
-        ? '측정 모드 — switch-case 처럼 잰 값마다 칸으로 나뉘어요. 칸을 더할 수 있고, 어느 칸에도 맞지 않으면 기본 칸으로 가요.'
-        : '비교 모드 — if 처럼 조건이 맞으면 ✓ 참 칸, 아니면 ✗ 거짓 칸을 실행해요.'),
-      h('p', { class: 'hint' }, '모드는 스위치 왼쪽 블록의 모드 칸을 눌러 바꿔요 — 예: 컬러 센서 › 측정 › 색을 고르면 색마다 칸이 생겨요.'),
-      h('h3', {}, '보기'),
+        ? L('측정 모드 — switch-case 처럼 잰 값마다 칸으로 나뉘어요. 칸을 더할 수 있고, 어느 칸에도 맞지 않으면 기본 칸으로 가요.', 'Measure mode — like switch-case, each measured value has its own case. You can add cases; if none matches, the default case runs.')
+        : L('비교 모드 — if 처럼 조건이 맞으면 ✓ 참 칸, 아니면 ✗ 거짓 칸을 실행해요.', 'Compare mode — like if: runs the ✓ true case when the condition holds, otherwise the ✗ false case.')),
+      h('p', { class: 'hint' }, L('모드는 스위치 왼쪽 블록의 모드 칸을 눌러 바꿔요 — 예: 컬러 센서 › 측정 › 색을 고르면 색마다 칸이 생겨요.', 'Change the mode with the mode button on the switch\'s left block — e.g. Color Sensor › Measure › Color gives one case per color.')),
+      h('h3', {}, L('보기', 'View')),
       h('div', { class: 'seg' },
-        h('button', { type: 'button', class: 'btn btn-sm' + (sw.flat ? ' on' : ''), disabled: sw.flat, onclick: () => edit(() => setSwitchView(proj, current!, sw, true), () => redraw(keep)) }, '펼친 보기'),
-        h('button', { type: 'button', class: 'btn btn-sm' + (!sw.flat ? ' on' : ''), disabled: !sw.flat, onclick: () => edit(() => setSwitchView(proj, current!, sw, false), () => redraw(keep)) }, '탭 보기'),
+        h('button', { type: 'button', class: 'btn btn-sm' + (sw.flat ? ' on' : ''), disabled: sw.flat, onclick: () => edit(() => setSwitchView(proj, current!, sw, true), () => redraw(keep)) }, L('펼친 보기', 'Flat view')),
+        h('button', { type: 'button', class: 'btn btn-sm' + (!sw.flat ? ' on' : ''), disabled: !sw.flat, onclick: () => edit(() => setSwitchView(proj, current!, sw, false), () => redraw(keep)) }, L('탭 보기', 'Tabbed view')),
       ),
       h('p', { class: 'hint' }, sw.flat
-        ? '펼친 보기는 칸이 모두 보이지만, 스위치 밖 값을 안으로(또는 안 값을 밖으로) 와이어로 이을 수 없어요. 이으려면 탭 보기로 바꿔 주세요 (EV3 Lab 과 같음).'
-        : '탭 보기 — 위 탭을 눌러 칸을 바꿔 봐요. 스위치 안팎으로 와이어를 이을 수 있어요(테두리 아래 터널).'),
-      h('h3', {}, '칸'),
-      canEdit ? h('p', { class: 'hint' }, '● 동그라미를 찍은 칸이 기본 칸(default) — 어느 칸에도 맞지 않으면 그 칸을 실행해요.') : null,
+        ? L('펼친 보기는 칸이 모두 보이지만, 스위치 밖 값을 안으로(또는 안 값을 밖으로) 와이어로 이을 수 없어요. 이으려면 탭 보기로 바꿔 주세요 (EV3 Lab 과 같음).', 'Flat view shows every case, but you cannot wire values into or out of the switch. Switch to tabbed view to do that (same as EV3 Lab).')
+        : L('탭 보기 — 위 탭을 눌러 칸을 바꿔 봐요. 스위치 안팎으로 와이어를 이을 수 있어요(테두리 아래 터널).', 'Tabbed view — click the tabs above to switch cases. You can wire values in and out of the switch (tunnels below the border).')),
+      h('h3', {}, L('칸', 'Cases')),
+      canEdit ? h('p', { class: 'hint' }, L('● 동그라미를 찍은 칸이 기본 칸(default) — 어느 칸에도 맞지 않으면 그 칸을 실행해요.', '● The case with the filled circle is the default — it runs when no other case matches.')) : null,
       h('div', { class: 'case-list' }, ...rows),
       canEdit
-        ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => edit(() => addCase(proj, current!, sw), (id) => { if (typeof id === 'string') showCase(current!.program!.name, sw.id, id); redraw(keep); }) }, '＋ 칸 더하기')
-        : h('p', { class: 'hint' }, '참/거짓 스위치는 칸이 두 개예요. 칸을 더하려면 조건을 색 · 숫자 같은 측정으로 바꿔 주세요.'),
-      h('p', { class: 'hint' }, '위 테두리를 끌면 옮겨져요 · 🗑 삭제는 안의 블록까지 지워요'),
+        ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => edit(() => addCase(proj, current!, sw), (id) => { if (typeof id === 'string') showCase(current!.program!.name, sw.id, id); redraw(keep); }) }, L('＋ 칸 더하기', '＋ Add case'))
+        : h('p', { class: 'hint' }, L('참/거짓 스위치는 칸이 두 개예요. 칸을 더하려면 조건을 색 · 숫자 같은 측정으로 바꿔 주세요.', 'A true/false switch has two cases. To add more, change the condition to a measurement such as color or number.')),
+      h('p', { class: 'hint' }, L('위 테두리를 끌면 옮겨져요 · 🗑 삭제는 안의 블록까지 지워요', 'Drag the top border to move it · 🗑 Delete also removes the blocks inside')),
     );
   }
 
@@ -743,9 +744,9 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     if (!current?.program || t.type === 'seq') return null;
     const outs = outputsFor(current.program, b, t);
     if (!outs.length && !t.wire) return null;
-    const sel = h('select', { class: 'input input-sm wire-pick', title: '다른 블록의 값을 이 칸에 이어요' }) as HTMLSelectElement;
-    sel.append(h('option', { value: '' }, t.wire ? '🔌 이어짐 — 바꾸기' : '🔌 와이어 잇기…'));
-    if (t.wire) sel.append(h('option', { value: '-' }, '✂ 와이어 끊기'));
+    const sel = h('select', { class: 'input input-sm wire-pick', title: L('다른 블록의 값을 이 칸에 이어요', 'Connect another block\'s value to this input') }) as HTMLSelectElement;
+    sel.append(h('option', { value: '' }, t.wire ? L('🔌 이어짐 — 바꾸기', '🔌 Connected — change') : L('🔌 와이어 잇기…', '🔌 Connect wire…')));
+    if (t.wire) sel.append(h('option', { value: '-' }, L('✂ 와이어 끊기', '✂ Cut wire')));
     outs.forEach((o, i) => {
       const info = lookupBlock(o.node.target, mine);
       const pv = paramViews(o.node).find((x) => x.id === o.term.id);
@@ -766,6 +767,6 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
 
   const first = proj.programs.find((x) => x.file === opts.start) ?? programs[0] ?? proj.programs[0];
   if (first) open(first);
-  else holder.append(h('div', { class: 'empty' }, '이 프로젝트에는 프로그램이 없어요.'));
+  else holder.append(h('div', { class: 'empty' }, L('이 프로젝트에는 프로그램이 없어요.', 'This project has no programs.')));
   return root;
 }

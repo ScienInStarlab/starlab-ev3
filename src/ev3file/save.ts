@@ -1,5 +1,6 @@
 // 4-1 저장 — 원본 XML 글에서 바꾼 ConfiguredValue 자리만 고쳐 쓰고, 나머지 글자 · 파일은 그대로 둔다.
 // (DOM 을 다시 직렬화하면 따옴표 · 들여쓰기 · 빈 태그 꼴이 바뀌어 EV3 Lab 과 어긋날 수 있어서)
+import { L } from '../i18n';
 import JSZip from 'jszip';
 import type { Term } from '../model/types';
 import type { Ev3Project, ProgramEntry } from './project';
@@ -64,7 +65,7 @@ function orderOf(el: Element): number {
     ORDER.set(doc, m);
   }
   const k = m.get(el);
-  if (k === undefined) throw new Error('저장할 자리를 찾지 못했어요');
+  if (k === undefined) throw new Error(L('저장할 자리를 찾지 못했어요', "Couldn't find where to save"));
   return k;
 }
 
@@ -72,7 +73,7 @@ function orderOf(el: Element): number {
 export function setAttrInText(xml: string, el: Element, attr: string, value: string): string {
   const tags = startTags(xml);
   const at = tags[orderOf(el)];
-  if (at === undefined) throw new Error('저장할 자리를 찾지 못했어요');
+  if (at === undefined) throw new Error(L('저장할 자리를 찾지 못했어요', "Couldn't find where to save"));
   const end = tagEnd(xml, at);
   const tag = xml.slice(at, end);
   const re = new RegExp(`(\\s${attr}\\s*=\\s*)("[^"]*"|'[^']*')`);
@@ -93,9 +94,9 @@ const dec = new TextDecoder('utf-8');
 /** 파라미터 값 바꾸기 — 모델(term.value) · DOM · 프로젝트 파일 바이트를 함께 */
 export function setParam(proj: Ev3Project, entry: ProgramEntry, term: Term, value: string): void {
   const cmt = xmlOf(term);
-  if (!cmt) throw new Error('이 값은 바꿀 수 없어요');
+  if (!cmt) throw new Error(L('이 값은 바꿀 수 없어요', "This value can't be changed"));
   const raw = proj.files.get(entry.file);
-  if (!raw) throw new Error('프로그램 파일이 없어요');
+  if (!raw) throw new Error(L('프로그램 파일이 없어요', 'Program file is missing'));
   const text = dec.decode(raw);
   const bom = text.startsWith(BOM);
   const body = bom ? text.slice(1) : text;
@@ -131,7 +132,7 @@ export async function saveProject(proj: Ev3Project, w: Window & SaveWin = window
     try {
       const h = await w.showSaveFilePicker({
         suggestedName: name,
-        types: [{ description: 'EV3 프로젝트', accept: { 'application/octet-stream': ['.ev3'] } }],
+        types: [{ description: L('EV3 프로젝트', 'EV3 project'), accept: { 'application/octet-stream': ['.ev3'] } }],
       });
       const s = await h.createWritable();
       await s.write(blob);

@@ -9,13 +9,20 @@ import type { BlockNode, Diagram, LoopNode, SwitchNode, Term } from '../model/ty
 import { type Arg, Code, type Const, Frame, type Label, type ObjDef, type Ty, type Var, buildImage } from './asm';
 import { BLOCKS } from './blocks';
 import { Graph, type Slot, type Step, type VT, vtOf } from './graph';
+import { L } from '../i18n';
 
 /** 글 변수 길이(끝 0 포함) */
 export const STR = 64;
 /** 숫자 → 글 소수 자리(뒤 0 은 펌웨어가 지움) */
 export const NUM_DECIMALS = 2;
 
-const VT_KO: Record<VT, string> = { F: '숫자', B: '참/거짓', S: '글자', AF: '숫자 배열', AB: '참/거짓 배열' };
+const VT_KO: Record<VT, string> = {
+  F: L('숫자', 'number'),
+  B: L('참/거짓', 'logic'),
+  S: L('글자', 'text'),
+  AF: L('숫자 배열', 'numeric array'),
+  AB: L('참/거짓 배열', 'logic array'),
+};
 
 export interface Problem {
   program: string;
@@ -132,12 +139,12 @@ export class Unit {
 
   /** 상수로 꼭 알아야 하는 값(포트 · 비교 방식 등) */
   constNum(n: BlockNode, name: string): number {
-    if (this.wired(n, name)) this.err(n, `'${name}' 에 와이어를 이은 것은 아직 지원하지 않아요`);
+    if (this.wired(n, name)) this.err(n, L(`'${name}' 에 와이어를 이은 것은 아직 지원하지 않아요`, `A wire into '${name}' is not supported yet`));
     const v = Number(this.raw(n, name));
     return Number.isFinite(v) ? v : 0;
   }
   constStr(n: BlockNode, name: string): string {
-    if (this.wired(n, name)) this.err(n, `'${name}' 에 와이어를 이은 것은 아직 지원하지 않아요`);
+    if (this.wired(n, name)) this.err(n, L(`'${name}' 에 와이어를 이은 것은 아직 지원하지 않아요`, `A wire into '${name}' is not supported yet`));
     return this.raw(n, name) ?? '';
   }
 
@@ -210,7 +217,7 @@ export class Unit {
         return t;
       }
     }
-    return this.err(n, `${VT_KO[from]} 값을 ${VT_KO[to]} 칸에 이을 수 없어요 — 같은 꼴끼리 이어 주세요`);
+    return this.err(n, L(`${VT_KO[from]} 값을 ${VT_KO[to]} 칸에 이을 수 없어요 — 같은 꼴끼리 이어 주세요`, `Can't wire a ${VT_KO[from]} value into a ${VT_KO[to]} input — connect matching types`));
   }
 
   /** 나가는 값 자리 — 와이어가 없으면 임시(스위치 조건 · 대기에서 읽을 수 있게) */
@@ -256,7 +263,7 @@ export class Unit {
     const t = this.term(n, name);
     const raw = (t?.value ?? this.raw(n, name) ?? '').trim();
     if (this.wired(n, name)) {
-      if (name === 'Ports') this.err(n, '두 모터 포트에 와이어를 이은 것은 아직 지원하지 않아요');
+      if (name === 'Ports') this.err(n, L('두 모터 포트에 와이어를 이은 것은 아직 지원하지 않아요', 'A wire into a two-motor port is not supported yet'));
       const layer = Math.max(0, (Number(raw.split('.')[0]) || 1) - 1);
       const v = this.inF(n, name);
       const f = this.tmp('F');
@@ -269,7 +276,7 @@ export class Unit {
       return { layer, nos, no, list: [] };
     }
     const m = /^(?:(\d+)\.)?([A-D1-4+]+)$/i.exec(raw);
-    if (!m) return this.err(n, `포트 값 '${raw}' 를 읽지 못했어요`);
+    if (!m) return this.err(n, L(`포트 값 '${raw}' 를 읽지 못했어요`, `Couldn't read port value '${raw}'`));
     const layer = Math.max(0, (Number(m[1] ?? '1') || 1) - 1);
     const list: number[] = [];
     for (const p of m[2].split('+')) {
@@ -277,7 +284,7 @@ export class Unit {
       if (/^[A-D]$/.test(c)) list.push(c.charCodeAt(0) - 65);
       else if (/^[1-4]$/.test(c)) list.push(Number(c) - 1);
     }
-    if (!list.length) this.err(n, `포트 값 '${raw}' 를 읽지 못했어요`);
+    if (!list.length) this.err(n, L(`포트 값 '${raw}' 를 읽지 못했어요`, `Couldn't read port value '${raw}'`));
     const nos = list.reduce((s, x) => s | (1 << x), 0);
     return { layer, nos, no: list[0], list };
   }
@@ -287,8 +294,8 @@ export class Unit {
   /** 인터럽트 확인 — 둘러싼 루프의 깃발이 서 있으면 그 루프 끝으로 */
   interruptCheck(): void {
     for (let i = this.loops.length - 1; i >= 0; i--) {
-      const L = this.loops[i];
-      if (L.flag) this.c.op('JR_TRUE', L.flag, { lab: L.exit });
+      const lp = this.loops[i];
+      if (lp.flag) this.c.op('JR_TRUE', lp.flag, { lab: lp.exit });
     }
   }
 
@@ -338,10 +345,12 @@ export class Unit {
     const em = BLOCKS[key] ?? (key.endsWith('_MathEquation') ? BLOCKS.MathEquation : undefined);
     if (!em) {
       if (key === 'CommentBlock') return;
-      this.err(n, info.supported ? `'${info.name}' 블록은 아직 실행 파일로 바꾸지 못해요` : `미지원 블록 — ${info.why ?? info.name}`);
+      this.err(n, info.supported
+          ? L(`'${info.name}' 블록은 아직 실행 파일로 바꾸지 못해요`, `The '${info.name}' block can't be compiled yet`)
+          : L(`미지원 블록 — ${info.why ?? info.name}`, `Unsupported block — ${info.why ?? info.name}`));
     }
     if (wait) {
-      if (!em.wait) this.err(n, `'${info.name}' 블록으로 기다리기는 아직 지원하지 않아요`);
+      if (!em.wait) this.err(n, L(`'${info.name}' 블록으로 기다리기는 아직 지원하지 않아요`, `Waiting with the '${info.name}' block is not supported yet`));
       em.wait(this, n);
     } else em.emit(this, n);
     this.flushOuts();
@@ -382,16 +391,16 @@ export class Unit {
     else c.op('ARRAY.COPY', src, dst);
   }
 
-  private loop(L: LoopNode): void {
+  private loop(lp: LoopNode): void {
     const c = this.c;
     const top = c.label();
     const next = c.label();
     const exit = c.label();
     const ctx: LoopCtx = { exit };
-    ctx.name = L.interrupt;
+    ctx.name = lp.interrupt;
     // 깃발은 이 이름으로 루프를 끊는 블록이 프로젝트에 있을 때만(없으면 대기가 그냥 잠들 수 있게)
-    if (L.interrupt && this.cp.toggled.has(L.interrupt)) {
-      ctx.flag = this.cp.interruptFlag(L.interrupt);
+    if (lp.interrupt && this.cp.toggled.has(lp.interrupt)) {
+      ctx.flag = this.cp.interruptFlag(lp.interrupt);
       c.op('MOVE8_8', 0, ctx.flag);
     }
     const count = this.tmp('F');
@@ -400,19 +409,19 @@ export class Unit {
     c.op('TIMER_READ', t0);
     c.mark(top);
     // 반복 횟수 출력
-    if (L.index) {
-      const o = this.outIf(L.index, 'Loop Index', 'F');
+    if (lp.index) {
+      const o = this.outIf(lp.index, 'Loop Index', 'F');
       if (o) c.op('MOVEF_F', count, o);
     }
     this.loops.push(ctx);
     try {
-      const steps = L.index ? this.g.chain(L.body, L.index.id, 'SequenceOut') : [];
-      this.steps(steps, L.body);
+      const steps = lp.index ? this.g.chain(lp.body, lp.index.id, 'SequenceOut') : [];
+      this.steps(steps, lp.body);
       c.mark(next);
       this.interruptCheck();
       // 끝 조건 — 몸통을 한 번 돈 뒤 확인(EV3 Lab 루프는 do-while)
       c.op('ADDF', count, 1, count);
-      const stop = L.stop;
+      const stop = lp.stop;
       const key = stop ? stop.target.replace(/\.vix$/, '') : 'StopNever';
       if (key === 'StopNever') c.op('JR', { lab: top });
       else if (key === 'StopAfterNumberIterations') {
@@ -433,7 +442,7 @@ export class Unit {
       } else if (stop) {
         // 센서 비교 블록 — 결과가 참이면 끝
         const em = BLOCKS[key];
-        if (!em?.cond) this.err(stop, `루프 끝 조건 '${lookupBlock(stop.target).name}' 은 아직 지원하지 않아요`);
+        if (!em?.cond) this.err(stop, L(`루프 끝 조건 '${lookupBlock(stop.target).name}' 은 아직 지원하지 않아요`, `Loop exit condition '${lookupBlock(stop.target).name}' is not supported yet`));
         const r = em.cond(this, stop);
         this.flushOuts();
         c.op('JR_FALSE', r, { lab: top });
@@ -477,7 +486,7 @@ export class Unit {
         kind = 'F';
         v = em.value(this, sel);
         this.flushOuts();
-      } else return this.err(sel, `스위치 조건 '${lookupBlock(sel.target).name}' 은 아직 지원하지 않아요`);
+      } else return this.err(sel, L(`스위치 조건 '${lookupBlock(sel.target).name}' 은 아직 지원하지 않아요`, `Switch condition '${lookupBlock(sel.target).name}' is not supported yet`));
     }
     const end = c.label();
     const labels = S.cases.map(() => c.label());
@@ -491,7 +500,7 @@ export class Unit {
       } else if (kind === 'F') {
         if (p === '') return;
         const x = Number(p);
-        if (!Number.isFinite(x)) this.err(sel, `스위치 칸 '${p}' 를 숫자로 읽지 못했어요`);
+        if (!Number.isFinite(x)) this.err(sel, L(`스위치 칸 '${p}' 를 숫자로 읽지 못했어요`, `Couldn't read switch case '${p}' as a number`));
         // EV3 Lab 숫자 스위치는 반올림한 값과 비교
         c.op('JR_EQF', v, x, { lab: labels[i] });
       } else {
@@ -589,10 +598,10 @@ export class Compiler {
   mailbox(u: Unit, n: BlockNode, title: string, vt: VT): number {
     const b = this.boxes.get(title);
     if (b) {
-      if (b.vt !== vt) u.err(n, `메시지 제목 '${title}' 을 다른 꼴(숫자 · 글자 · 참/거짓)로도 받고 있어요 — 제목을 나눠 주세요`);
+      if (b.vt !== vt) u.err(n, L(`메시지 제목 '${title}' 을 다른 꼴(숫자 · 글자 · 참/거짓)로도 받고 있어요 — 제목을 나눠 주세요`, `Message title '${title}' is received with different types (number, text, logic) — use separate titles`));
       return b.no;
     }
-    if (this.boxes.size >= 30) u.err(n, '메시지 제목은 30 개까지예요');
+    if (this.boxes.size >= 30) u.err(n, L('메시지 제목은 30 개까지예요', 'Up to 30 message titles are allowed'));
     const no = this.boxes.size;
     this.boxes.set(title, { no, vt });
     this.init.op('MAILBOX_CLOSE', no);
@@ -695,8 +704,8 @@ export class Compiler {
     const had = this.my.get(name);
     if (had) return had;
     const e = this.program(name);
-    if (!e?.program) u.err(n, `내 블록 '${name}' 을 프로젝트에서 찾지 못했어요`);
-    if (this.compiling.has(name)) u.err(n, `내 블록 '${name}' 이 자기 자신을 불러요 (되풀이 호출은 안 돼요)`);
+    if (!e?.program) u.err(n, L(`내 블록 '${name}' 을 프로젝트에서 찾지 못했어요`, `My Block '${name}' was not found in the project`));
+    if (this.compiling.has(name)) u.err(n, L(`내 블록 '${name}' 이 자기 자신을 불러요 (되풀이 호출은 안 돼요)`, `My Block '${name}' calls itself (recursion is not allowed)`));
     const g = new Graph(e.program.root);
     // 파라미터 = 입력 · 출력 accessor 의 터미널
     const inputs: { name: string; vt: VT }[] = [];
@@ -715,11 +724,11 @@ export class Compiler {
       ...inputs.map((p) => ({ dir: 'in' as const, ty: tyOf(p.vt), size: p.vt === 'S' ? STR : undefined })),
       ...outputs.map((p) => ({ dir: 'out' as const, ty: tyOf(p.vt), size: p.vt === 'S' ? STR : undefined })),
     ];
-    const L = new Frame(false);
+    const fr = new Frame(false);
     const sub = new Unit(this, e, g, code);
     sub.isSub = true;
     // 파라미터 = SUBCALL 지역 변수. 몸통은 전역 사본을 씀(병렬 시퀀스 스레드도 읽을 수 있게)
-    const loc = (p: { name: string; vt: VT }) => L.alloc(tyOf(p.vt), p.vt === 'S' ? STR : undefined, p.name);
+    const loc = (p: { name: string; vt: VT }) => fr.alloc(tyOf(p.vt), p.vt === 'S' ? STR : undefined, p.name);
     const inLoc = inputs.map(loc);
     const outLoc = outputs.map(loc);
     inputs.forEach((p, i) => {
@@ -741,7 +750,7 @@ export class Compiler {
     try {
       sub.bindInputs();
       const start = e.program.root.nodes.find((x) => x.kind === 'block' && /StartBlockTest$/.test(x.target));
-      if (!start) sub.err(undefined, `내 블록 '${name}' 에 시작 블록이 없어요`);
+      if (!start) sub.err(undefined, L(`내 블록 '${name}' 에 시작 블록이 없어요`, `My Block '${name}' has no start block`));
       sub.steps(g.chain(e.program.root, start!.id, 'SequenceOut'), e.program.root);
     } catch (err) {
       if (!(err instanceof Stop)) throw err;
@@ -755,7 +764,7 @@ export class Compiler {
     });
     code.op('RETURN');
     code.op('OBJECT_END');
-    obj.locals = L.size;
+    obj.locals = fr.size;
     return def;
   }
 
@@ -776,7 +785,7 @@ export class Compiler {
   compile(entry: ProgramEntry, onlyStart?: string): CompileResult {
     const res: CompileResult = { errors: this.errors, warnings: this.warnings, files: [], myBlocks: [] };
     if (!entry.program) {
-      this.errors.push({ program: entry.file, text: entry.error ?? '프로그램을 읽지 못했어요' });
+      this.errors.push({ program: entry.file, text: entry.error ?? L('프로그램을 읽지 못했어요', "Couldn't read the program") });
       return res;
     }
     const g = new Graph(entry.program.root);
@@ -788,8 +797,8 @@ export class Compiler {
     let starts = entry.program.root.nodes.filter((x): x is BlockNode => x.kind === 'block' && /StartBlockTest$/.test(x.target));
     if (onlyStart) {
       starts = starts.filter((x) => x.id === onlyStart);
-      if (!starts.length) this.errors.push({ program: entry.file, text: '누른 시작 블록을 찾지 못했어요' });
-    } else if (!starts.length) this.errors.push({ program: entry.file, text: '시작 블록이 없어요' });
+      if (!starts.length) this.errors.push({ program: entry.file, text: L('누른 시작 블록을 찾지 못했어요', "Couldn't find the start block you clicked") });
+    } else if (!starts.length) this.errors.push({ program: entry.file, text: L('시작 블록이 없어요', 'No start block') });
     // 타이머는 프로그램 시작 때 모두 0
     this.timer(1);
     try {
@@ -845,7 +854,7 @@ function* walkAll(d: Diagram): Generator<LoopNode | SwitchNode | BlockNode> {
 /** onlyStart: 그 시작 블록(id)의 줄만 — 시작 블록을 눌러 실행할 때(EV3 Lab 처럼) */
 export function compileProgram(proj: Ev3Project, file: string, onlyStart?: string): CompileResult {
   const e = proj.programs.find((p) => p.file === file || p.name === file);
-  if (!e) return { errors: [{ program: file, text: '프로그램을 찾지 못했어요' }], warnings: [], files: [], myBlocks: [] };
+  if (!e) return { errors: [{ program: file, text: L('프로그램을 찾지 못했어요', 'Program not found') }], warnings: [], files: [], myBlocks: [] };
   return new Compiler(proj).compile(e, onlyStart);
 }
 

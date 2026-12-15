@@ -1,14 +1,15 @@
 // 파라미터 값을 화면 글로 — 예: '1.B+C' → 'B+C', 'True'(끝나면) → '브레이크'
 import { lookupBlock, matchParam, paramKo } from './registry';
 import type { StdParamDef } from './types';
+import { L } from '../i18n';
 import type { BlockNode, Term } from '../model/types';
 
-const COLORS = ['없음', '검정', '파랑', '초록', '노랑', '빨강', '흰색', '갈색'];
-const LED = ['초록', '주황', '빨강'];
+const COLORS = [L('없음', 'None'), L('검정', 'Black'), L('파랑', 'Blue'), L('초록', 'Green'), L('노랑', 'Yellow'), L('빨강', 'Red'), L('흰색', 'White'), L('갈색', 'Brown')];
+const LED = [L('초록', 'Green'), L('주황', 'Orange'), L('빨강', 'Red')];
 const CMP = ['=', '≠', '>', '≥', '<', '≤'];
-const BUTTONS = ['없음', '왼쪽', '가운데', '오른쪽', '위', '아래'];
-const TOUCH = ['놓음', '눌림', '눌렀다 뗌'];
-const PLAY = ['끝까지 기다리기', '한 번', '반복'];
+const BUTTONS = [L('없음', 'None'), L('왼쪽', 'Left'), L('가운데', 'Center'), L('오른쪽', 'Right'), L('위', 'Up'), L('아래', 'Down')];
+const TOUCH = [L('놓음', 'Released'), L('눌림', 'Pressed'), L('눌렀다 뗌', 'Bumped')];
+const PLAY = [L('끝까지 기다리기', 'Wait to Finish'), L('한 번', 'Once'), L('반복', 'Repeat')];
 
 export interface ParamView {
   /** 화면 이름 */
@@ -26,31 +27,31 @@ export interface ParamView {
 function list(v: string, names: string[]): string {
   const m = v.match(/^\[(.*)\]$/);
   const xs = (m ? m[1] : v).split(',').map((s) => s.trim()).filter(Boolean);
-  return xs.map((x) => names[Number(x)] ?? x).join(', ') || '없음';
+  return xs.map((x) => names[Number(x)] ?? x).join(', ') || L('없음', 'None');
 }
 
 /** 포트 값 '1.B+C' · '2.4' · '1.Wired_…' */
 export function formatPort(v: string): string {
   const m = v.match(/^(\d+)\.(.*)$/);
   if (!m) return v;
-  if (/^Wired/.test(m[2])) return '와이어로 정함';
-  return m[1] === '1' ? m[2] : `브릭${m[1]} ${m[2]}`;
+  if (/^Wired/.test(m[2])) return L('와이어로 정함', 'Set by wire');
+  return m[1] === '1' ? m[2] : L(`브릭${m[1]} ${m[2]}`, `Brick ${m[1]} ${m[2]}`);
 }
 
 export function formatValue(name: string, raw: string | undefined, type: string, directive?: string): string {
   if (raw === undefined) return '';
-  if (/^Wired_/.test(raw)) return '와이어로 정함';
+  if (/^Wired_/.test(raw)) return L('와이어로 정함', 'Set by wire');
   if (directive && /Port/.test(directive)) return formatPort(raw);
   if (/^(MotorPort|Ports|Port)$/.test(name)) return formatPort(raw);
-  if (name === 'Brake At End') return raw === 'True' ? '브레이크' : raw === 'False' ? '멈추지 않고 풀기' : raw;
+  if (name === 'Brake At End') return raw === 'True' ? L('브레이크', 'Brake') : raw === 'False' ? L('멈추지 않고 풀기', 'Coast') : raw;
   if (/^Comparison/.test(name) && /^\d$/.test(raw)) return CMP[Number(raw)] ?? raw;
   if (name === 'Set of colors') return list(raw, COLORS);
   if (name === 'Color' && /^\d$/.test(raw)) return (type === 'Int32' ? LED : COLORS)[Number(raw)] ?? raw;
   if (name === 'Buttons') return list(raw, BUTTONS);
   if (name === 'Pressed, Released or Bumped' && /^\d$/.test(raw)) return TOUCH[Number(raw)] ?? raw;
   if (name === 'Play Type' && /^\d$/.test(raw)) return PLAY[Number(raw)] ?? raw;
-  if (type === 'Boolean' || raw === 'True' || raw === 'False') return raw === 'True' ? '참' : raw === 'False' ? '거짓' : raw;
-  if (type === 'String') return raw === '' ? '(빈 글자)' : `"${raw}"`;
+  if (type === 'Boolean' || raw === 'True' || raw === 'False') return raw === 'True' ? L('참', 'True') : raw === 'False' ? L('거짓', 'False') : raw;
+  if (type === 'String') return raw === '' ? L('(빈 글자)', '(empty)') : `"${raw}"`;
   return raw;
 }
 
@@ -72,7 +73,7 @@ export function paramViews(b: BlockNode): ParamView[] {
       id: t.id,
       dir: t.dir,
       type: t.type,
-      text: wired ? '← 와이어' : t.dir === 'out' ? (t.wire ? '와이어로 →' : '') : formatValue(name, t.value, t.type, def?.directive),
+      text: wired ? L('← 와이어', '← wire') : t.dir === 'out' ? (t.wire ? L('와이어로 →', 'to wire →') : '') : formatValue(name, t.value, t.type, def?.directive),
       wired,
       def,
     };

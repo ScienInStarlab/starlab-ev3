@@ -8,7 +8,8 @@ import type { Support } from '../support';
 import type { TransportKind } from '../transport/types';
 import { brick, connect, onBrick } from './connection';
 import { h } from './dom';
-import { connFailBox } from './conn-fail';
+import { connFailBox, NOT_PICKED_RE } from './conn-fail';
+import { L } from '../i18n';
 import { isMac } from '../transport/helper';
 import { VirtualBrick } from '../sim/virtual-brick';
 
@@ -36,11 +37,11 @@ export interface RunPanel {
 }
 
 export function runPanel(o: RunPanelOptions): RunPanel {
-  const RUN_TIP = '컴파일해서 브릭에 보내고 바로 실행해요';
-  const DL_TIP = '컴파일해서 브릭에 보내기만 해요 — 브릭 메뉴에서 골라 실행해요';
-  const dlBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-dl', title: DL_TIP }, '⬇ 다운로드');
-  const runBtn = h('button', { type: 'button', class: 'btn btn-sm btn-run', title: RUN_TIP }, '▶ 다운로드 후 실행');
-  const stopBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-stop', title: '브릭 프로그램 멈춤', disabled: true }, '■ 멈춤');
+  const RUN_TIP = L('컴파일해서 브릭에 보내고 바로 실행해요', 'Compile, send to the brick and run right away');
+  const DL_TIP = L('컴파일해서 브릭에 보내기만 해요 — 브릭 메뉴에서 골라 실행해요', 'Compile and send to the brick only — run it from the brick menu');
+  const dlBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-dl', title: DL_TIP }, L('⬇ 다운로드', '⬇ Download'));
+  const runBtn = h('button', { type: 'button', class: 'btn btn-sm btn-run', title: RUN_TIP }, L('▶ 다운로드 후 실행', '▶ Download and run'));
+  const stopBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-stop', title: L('브릭 프로그램 멈춤', 'Stop the brick program'), disabled: true }, L('■ 멈춤', '■ Stop'));
   const status = h('span', { class: 'run-status', role: 'status' });
   const el = h('div', { class: 'runbar' }, dlBtn, runBtn, stopBtn, status);
   let busy = false;
@@ -58,8 +59,8 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     const e = o.current();
     const can = !!e?.program && !e.myBlock;
     runBtn.disabled = dlBtn.disabled = busy || !can;
-    runBtn.title = e?.myBlock ? '내 블록은 프로그램 안에서 실행돼요' : RUN_TIP;
-    dlBtn.title = e?.myBlock ? '내 블록은 그것을 쓰는 프로그램과 함께 보내져요' : DL_TIP;
+    runBtn.title = e?.myBlock ? L('내 블록은 프로그램 안에서 실행돼요', 'My Blocks run inside a program') : RUN_TIP;
+    dlBtn.title = e?.myBlock ? L('내 블록은 그것을 쓰는 프로그램과 함께 보내져요', 'My Blocks are sent along with the programs that use them') : DL_TIP;
     stopBtn.disabled = !brick() && !vb?.isRunning;
   }
 
@@ -78,7 +79,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
       try {
         if (!(await b.programRunning())) {
           stopPoll();
-          if (my === gen) say('프로그램이 끝났어요', 'ok');
+          if (my === gen) say(L('프로그램이 끝났어요', 'Program finished'), 'ok');
         }
       } catch {
         stopPoll();
@@ -91,15 +92,15 @@ export function runPanel(o: RunPanelOptions): RunPanel {
       ...res.errors.map((p) =>
         h('li', {},
           h('button', { type: 'button', class: 'err-item', onclick: () => o.goTo(p) },
-            p.program !== e.file ? h('span', { class: 'err-where' }, `내 블록 ${p.program.replace(/\.ev3p$/i, '')}`) : null,
+            p.program !== e.file ? h('span', { class: 'err-where' }, L(`내 블록 ${p.program.replace(/\.ev3p$/i, '')}`, `My Block ${p.program.replace(/\.ev3p$/i, '')}`)) : null,
             h('span', {}, p.text),
           ),
         ),
       ),
     );
     o.showDetail(
-      h('h2', {}, '실행할 수 없어요'),
-      h('p', { class: 'muted' }, `고칠 곳 ${res.errors.length}개 — 누르면 그 블록으로 가요. 빨간 점선 블록이 문제예요.`),
+      h('h2', {}, L('실행할 수 없어요', 'Cannot run')),
+      h('p', { class: 'muted' }, L(`고칠 곳 ${res.errors.length}개 — 누르면 그 블록으로 가요. 빨간 점선 블록이 문제예요.`, `${res.errors.length} problem(s) to fix — click one to go to its block. Blocks with a red dashed outline have problems.`)),
       list,
     );
   }
@@ -112,18 +113,18 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     const e = o.current();
     if (!e?.program || busy) return;
     if (e.myBlock) {
-      o.toast('내 블록은 그것을 쓰는 프로그램 안에서 실행돼요.');
+      o.toast(L('내 블록은 그것을 쓰는 프로그램 안에서 실행돼요.', 'My Blocks run inside the programs that use them.'));
       return;
     }
-    const part = onlyStart && e.program.root.nodes.filter((x) => x.kind === 'block' && x.tag === 'StartBlock').length > 1 ? ' (누른 시작 블록만)' : '';
+    const part = onlyStart && e.program.root.nodes.filter((x) => x.kind === 'block' && x.tag === 'StartBlock').length > 1 ? L(' (누른 시작 블록만)', ' (this Start block only)') : '';
     busy = true;
     refresh();
     try {
-      say('컴파일하는 중…', 'busy');
+      say(L('컴파일하는 중…', 'Compiling…'), 'busy');
       const res = compileProgram(o.proj, e.file, onlyStart);
       o.onProblems(res.errors);
       if (!res.rbf) {
-        say(`고칠 곳 ${res.errors.length}개`, 'err');
+        say(L(`고칠 곳 ${res.errors.length}개`, `${res.errors.length} problem(s) to fix`), 'err');
         showErrors(res, e);
         return;
       }
@@ -132,11 +133,11 @@ export function runPanel(o: RunPanelOptions): RunPanel {
       const plan = planRun(o.proj, e, res.rbf, res.files);
       const b = brick();
       if (!b && !run) {
-        say('브릭이 연결되지 않았어요', 'err');
+        say(L('브릭이 연결되지 않았어요', 'No brick connected'), 'err');
         o.showDetail(
-          h('h2', {}, '브릭을 연결하세요'),
-          h('p', { class: 'muted' }, '다운로드는 EV3 브릭에 프로그램을 보내 두는 거라 브릭이 연결되어 있어야 해요. 연결한 뒤 ⬇ 다운로드를 다시 누르세요.'),
-          h('p', { class: 'hint' }, 'EV3 없이 동작을 보려면 ▶ 다운로드 후 실행 — 가상 브릭에서 돌아요.'),
+          h('h2', {}, L('브릭을 연결하세요', 'Connect a brick')),
+          h('p', { class: 'muted' }, L('다운로드는 EV3 브릭에 프로그램을 보내 두는 거라 브릭이 연결되어 있어야 해요. 연결한 뒤 ⬇ 다운로드를 다시 누르세요.', 'Download stores the program on the EV3 brick, so a brick must be connected. Connect one, then click ⬇ Download again.')),
+          h('p', { class: 'hint' }, L('EV3 없이 동작을 보려면 ▶ 다운로드 후 실행 — 가상 브릭에서 돌아요.', 'To see it run without an EV3, click ▶ Download and run — it runs on a virtual brick.')),
           connectRow(),
         );
         return;
@@ -146,34 +147,34 @@ export function runPanel(o: RunPanelOptions): RunPanel {
         runVirtual(e, res.rbf, plan.files, res.warnings.map((w) => w.text));
         return;
       }
-      if (plan.missing.length) o.toast(`프로젝트에 없는 파일이 있어요: ${plan.missing.join(', ')} — 그 소리 · 그림은 나오지 않아요.`);
+      if (plan.missing.length) o.toast(L(`프로젝트에 없는 파일이 있어요: ${plan.missing.join(', ')} — 그 소리 · 그림은 나오지 않아요.`, `Some files are missing from the project: ${plan.missing.join(', ')} — those sounds and images will not play.`));
       await sendAndRun(b, plan, (st) => {
-        if (st.k === 'stop') say('브릭 준비 중…', 'busy');
-        else if (st.k === 'send') say(`보내는 중 ${Math.round((st.sent / Math.max(1, st.total)) * 100)}%`, 'busy');
-        else say('실행 시작…', 'busy');
+        if (st.k === 'stop') say(L('브릭 준비 중…', 'Preparing the brick…'), 'busy');
+        else if (st.k === 'send') say(L(`보내는 중 ${Math.round((st.sent / Math.max(1, st.total)) * 100)}%`, `Sending ${Math.round((st.sent / Math.max(1, st.total)) * 100)}%`), 'busy');
+        else say(L('실행 시작…', 'Starting…'), 'busy');
       }, run);
       const where = plan.rbfPath.replace('../prjs/', '');
       if (!run) {
-        say(`다운로드 완료 · ${where}`, 'ok');
+        say(L(`다운로드 완료 · ${where}`, `Downloaded · ${where}`), 'ok');
         o.showDetail(
-          h('h2', {}, '다운로드했어요'),
-          h('p', { class: 'muted' }, `브릭의 ${where} 에 저장했어요. 브릭 화면의 파일 메뉴(두 번째 탭)에서 프로젝트 폴더 → ${e.name} 을 골라 가운데 버튼을 누르면 실행돼요.`),
+          h('h2', {}, L('다운로드했어요', 'Downloaded')),
+          h('p', { class: 'muted' }, L(`브릭의 ${where} 에 저장했어요. 브릭 화면의 파일 메뉴(두 번째 탭)에서 프로젝트 폴더 → ${e.name} 을 골라 가운데 버튼을 누르면 실행돼요.`, `Saved to ${where} on the brick. To run it, open the file menu (second tab) on the brick screen, choose the project folder → ${e.name}, and press the center button.`)),
           res.warnings.length ? h('ul', { class: 'errs warn-list' }, ...res.warnings.map((w) => h('li', {}, w.text))) : null,
-          h('p', { class: 'hint' }, '바로 돌려 보려면 ▶ 다운로드 후 실행.'),
+          h('p', { class: 'hint' }, L('바로 돌려 보려면 ▶ 다운로드 후 실행.', 'To run it right away, click ▶ Download and run.')),
         );
         return;
       }
-      say(`실행 중${part} · ${plan.rbfPath.replace('../prjs/', '')}`, 'ok');
+      say(L(`실행 중${part} · ${plan.rbfPath.replace('../prjs/', '')}`, `Running${part} · ${plan.rbfPath.replace('../prjs/', '')}`), 'ok');
       o.showDetail(
-        h('h2', {}, '실행 중이에요' + part),
-        part ? h('p', { class: 'hint' }, '다른 시작 블록 줄은 이번엔 돌지 않아요. 브릭에 저장된 파일도 이 줄만 들어 있어요 — 전체를 보내려면 ▶ 다운로드 후 실행.') : null,
-        h('p', { class: 'muted' }, `브릭의 ${plan.rbfPath.replace('../prjs/', '')} 에 저장했어요. 다음엔 브릭 메뉴에서도 실행할 수 있어요.`),
+        h('h2', {}, L('실행 중이에요', 'Running') + part),
+        part ? h('p', { class: 'hint' }, L('다른 시작 블록 줄은 이번엔 돌지 않아요. 브릭에 저장된 파일도 이 줄만 들어 있어요 — 전체를 보내려면 ▶ 다운로드 후 실행.', 'Other Start block sequences do not run this time, and the file saved on the brick contains only this one — to send everything, click ▶ Download and run.')) : null,
+        h('p', { class: 'muted' }, L(`브릭의 ${plan.rbfPath.replace('../prjs/', '')} 에 저장했어요. 다음엔 브릭 메뉴에서도 실행할 수 있어요.`, `Saved to ${plan.rbfPath.replace('../prjs/', '')} on the brick. Next time you can also run it from the brick menu.`)),
         res.warnings.length ? h('ul', { class: 'errs warn-list' }, ...res.warnings.map((w) => h('li', {}, w.text))) : null,
-        h('p', { class: 'hint' }, '멈추려면 ■ 멈춤, 또는 브릭의 뒤로 버튼.'),
+        h('p', { class: 'hint' }, L('멈추려면 ■ 멈춤, 또는 브릭의 뒤로 버튼.', 'To stop, click ■ Stop or press the Back button on the brick.')),
       );
       watch(b);
     } catch (err) {
-      const m = run ? '실행하지 못했어요' : '다운로드하지 못했어요';
+      const m = run ? L('실행하지 못했어요', 'Could not run') : L('다운로드하지 못했어요', 'Could not download');
       say(m, 'err');
       o.toast((err as Error).message || m + '.');
     } finally {
@@ -184,16 +185,16 @@ export function runPanel(o: RunPanelOptions): RunPanel {
 
   /** USB · 블루투스 연결 단추 줄 */
   function connectRow(after?: () => void): HTMLElement {
-    const usb = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, 'USB 로 연결');
-    const bt = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, '블루투스로 연결');
+    const usb = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, L('USB 로 연결', 'Connect via USB'));
+    const bt = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, L('블루투스로 연결', 'Connect via Bluetooth'));
     const real = async (kind: TransportKind) => {
       try {
         await connect(kind);
         after?.();
-        o.showDetail(h('p', { class: 'muted' }, '브릭을 연결했어요. ⬇ 다운로드 또는 ▶ 다운로드 후 실행을 누르세요.'));
+        o.showDetail(h('p', { class: 'muted' }, L('브릭을 연결했어요. ⬇ 다운로드 또는 ▶ 다운로드 후 실행을 누르세요.', 'Brick connected. Click ⬇ Download or ▶ Download and run.')));
       } catch (err) {
-        const m = (err as Error).message || '연결하지 못했어요.';
-        if ((err as Error).name !== 'NotFoundError' && !/고르지 않았/.test(m)) {
+        const m = (err as Error).message || L('연결하지 못했어요.', 'Could not connect.');
+        if ((err as Error).name !== 'NotFoundError' && !NOT_PICKED_RE.test(m)) {
           o.toast(m);
           o.showDetail(h('div', {}, connFailBox(m), connectRow(after)));
         }
@@ -214,7 +215,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
       proj: o.proj,
       onEnd: (why, msg) => {
         if (vb !== v) return;
-        say(why === 'done' ? '프로그램이 끝났어요 (가상 브릭)' : why === 'stop' ? '멈췄어요' : '오류로 멈췄어요', why === 'error' ? 'err' : 'ok');
+        say(why === 'done' ? L('프로그램이 끝났어요 (가상 브릭)', 'Program finished (virtual brick)') : why === 'stop' ? L('멈췄어요', 'Stopped') : L('오류로 멈췄어요', 'Stopped with an error'), why === 'error' ? 'err' : 'ok');
         if (why === 'error' && msg) o.toast(msg);
         refresh();
       },
@@ -222,15 +223,15 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     vb = v;
     if (import.meta.env.DEV) (window as unknown as { __vb: VirtualBrick }).__vb = v;
     o.showDetail(
-      h('h2', {}, '가상 브릭'),
-      h('p', { class: 'muted' }, `EV3 가 연결되지 않아 ${e.name} 를 가상 브릭에서 돌려요. 화면 · 표시등 · 소리 · 모터가 움직이고, 센서 값은 아래에서 바꿔요. 뒤로 버튼(왼쪽 위)이나 ■ 멈춤으로 멈춰요.`),
+      h('h2', {}, L('가상 브릭', 'Virtual brick')),
+      h('p', { class: 'muted' }, L(`EV3 가 연결되지 않아 ${e.name} 를 가상 브릭에서 돌려요. 화면 · 표시등 · 소리 · 모터가 움직이고, 센서 값은 아래에서 바꿔요. 뒤로 버튼(왼쪽 위)이나 ■ 멈춤으로 멈춰요.`, `No EV3 is connected, so ${e.name} runs on a virtual brick. The screen, lights, sounds and motors work; change sensor values below. Stop it with the Back button (top left) or ■ Stop.`)),
       v.el,
       warns.length ? h('ul', { class: 'errs warn-list' }, ...warns.map((w) => h('li', {}, w))) : null,
-      h('p', { class: 'hint' }, '실제 브릭에서 돌리려면 연결하세요.'),
+      h('p', { class: 'hint' }, L('실제 브릭에서 돌리려면 연결하세요.', 'Connect a brick to run it on real hardware.')),
       connectRow(() => v.stop()),
     );
     v.start();
-    say('가상 브릭에서 실행 중', 'ok');
+    say(L('가상 브릭에서 실행 중', 'Running on the virtual brick'), 'ok');
   }
 
   stopBtn.addEventListener('click', async () => {
@@ -244,9 +245,9 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     stopPoll();
     try {
       await b.stopProgram();
-      say('멈췄어요');
+      say(L('멈췄어요', 'Stopped'));
     } catch (err) {
-      o.toast((err as Error).message || '멈추지 못했어요.');
+      o.toast((err as Error).message || L('멈추지 못했어요.', 'Could not stop.'));
     }
   });
 
@@ -254,7 +255,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     if (!el.isConnected) return dispose();
     if (!b) {
       stopPoll();
-      if (status.classList.contains('ok') || status.classList.contains('busy')) say('브릭 연결이 끊겼어요', 'err');
+      if (status.classList.contains('ok') || status.classList.contains('busy')) say(L('브릭 연결이 끊겼어요', 'Brick disconnected'), 'err');
     }
     refresh();
   });

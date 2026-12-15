@@ -5,18 +5,26 @@ import { Vm, type VmIo } from '../compiler/vm';
 import type { Ev3Project } from '../ev3file/project';
 import { walkBlocks } from '../ev3file/program';
 import { h } from '../ui/dom';
+import { L } from '../i18n';
 
 export type SensorKind = 'none' | 'touch' | 'color' | 'ultra' | 'gyro' | 'ir';
-const KIND_KO: Record<SensorKind, string> = { none: '없음', touch: '터치', color: '컬러', ultra: '초음파', gyro: '자이로', ir: '적외선' };
+const KIND_KO: Record<SensorKind, string> = {
+  none: L('없음', 'None'),
+  touch: L('터치', 'Touch'),
+  color: L('컬러', 'Color'),
+  ultra: L('초음파', 'Ultrasonic'),
+  gyro: L('자이로', 'Gyro'),
+  ir: L('적외선', 'Infrared'),
+};
 const COLORS = [
-  { v: 0, ko: '없음', c: '#d1d5db' },
-  { v: 1, ko: '검정', c: '#111827' },
-  { v: 2, ko: '파랑', c: '#2563eb' },
-  { v: 3, ko: '초록', c: '#16a34a' },
-  { v: 4, ko: '노랑', c: '#facc15' },
-  { v: 5, ko: '빨강', c: '#dc2626' },
-  { v: 6, ko: '흰색', c: '#ffffff' },
-  { v: 7, ko: '갈색', c: '#92400e' },
+  { v: 0, ko: L('없음', 'No color'), c: '#d1d5db' },
+  { v: 1, ko: L('검정', 'Black'), c: '#111827' },
+  { v: 2, ko: L('파랑', 'Blue'), c: '#2563eb' },
+  { v: 3, ko: L('초록', 'Green'), c: '#16a34a' },
+  { v: 4, ko: L('노랑', 'Yellow'), c: '#facc15' },
+  { v: 5, ko: L('빨강', 'Red'), c: '#dc2626' },
+  { v: 6, ko: L('흰색', 'White'), c: '#ffffff' },
+  { v: 7, ko: L('갈색', 'Brown'), c: '#92400e' },
 ];
 const W = 178;
 const H = 128;
@@ -114,7 +122,7 @@ export class VirtualBrick {
     this.bx = this.back.getContext('2d')!;
     this.clearAll();
     this.lcd = h('canvas', { class: 'vb-lcd', width: String(W), height: String(H) });
-    this.status = h('p', { class: 'vb-status' }, '준비');
+    this.status = h('p', { class: 'vb-status' }, L('준비', 'Ready'));
     this.el = this.build();
     this.flush();
     const self = this;
@@ -151,7 +159,7 @@ export class VirtualBrick {
     this.running = true;
     this.t0 = performance.now();
     this.last = 0;
-    this.say('실행 중');
+    this.say(L('실행 중', 'Running'));
     const tick = () => {
       if (!this.running) return;
       try {
@@ -209,7 +217,11 @@ export class VirtualBrick {
     this.audio = null;
     this.led = 1;
     this.drawLed();
-    this.say(why === 'done' ? '프로그램이 끝났어요' : why === 'stop' ? '멈췄어요' : '오류로 멈췄어요: ' + (msg ?? ''));
+    this.say(why === 'done'
+        ? L('프로그램이 끝났어요', 'Program finished')
+        : why === 'stop'
+          ? L('멈췄어요', 'Stopped')
+          : L('오류로 멈췄어요: ', 'Stopped with an error: ') + (msg ?? ''));
     this.o.onEnd(why, msg);
   }
 
@@ -533,20 +545,20 @@ export class VirtualBrick {
       return e;
     };
     const motorRow = h('div', { class: 'vb-motors' });
-    ['A', 'B', 'C', 'D'].forEach((L, i) => {
+    ['A', 'B', 'C', 'D'].forEach((port, i) => {
       const s = svg('svg', { viewBox: '0 0 40 40', class: 'vb-dial' });
       s.append(svg('circle', { cx: '20', cy: '20', r: '17', class: 'vb-dial-ring' }));
       const needle = svg('line', { x1: '20', y1: '20', x2: '20', y2: '5', class: 'vb-needle' });
       s.append(needle, svg('circle', { cx: '20', cy: '20', r: '3', class: 'vb-hub' }));
       const deg = h('span', { class: 'vb-deg' }, '0°');
       const spd = h('span', { class: 'vb-spd' });
-      const typ = h('button', { type: 'button', class: 'vb-mtype', title: '큰 모터 / 중간 모터 바꾸기' }, this.motors[i].large ? '큰' : '중간');
+      const typ = h('button', { type: 'button', class: 'vb-mtype', title: L('큰 모터 / 중간 모터 바꾸기', 'Switch large / medium motor') }, this.motors[i].large ? L('큰', 'L') : L('중간', 'M'));
       typ.addEventListener('click', () => {
         this.motors[i].large = !this.motors[i].large;
-        typ.textContent = this.motors[i].large ? '큰' : '중간';
+        typ.textContent = this.motors[i].large ? L('큰', 'L') : L('중간', 'M');
       });
       this.motorEls.push({ needle, deg, spd });
-      motorRow.append(h('div', { class: 'vb-motor' }, h('b', {}, L), s as unknown as HTMLElement, deg, spd, typ));
+      motorRow.append(h('div', { class: 'vb-motor' }, h('b', {}, port), s as unknown as HTMLElement, deg, spd, typ));
     });
 
     const btn = (id: number, cls: string, label: string) => {
@@ -571,13 +583,13 @@ export class VirtualBrick {
     const ledR = h('span', { class: 'vb-led green' });
     this.ledEls = [ledL, ledR];
     const pad = h('div', { class: 'vb-pad' },
-      btn(6, 'back', '뒤로(프로그램 멈춤)'),
+      btn(6, 'back', L('뒤로(프로그램 멈춤)', 'Back (stops the program)')),
       h('div', { class: 'vb-cross' },
-        btn(1, 'up', '위'),
-        btn(5, 'left', '왼쪽'),
-        btn(2, 'center', '가운데'),
-        btn(4, 'right', '오른쪽'),
-        btn(3, 'down', '아래'),
+        btn(1, 'up', L('위', 'Up')),
+        btn(5, 'left', L('왼쪽', 'Left')),
+        btn(2, 'center', L('가운데', 'Center')),
+        btn(4, 'right', L('오른쪽', 'Right')),
+        btn(3, 'down', L('아래', 'Down')),
       ),
     );
     const body = h('div', { class: 'vb-body' }, h('div', { class: 'vb-screen' }, this.lcd), h('div', { class: 'vb-leds' }, ledL, pad, ledR));
@@ -592,14 +604,14 @@ export class VirtualBrick {
     return h('div', { class: 'vbrick' },
       body,
       motorRow,
-      h('h3', { class: 'vb-h' }, '센서 (값을 바꿔 보세요)'),
+      h('h3', { class: 'vb-h' }, L('센서 (값을 바꿔 보세요)', 'Sensors (try changing the values)')),
       sensorRows,
       this.status,
     );
   }
 
   private sensorRow(s: Sensor, i: number, redraw: () => void): HTMLElement {
-    const sel = h('select', { class: 'vb-kind', 'aria-label': `포트 ${i + 1} 센서` });
+    const sel = h('select', { class: 'vb-kind', 'aria-label': L(`포트 ${i + 1} 센서`, `Port ${i + 1} sensor`) });
     for (const k of Object.keys(KIND_KO) as SensorKind[]) {
       const o = h('option', { value: k }, KIND_KO[k]);
       if (k === s.kind) o.selected = true;
@@ -621,7 +633,7 @@ export class VirtualBrick {
       return h('span', { class: 'vb-ctl' }, r, out);
     };
     if (s.kind === 'touch') {
-      const b = h('button', { type: 'button', class: 'vb-touch' }, '누르기');
+      const b = h('button', { type: 'button', class: 'vb-touch' }, L('누르기', 'Press'));
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         s.v = 1;
@@ -635,7 +647,7 @@ export class VirtualBrick {
       };
       b.addEventListener('pointerup', up);
       b.addEventListener('pointerleave', up);
-      ctl = h('span', { class: 'vb-ctl' }, b, h('span', { class: 'vb-val muted' }, '누르는 동안 눌림'));
+      ctl = h('span', { class: 'vb-ctl' }, b, h('span', { class: 'vb-val muted' }, L('누르는 동안 눌림', 'Pressed while held')));
     } else if (s.kind === 'color') {
       const sw = h('span', { class: 'vb-swatches' });
       for (const c of COLORS) {
@@ -647,7 +659,7 @@ export class VirtualBrick {
         });
         sw.append(b);
       }
-      ctl = h('span', { class: 'vb-ctl col' }, slider(0, 100, '% 빛'), sw);
+      ctl = h('span', { class: 'vb-ctl col' }, slider(0, 100, L('% 빛', '% light')), sw);
     } else if (s.kind === 'ultra') ctl = slider(0, 255, 'cm');
     else if (s.kind === 'gyro') ctl = slider(-180, 180, '°');
     else if (s.kind === 'ir') ctl = slider(0, 100, '');

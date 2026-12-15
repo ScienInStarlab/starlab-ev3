@@ -1,4 +1,5 @@
 // .ev3(ZIP) 프로젝트 읽기 — 모든 파일을 그대로 쥐고(4단계 다시 저장 때 보존), 프로그램 · 내 블록 · 변수 목록을 만든다.
+import { L } from '../i18n';
 import JSZip from 'jszip';
 import { lookupBlock } from '../blocks/registry';
 import type { Program } from '../model/types';
@@ -49,7 +50,7 @@ export async function readProject(data: ArrayBuffer | Uint8Array, fileName: stri
   try {
     zip = await JSZip.loadAsync(data);
   } catch {
-    throw new Error('.ev3 파일이 아니에요 (ZIP 으로 열 수 없어요)');
+    throw new Error(L('.ev3 파일이 아니에요 (ZIP 으로 열 수 없어요)', "Not an .ev3 file (can't open it as ZIP)"));
   }
   const files = new Map<string, Uint8Array>();
   const dates = new Map<string, Date>();

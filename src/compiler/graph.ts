@@ -1,6 +1,7 @@
 // 다이어그램 분석 — 와이어 → 값 자리(slot), 시퀀스 와이어 → 실행 순서.
 // 와이어 Id 와 블록 Id 는 다이어그램마다 따로라(루프 몸통 · 스위치 칸) 다이어그램 객체별로 본다.
 import type { BlockNode, Diagram, LoopNode, Node, SwitchNode, Term, TunnelNode } from '../model/types';
+import { L } from '../i18n';
 
 /** 값 꼴(EV3 Lab) — F 숫자 · B 논리 · S 글 · AF 숫자 배열 · AB 논리 배열 */
 export type VT = 'F' | 'B' | 'S' | 'AF' | 'AB';
@@ -242,7 +243,7 @@ export class Graph {
           seen.add(sw.id);
           return [{ k: 'switch', node: sw, selector: n }, this.nextOf(d, sw.id, 'SequenceOut')];
         }
-        this.warnings.push({ node: n.id, text: '짝 스위치를 찾지 못했어요' });
+        this.warnings.push({ node: n.id, text: L('짝 스위치를 찾지 못했어요', "Couldn't find the matching switch") });
         return [null, []];
       }
       return [{ k: 'block', node: n }, this.nextOf(d, n.id, 'SequenceOut')];

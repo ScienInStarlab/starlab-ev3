@@ -4,6 +4,7 @@ import type { BlockNode } from '../model/types';
 import { type Arg, type Var, isVar } from './asm';
 import { type Expr, ExprError, parseExpr } from './expr';
 import { STR as STR_LEN, type Unit } from './compile';
+import { L } from '../i18n';
 
 export interface Emitter {
   /** 보통 실행(시퀀스 안 블록) */
@@ -363,7 +364,7 @@ function moveSteer(kind: 'on' | 'deg' | 'rot' | 'time' | 'stop'): Emitter {
         c.op('OUTPUT_STOP', p.layer, p.nos, brake(u, n));
         return;
       }
-      if (p.list.length !== 2) u.err(n, '조향 주행은 모터 두 개를 골라야 해요');
+      if (p.list.length !== 2) u.err(n, L('조향 주행은 모터 두 개를 골라야 해요', 'Move Steering needs two motors'));
       const flip = p.list[0] > p.list[1] ? -1 : 1;
       let speed = clampF(u, u.inF(n, 'Speed'), -100, 100);
       const turn = toH(u, clampF(u, mulF(u, u.inF(n, 'Steering'), 2 * flip), -200, 200));
@@ -415,7 +416,7 @@ function moveTank(kind: 'on' | 'deg' | 'rot' | 'time' | 'stop'): Emitter {
         c.op('OUTPUT_STOP', p.layer, p.nos, brake(u, n));
         return;
       }
-      if (p.list.length !== 2) u.err(n, '탱크 주행은 모터 두 개를 골라야 해요');
+      if (p.list.length !== 2) u.err(n, L('탱크 주행은 모터 두 개를 골라야 해요', 'Move Tank needs two motors'));
       let l = clampF(u, u.inF(n, 'Speed Left'), -100, 100);
       let r = clampF(u, u.inF(n, 'Speed Right'), -100, 100);
       // 펌웨어 '앞 모터' = 번호가 작은 포트
@@ -569,7 +570,7 @@ function tone(note: boolean): Emitter {
       let freq: Arg;
       if (note) {
         const f = noteFreq(u.constStr(n, 'Note'));
-        if (!f) u.err(n, `음 이름 '${u.constStr(n, 'Note')}' 를 읽지 못했어요`);
+        if (!f) u.err(n, L(`음 이름 '${u.constStr(n, 'Note')}' 를 읽지 못했어요`, `Couldn't read note name '${u.constStr(n, 'Note')}'`));
         freq = f;
       } else freq = u.inF(n, 'Frequency');
       const rep = u.constNum(n, 'Play Type') === 2;
@@ -683,7 +684,7 @@ function idx(u: Unit, n: BlockNode): Arg {
 // 변수
 function varName(u: Unit, n: BlockNode): string {
   const s = u.constStr(n, 'name');
-  if (!s) u.err(n, '변수 이름이 비어 있어요');
+  if (!s) u.err(n, L('변수 이름이 비어 있어요', 'Variable name is empty'));
   return s;
 }
 function getVar(vt: 'F' | 'B' | 'S' | 'AF' | 'AB'): Emitter {
@@ -848,7 +849,7 @@ function changeWait(read: (u: Unit, n: BlockNode) => Var, amountName: string | n
 // ── 블루투스 메시지(펌웨어 MAILBOX_*) ─────────────
 const MB_TYPE: Record<'F' | 'B' | 'S', number> = { F: 3, B: 0, S: 4 };
 function boxNo(u: Unit, n: BlockNode, vt: 'F' | 'B' | 'S'): number {
-  if (u.wired(n, 'Message Title')) u.err(n, '메시지 제목에 와이어를 이은 받기는 아직 지원하지 않아요 — 제목을 직접 적어 주세요');
+  if (u.wired(n, 'Message Title')) u.err(n, L('메시지 제목에 와이어를 이은 받기는 아직 지원하지 않아요 — 제목을 직접 적어 주세요', 'Receiving with a wired message title is not supported yet — type the title instead'));
   return u.cp.mailbox(u, n, u.constStr(n, 'Message Title'), vt);
 }
 /** 상자의 지금 값 읽기 */

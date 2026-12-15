@@ -1,6 +1,7 @@
 // .rbf 풀기 — 시험 · 문제 찾기용. 펌웨어 검사(validate.c)처럼 명령표대로 끝까지 읽히는지,
 // 점프가 명령 첫 바이트에 떨어지는지 본다.
 import { OPS, SUBS } from './opcodes.gen';
+import { L } from '../i18n';
 
 export type Par =
   | { k: 'c'; v: number; bytes: number[] }
@@ -37,7 +38,7 @@ for (const [n, d] of Object.entries(OPS)) BY_CODE.set(d.code, n);
 /** 파라미터 하나 읽기 */
 export function readPar(b: Uint8Array, p: number): [Par, number] {
   const x = b[p];
-  if (x === undefined) throw new Error(`${p}: 파라미터가 모자라요`);
+  if (x === undefined) throw new Error(L(`${p}: 파라미터가 모자라요`, `${p}: missing parameter`));
   if (!(x & 0x80)) {
     if (!(x & 0x40)) {
       const v = x & 0x20 ? (x & 0x3f) - 64 : x & 0x3f;
@@ -50,7 +51,7 @@ export function readPar(b: Uint8Array, p: number): [Par, number] {
     if (size === 0 || size === 4) {
       let e = p + 1;
       while (b[e] !== 0) {
-        if (e >= b.length) throw new Error(`${p}: 글이 끝나지 않아요`);
+        if (e >= b.length) throw new Error(L(`${p}: 글이 끝나지 않아요`, `${p}: unterminated string`));
         e++;
       }
       return [{ k: 's', v: new TextDecoder().decode(b.subarray(p + 1, e)) }, e + 1];
@@ -67,7 +68,7 @@ export function readPar(b: Uint8Array, p: number): [Par, number] {
 }
 
 function constOf(p: Par): number {
-  if (p.k !== 'c') throw new Error('상수가 아니에요');
+  if (p.k !== 'c') throw new Error(L('상수가 아니에요', 'Not a constant'));
   return p.v;
 }
 
@@ -75,7 +76,7 @@ function constOf(p: Par): number {
 export function readIns(b: Uint8Array, at: number): [Ins, number] {
   const code = b[at];
   let name = BY_CODE.get(code);
-  if (!name) throw new Error(`${at}: 모르는 명령 0x${code.toString(16)}`);
+  if (!name) throw new Error(L(`${at}: 모르는 명령 0x${code.toString(16)}`, `${at}: unknown opcode 0x${code.toString(16)}`));
   let pars = OPS[name].pars;
   let p = at + 1;
   const out: Par[] = [];
@@ -92,7 +93,7 @@ export function readIns(b: Uint8Array, at: number): [Ins, number] {
     const subNo = constOf(sp);
     const table = SUBS[st.slice(2)];
     const sub = Object.entries(table).find(([, d]) => d.code === subNo);
-    if (!sub) throw new Error(`${at}: ${name} 모르는 서브코드 ${subNo}`);
+    if (!sub) throw new Error(L(`${at}: ${name} 모르는 서브코드 ${subNo}`, `${at}: ${name} unknown subcode ${subNo}`));
     name = `${name}.${sub[0]}`;
     pars = sub[1].pars;
   }
@@ -131,8 +132,8 @@ export function readIns(b: Uint8Array, at: number): [Ins, number] {
 /** .rbf 전체 풀기 + 검사 */
 export function disasm(img: Uint8Array): Image {
   const dv = new DataView(img.buffer, img.byteOffset, img.byteLength);
-  if (String.fromCharCode(...img.subarray(0, 4)) !== 'LEGO') throw new Error('LEGO 머리가 없어요');
-  if (dv.getUint32(4, true) !== img.length) throw new Error('이미지 크기가 맞지 않아요');
+  if (String.fromCharCode(...img.subarray(0, 4)) !== 'LEGO') throw new Error(L('LEGO 머리가 없어요', 'Missing LEGO header'));
+  if (dv.getUint32(4, true) !== img.length) throw new Error(L('이미지 크기가 맞지 않아요', 'Image size does not match'));
   const n = dv.getUint16(10, true);
   const objs: Obj[] = [];
   for (let i = 0; i < n; i++) {
@@ -163,12 +164,12 @@ export function disasm(img: Uint8Array): Image {
       o.code.push(ins);
       p = q;
     }
-    if (p !== end) throw new Error(`오브젝트 ${o.index}: 끝을 넘어 읽었어요`);
+    if (p !== end) throw new Error(L(`오브젝트 ${o.index}: 끝을 넘어 읽었어요`, `Object ${o.index}: read past the end`));
     const last = o.code[o.code.length - 1];
-    if (last?.name !== 'OBJECT_END') throw new Error(`오브젝트 ${o.index}: OBJECT_END 로 끝나지 않아요`);
+    if (last?.name !== 'OBJECT_END') throw new Error(L(`오브젝트 ${o.index}: OBJECT_END 로 끝나지 않아요`, `Object ${o.index}: does not end with OBJECT_END`));
     const starts = new Set(o.code.map((x) => x.at));
     for (const x of o.code) {
-      if (x.jump !== undefined && !starts.has(x.jump) && x.jump !== end) throw new Error(`오브젝트 ${o.index}: ${x.at} 의 점프가 명령 중간(${x.jump})으로 가요`);
+      if (x.jump !== undefined && !starts.has(x.jump) && x.jump !== end) throw new Error(L(`오브젝트 ${o.index}: ${x.at} 의 점프가 명령 중간(${x.jump})으로 가요`, `Object ${o.index}: jump at ${x.at} lands mid-instruction (${x.jump})`));
     }
   }
   return { version: dv.getUint16(8, true), globals: dv.getUint32(12, true), objs };

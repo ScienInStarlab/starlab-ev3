@@ -1,6 +1,7 @@
 // 어셈블러 — 명령 이름 + 인자 → 바이트코드, 오브젝트들 → .rbf 이미지.
 // 근거: 펌웨어 소스 bytecodes.h(LC0 · LV0 · GV0 …), lmstypes.h(IMGHEAD · OBJHEAD), validate.c(오브젝트 순서 · 끝맺음).
 import { OPS, SUBS } from './opcodes.gen';
+import { L } from '../i18n';
 
 /** 값 꼴 — b DATA8 · h DATA16 · w DATA32 · f DATAF · s 문자열(바이트 줄) · a 배열 핸들(DATA16) */
 export type Ty = 'b' | 'h' | 'w' | 'f' | 's' | 'a';
@@ -72,16 +73,16 @@ export function strBytes(s: string): number[] {
 export function opInfo(name: string): { code: number; sub?: number; pars: string[] } {
   const [o, s] = name.split('.');
   const op = OPS[o];
-  if (!op) throw new Error(`모르는 명령 ${o}`);
+  if (!op) throw new Error(L(`모르는 명령 ${o}`, `Unknown opcode ${o}`));
   const st = op.pars.find((p) => p.startsWith('S:'));
   if (!st) {
-    if (s) throw new Error(`${o} 에는 서브코드가 없어요`);
+    if (s) throw new Error(L(`${o} 에는 서브코드가 없어요`, `${o} takes no subcode`));
     return { code: op.code, pars: op.pars };
   }
-  if (!s) throw new Error(`${o} 에는 서브코드가 필요해요`);
+  if (!s) throw new Error(L(`${o} 에는 서브코드가 필요해요`, `${o} needs a subcode`));
   const table = SUBS[st.slice(2)];
   const sub = table?.[s];
-  if (!sub) throw new Error(`모르는 서브코드 ${o}.${s}`);
+  if (!sub) throw new Error(L(`모르는 서브코드 ${o}.${s}`, `Unknown subcode ${o}.${s}`));
   // 서브코드 앞의 파라미터(예: INPUT_DEVICE 는 없음, UI_DRAW 도 없음) — 'S' 앞의 'b' 가 서브코드 자리
   const before = op.pars.slice(0, op.pars.indexOf('S') - 1);
   return { code: op.code, sub: sub.code, pars: [...before, ...sub.pars] };
@@ -137,7 +138,7 @@ export class Code {
       this.fix.push({ at: this.bytes.length - 2, lab: a.lab });
       return;
     }
-    throw new Error('모르는 인자');
+    throw new Error(L('모르는 인자', 'Unknown argument'));
   }
 
   /** 명령 하나. 이름은 'ADDF' 또는 'UI_DRAW.TEXT' */
@@ -159,18 +160,18 @@ export class Code {
         for (const r of args.slice(i)) this.arg(r, 'v');
         return;
       }
-      if (i >= args.length) throw new Error(`${name}: 인자가 모자라요 (${info.pars.join(',')})`);
+      if (i >= args.length) throw new Error(L(`${name}: 인자가 모자라요 (${info.pars.join(',')})`, `${name}: too few arguments (${info.pars.join(',')})`));
       this.arg(args[i++], k);
     }
-    if (i !== args.length) throw new Error(`${name}: 인자가 많아요 (${args.length} > ${i})`);
+    if (i !== args.length) throw new Error(L(`${name}: 인자가 많아요 (${args.length} > ${i})`, `${name}: too many arguments (${args.length} > ${i})`));
   }
 
   /** 라벨 오프셋 채우기 — JR 류는 오프셋이 마지막 파라미터라 '그 2바이트 다음' 기준 */
   finish(): number[] {
     for (const f of this.fix) {
-      if (f.lab.at === undefined) throw new Error('자리를 정하지 않은 라벨');
+      if (f.lab.at === undefined) throw new Error(L('자리를 정하지 않은 라벨', 'Label was never placed'));
       const d = f.lab.at - (f.at + 2);
-      if (d < -32768 || d > 32767) throw new Error('점프가 너무 멀어요');
+      if (d < -32768 || d > 32767) throw new Error(L('점프가 너무 멀어요', 'Jump is too far'));
       this.bytes[f.at] = d & 0xff;
       this.bytes[f.at + 1] = (d >> 8) & 0xff;
     }

@@ -1,6 +1,7 @@
 // 고급 수식(MathEquation) — 'a+b*(c-d)' 같은 글을 나무로 읽는다. 바이트코드는 compile 쪽이 만든다.
 // 연산: + - * / % ^, 단항 -, 괄호, 함수 abs sqrt floor ceil round log ln sin cos tan asin acos atan (각도는 도 — 펌웨어 MATH 와 같음)
 
+import { L } from '../i18n';
 export type Expr =
   | { t: 'num'; v: number }
   | { t: 'var'; v: 'a' | 'b' | 'c' | 'd' }
@@ -17,16 +18,16 @@ export function parseExpr(src: string): Expr {
   let i = 0;
   const peek = () => s[i];
   const fail = (what: string): never => {
-    throw new ExprError(`수식 '${src}' — ${what}`);
+    throw new ExprError(L(`수식 '${src}' — ${what}`, `Formula '${src}' — ${what}`));
   };
 
   function primary(): Expr {
     const c = peek();
-    if (c === undefined) fail('끝이 모자라요');
+    if (c === undefined) fail(L('끝이 모자라요', 'unexpected end'));
     if (c === '(') {
       i++;
       const e = add();
-      if (peek() !== ')') fail("')' 가 없어요");
+      if (peek() !== ')') fail(L("')' 가 없어요", "missing ')'"));
       i++;
       return e;
     }
@@ -48,18 +49,18 @@ export function parseExpr(src: string): Expr {
       const w = id[0].toLowerCase();
       i += id[0].length;
       if (peek() === '(') {
-        if (!EXPR_FNS.includes(w)) fail(`모르는 함수 ${w}`);
+        if (!EXPR_FNS.includes(w)) fail(L(`모르는 함수 ${w}`, `unknown function ${w}`));
         i++;
         const e = add();
-        if (peek() !== ')') fail("')' 가 없어요");
+        if (peek() !== ')') fail(L("')' 가 없어요", "missing ')'"));
         i++;
         return { t: 'fn', f: w, e };
       }
       if (w === 'a' || w === 'b' || w === 'c' || w === 'd') return { t: 'var', v: w };
       if (w === 'pi') return { t: 'num', v: Math.PI };
-      fail(`모르는 이름 ${w}`);
+      fail(L(`모르는 이름 ${w}`, `unknown name ${w}`));
     }
-    return fail(`모르는 글자 '${c}'`);
+    return fail(L(`모르는 글자 '${c}'`, `unexpected character '${c}'`));
   }
   // ^ 는 오른쪽부터
   function power(): Expr {
@@ -86,9 +87,9 @@ export function parseExpr(src: string): Expr {
     }
     return l;
   }
-  if (!s) fail('비어 있어요');
+  if (!s) fail(L('비어 있어요', 'empty'));
   const e = add();
-  if (i < s.length) fail(`'${s.slice(i)}' 를 읽지 못했어요`);
+  if (i < s.length) fail(L(`'${s.slice(i)}' 를 읽지 못했어요`, `couldn't read '${s.slice(i)}'`));
   return e;
 }
 

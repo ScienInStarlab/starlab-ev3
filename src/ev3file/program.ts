@@ -1,4 +1,5 @@
 // .ev3p(프로그램 하나) 읽기 — NI LabVIEW SourceModel XML → model/types.ts
+import { L } from '../i18n';
 import { mutateTerminal, unescapeName } from '../blocks/registry';
 import type {
   BlockNode,
@@ -213,7 +214,7 @@ export function parseProgram(file: string, text: string): Program {
   const doc = parseXml(text);
   const vi = find(doc, 'VirtualInstrument');
   const root = find(doc, 'BlockDiagram');
-  if (!root) throw new Error('BlockDiagram 이 없어요');
+  if (!root) throw new Error(L('BlockDiagram 이 없어요', 'BlockDiagram is missing'));
   const ctx: Ctx = { version: vi?.getAttribute('Version') || undefined };
   const p: Program = {
     file,

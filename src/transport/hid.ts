@@ -2,6 +2,7 @@
 import { Framer } from './framer';
 import { counterOf, TransportError, type Transport } from './types';
 import { log } from './log';
+import { L } from '../i18n';
 import { Waiter } from './waiter';
 
 export const EV3_VID = 0x0694;
@@ -10,10 +11,10 @@ export const HID_REPORT = 1024;
 
 export async function connectUsb(): Promise<Transport> {
   const hid = navigator.hid;
-  if (!hid) throw new TransportError('이 브라우저는 USB 연결(WebHID)을 지원하지 않아요. 크롬이나 엣지를 쓰세요.');
+  if (!hid) throw new TransportError(L('이 브라우저는 USB 연결(WebHID)을 지원하지 않아요. 크롬이나 엣지를 쓰세요.', 'This browser does not support USB connections (WebHID). Please use Chrome or Edge.'));
   const list = await hid.requestDevice({ filters: [{ vendorId: EV3_VID, productId: EV3_PID }] });
   const dev = list[0];
-  if (!dev) throw new TransportError('브릭을 고르지 않았어요.');
+  if (!dev) throw new TransportError(L('브릭을 고르지 않았어요.', 'No brick was selected.'));
   if (!dev.opened) await dev.open();
   return usbTransport(dev, hid);
 }
@@ -37,13 +38,13 @@ export function usbTransport(dev: HIDDevice, hid?: HID): Transport {
   const t: Transport = {
     kind: 'usb',
     async send(msg, timeoutMs = 3000) {
-      if (closed) throw new TransportError('연결이 끊겼어요.');
+      if (closed) throw new TransportError(L('연결이 끊겼어요.', 'Disconnected.'));
       const p = waiter.expect(counterOf(msg), timeoutMs);
       await write(msg);
       return p;
     },
     async post(msg) {
-      if (closed) throw new TransportError('연결이 끊겼어요.');
+      if (closed) throw new TransportError(L('연결이 끊겼어요.', 'Disconnected.'));
       await write(msg);
     },
     async close() {
@@ -51,7 +52,7 @@ export function usbTransport(dev: HIDDevice, hid?: HID): Transport {
       closed = true;
       dev.removeEventListener('inputreport', onReport);
       hid?.removeEventListener('disconnect', onGone);
-      waiter.failAll(new TransportError('연결을 끊었어요.'));
+      waiter.failAll(new TransportError(L('연결을 끊었어요.', 'Connection closed.')));
       try {
         await dev.close();
       } catch {
@@ -61,7 +62,7 @@ export function usbTransport(dev: HIDDevice, hid?: HID): Transport {
   };
 
   async function write(msg: Uint8Array) {
-    if (msg.length > HID_REPORT) throw new TransportError(`USB 로는 한 번에 ${HID_REPORT}바이트까지 보낼 수 있어요.`);
+    if (msg.length > HID_REPORT) throw new TransportError(L(`USB 로는 한 번에 ${HID_REPORT}바이트까지 보낼 수 있어요.`, `USB can send at most ${HID_REPORT} bytes at a time.`));
     const report = new Uint8Array(HID_REPORT);
     report.set(msg);
     await dev.sendReport(0, report);
@@ -70,8 +71,8 @@ export function usbTransport(dev: HIDDevice, hid?: HID): Transport {
   const onGone = (e: HIDConnectionEvent) => {
     if (e.device !== dev) return;
     closed = true;
-    log('USB 장치가 사라짐', true);
-    waiter.failAll(new TransportError('USB 케이블이 빠졌어요.'));
+    log(L('USB 장치가 사라짐', 'USB device disappeared'), true);
+    waiter.failAll(new TransportError(L('USB 케이블이 빠졌어요.', 'The USB cable was unplugged.')));
     t.onclose?.();
   };
   hid?.addEventListener('disconnect', onGone);
