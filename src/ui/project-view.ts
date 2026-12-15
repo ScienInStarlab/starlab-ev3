@@ -443,6 +443,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         setPicked(n);
         showStruct(n);
       },
+      onRunStart: (b) => run.runStart(b.id),
       onRenameLoop: (n) => {
         setPicked(n);
         showStruct(n);

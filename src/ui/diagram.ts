@@ -132,6 +132,8 @@ export interface DiagramOptions {
   onOpenMyBlock(name: string): void;
   /** 루프 · 스위치 틀을 눌렀을 때 */
   onSelectStruct?(n: LoopNode | SwitchNode): void;
+  /** 시작 블록을 눌렀을 때 — 그 시작 블록 줄만 다운로드 후 실행 */
+  onRunStart?(b: BlockNode): void;
   /** 루프 이름(반복 01)을 눌렀을 때 — 이름 바꾸기 */
   onRenameLoop?(n: LoopNode): void;
   /** 스위치 칸 앞 동그라미를 눌러 기본 칸으로 */
@@ -586,12 +588,15 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const bw = 34;
       g.append(s('rect', { x: w - bw - 3, y: -9, width: bw, height: 15, rx: 7, class: 'badge-no' }), s('text', { x: w - bw / 2 - 3, y: 2, class: 'badge-no-t' }, '미지원'));
     }
-    g.append(s('title', {}, `${info.name}${info.mode ? ' · ' + info.mode : ''}${info.why ? '\n' + info.why : ''}${info.myBlock ? '\n두 번 누르면 열려요' : ''}${loose ? '\n실행 순서에 이어지지 않아 실행되지 않아요' : ''}`));
+    const runStart = b.tag === 'StartBlock' && !!opt.onRunStart;
+    if (runStart) g.classList.add('blk-start');
+    g.append(s('title', {}, `${info.name}${info.mode ? ' · ' + info.mode : ''}${info.why ? '\n' + info.why : ''}${info.myBlock ? '\n두 번 누르면 열려요' : ''}${runStart ? '\n누르면 이 시작 블록 줄만 다운로드 후 실행해요' : ''}${loose ? '\n실행 순서에 이어지지 않아 실행되지 않아요' : ''}`));
     g.addEventListener('click', (e) => {
       e.stopPropagation();
       setMulti([]);
       select(b);
       opt.onSelect(b);
+      if (runStart && !e.shiftKey && !e.metaKey && !e.ctrlKey) opt.onRunStart!(b);
     });
     if (info.myBlock && info.supported) g.addEventListener('dblclick', (e) => {
       e.stopPropagation();

@@ -574,3 +574,7 @@ html.in-project #app { height: 100vh; }
 .pick-brick::backdrop { background: rgba(0, 0, 0, .3); }
 .pick-brick h2 { margin: 0 0 10px; font-size: 1.05rem; }
 .pick-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+
+/* 시작 블록 — 누르면 그 줄만 다운로드 후 실행 */
+.blk-start { cursor: pointer; }
+.blk-start:hover .blk-body { stroke: #16a34a; stroke-width: 2; }
