@@ -1,6 +1,7 @@
 // 브릭 하나 — 명령을 줄 세워 하나씩(응답을 받은 뒤 다음, 지시서 4장) 보내고 결과를 읽음
 import type { Transport } from '../transport/types';
 import { log } from '../transport/log';
+import { L } from '../i18n';
 import { gv, lc, lc0, op, portBits, sub, USER_SLOT } from './bytecode';
 import { Code, type Var } from '../compiler/asm';
 import { cstr, direct, le16, le32, readDirect, readSystem, STATUS, SYS, system, type SystemReply } from './packet';
@@ -80,7 +81,7 @@ export class Brick {
   run(code: number[], globals = 0, timeoutMs?: number): Promise<Uint8Array> {
     return this.queue(async () => {
       const r = readDirect(await this.t.send(direct(this.next(), code, globals), timeoutMs));
-      if (!r.ok) throw new BrickError('브릭이 명령을 실행하지 못했어요.');
+      if (!r.ok) throw new BrickError(L('브릭이 명령을 실행하지 못했어요.', 'The brick could not run the command.'));
       return r.data;
     });
   }
@@ -94,7 +95,7 @@ export class Brick {
   private runLocal(code: number[], locals: number): Promise<Uint8Array> {
     return this.queue(async () => {
       const r = readDirect(await this.t.send(direct(this.next(), code, 0, locals)));
-      if (!r.ok) throw new BrickError('브릭이 명령을 실행하지 못했어요.');
+      if (!r.ok) throw new BrickError(L('브릭이 명령을 실행하지 못했어요.', 'The brick could not run the command.'));
       return r.data;
     });
   }
@@ -113,7 +114,7 @@ export class Brick {
         return await this.run(code, size, timeoutMs);
       } catch (e) {
         if (!(e instanceof BrickError)) throw e;
-        log(`브릭 정보 일부를 읽지 못함 (${code[0].toString(16)} ${code[1]})`, true);
+        log(L(`브릭 정보 일부를 읽지 못함 (${code[0].toString(16)} ${code[1]})`, `Could not read part of the brick info (${code[0].toString(16)} ${code[1]})`), true);
         return null;
       }
     };
@@ -184,7 +185,7 @@ export class Brick {
    */
   async download(path: string, bytes: Uint8Array, onProgress?: (sent: number, total: number) => void): Promise<void> {
     const b = await this.sys(SYS.BEGIN_DOWNLOAD, [...le32(bytes.length), ...cstr(path)]);
-    if (b.status !== 0) throw new BrickError(`파일을 보내지 못했어요 (${path}): ${STATUS[b.status] ?? b.status}`);
+    if (b.status !== 0) throw new BrickError(L(`파일을 보내지 못했어요 (${path}): ${STATUS[b.status] ?? b.status}`, `Could not send the file (${path}): ${STATUS[b.status] ?? b.status}`));
     const handle = b.data[0];
     let sent = 0;
     onProgress?.(0, bytes.length);
@@ -194,7 +195,7 @@ export class Brick {
       sent += part.length;
       const last = sent >= bytes.length;
       // 마지막 조각은 '파일 끝'(8) 이 정상
-      if (!(c.status === 0 || (last && c.status === 8))) throw new BrickError(`파일을 보내다 멈췄어요 (${path}): ${STATUS[c.status] ?? c.status}`);
+      if (!(c.status === 0 || (last && c.status === 8))) throw new BrickError(L(`파일을 보내다 멈췄어요 (${path}): ${STATUS[c.status] ?? c.status}`, `File transfer stopped (${path}): ${STATUS[c.status] ?? c.status}`));
       onProgress?.(sent, bytes.length);
     }
   }
@@ -223,7 +224,7 @@ export class Brick {
   async listFiles(path: string): Promise<BrickFile[]> {
     const MAX = 1000;
     const r = await this.sys(SYS.LIST_FILES, [...le16(MAX), ...cstr(path)]);
-    if (r.status !== 0 && r.status !== 8) throw new BrickError(`목록을 읽지 못했어요: ${STATUS[r.status] ?? r.status}`);
+    if (r.status !== 0 && r.status !== 8) throw new BrickError(L(`목록을 읽지 못했어요: ${STATUS[r.status] ?? r.status}`, `Could not read the file list: ${STATUS[r.status] ?? r.status}`));
     const total = r.data[0] | (r.data[1] << 8) | (r.data[2] << 16) | (r.data[3] << 24);
     const handle = r.data[4];
     let bytes = r.data.slice(5);
@@ -245,7 +246,7 @@ export class Brick {
   /** 파일(또는 빈 폴더) 지우기 — 경로는 lms2012/sys 기준 */
   async deleteFile(path: string): Promise<void> {
     const r = await this.sys(SYS.DELETE_FILE, cstr(path));
-    if (r.status !== 0) throw new BrickError(`지우지 못했어요: ${STATUS[r.status] ?? r.status}`);
+    if (r.status !== 0) throw new BrickError(L(`지우지 못했어요: ${STATUS[r.status] ?? r.status}`, `Could not delete: ${STATUS[r.status] ?? r.status}`));
   }
 
   close(): Promise<void> {

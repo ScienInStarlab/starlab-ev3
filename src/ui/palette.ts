@@ -5,6 +5,7 @@ import type { NewThing } from '../ev3file/edit';
 import { FAMILY_COLOR } from './diagram';
 import { h } from './dom';
 import { iconSvg } from './icons';
+import { L } from '../i18n';
 
 /** 넣지 않는 것(구조에 딸린 것 · 직접 고르는 하드웨어 페이지 등) */
 const SKIP_GROUP = new Set(['StartBlock', 'LoopIndex', 'LoopCondition', 'CaseSelector', 'SwitchNonTabbed', 'Wait', 'CommentBlock', 'HWPageManualInput', 'HWPageManualOutput']);
@@ -58,13 +59,13 @@ export function paletteItems(): PaletteItem[] {
   return out;
 }
 
-const FLOW_KO: Record<string, string> = { Wait: '기다리기', LoopCondition: '반복', CaseSelector: '스위치' };
+const FLOW_KO: Record<string, string> = { Wait: L('기다리기', 'Wait'), LoopCondition: L('반복', 'Loop'), CaseSelector: L('스위치', 'Switch') };
 const ORDER: Family[] = ['Action', 'FlowControl', 'Sensor', 'DataOperations', 'Advanced'];
 
 /** 팔레트 창 — 닫으면 null 로 끝 */
 export function openPalette(title: string, onPick: (t: NewThing) => void): void {
   const items = paletteItems();
-  const q = h('input', { class: 'input input-sm', type: 'search', placeholder: '찾기 (예: 조향, 자이로, 반복)' }) as HTMLInputElement;
+  const q = h('input', { class: 'input input-sm', type: 'search', placeholder: L('찾기 (예: 조향, 자이로, 반복)', 'Search (e.g. steering, gyro, loop)') }) as HTMLInputElement;
   const list = h('div', { class: 'pal-list' });
   const close = () => {
     back.remove();
@@ -112,11 +113,11 @@ export function openPalette(title: string, onPick: (t: NewThing) => void): void 
         list.append(row);
       }
     }
-    if (!list.firstChild) list.append(h('p', { class: 'muted' }, '찾는 블록이 없어요.'));
+    if (!list.firstChild) list.append(h('p', { class: 'muted' }, L('찾는 블록이 없어요.', 'No matching blocks.')));
   };
   q.addEventListener('input', render);
   const box = h('div', { class: 'pal', role: 'dialog', 'aria-label': title },
-    h('div', { class: 'pal-head' }, h('b', {}, title), h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => close() }, '닫기')),
+    h('div', { class: 'pal-head' }, h('b', {}, title), h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => close() }, L('닫기', 'Close'))),
     q,
     list,
   );
@@ -140,12 +141,12 @@ export interface PaletteTile {
 
 /** 탭 순서 · 탭 안 무리 순서 = EV3 Lab 과 같게 */
 export const TABS: { fam: Family; name: string }[] = [
-  { fam: 'Action', name: '동작' },
-  { fam: 'FlowControl', name: '흐름' },
-  { fam: 'Sensor', name: '센서' },
-  { fam: 'DataOperations', name: '데이터' },
-  { fam: 'Advanced', name: '고급' },
-  { fam: 'MyBlock', name: '내 블록' },
+  { fam: 'Action', name: L('동작', 'Action') },
+  { fam: 'FlowControl', name: L('흐름', 'Flow') },
+  { fam: 'Sensor', name: L('센서', 'Sensor') },
+  { fam: 'DataOperations', name: L('데이터', 'Data') },
+  { fam: 'Advanced', name: L('고급', 'Advanced') },
+  { fam: 'MyBlock', name: L('내 블록', 'My Blocks') },
 ];
 
 /** 무리를 넣을 때 처음 모드(EV3 Lab 처럼 회전수 · 측정 먼저) */
@@ -167,7 +168,7 @@ export function tilesOf(fam: Family): PaletteTile[] {
     if (st) out.push({ group: 'StartBlock', name: groupKo('StartBlock'), thing: { kind: 'start', vix: st.vix } });
     if (has(FIRST.Wait)) out.push({ group: 'Wait', name: groupKo('Wait'), thing: { kind: 'wait', vix: FIRST.Wait } });
     if (has(FIRST.LoopCondition)) out.push({ group: 'LoopCondition', name: groupKo('LoopCondition'), thing: { kind: 'loop', vix: FIRST.LoopCondition } });
-    if (has(FIRST.CaseSelector)) out.push({ group: 'CaseSelector', name: '스위치', thing: { kind: 'switch', vix: FIRST.CaseSelector } });
+    if (has(FIRST.CaseSelector)) out.push({ group: 'CaseSelector', name: L('스위치', 'Switch'), thing: { kind: 'switch', vix: FIRST.CaseSelector } });
     const intr = defs.find((d) => d.group === 'Interrupt');
     if (intr) out.push({ group: 'Interrupt', name: groupKo('Interrupt'), thing: { kind: 'block', vix: intr.vix } });
     return out;
@@ -208,9 +209,9 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
     row.style.setProperty('--fc', FAMILY_COLOR[cur]);
     row.classList.toggle('dark-ink', cur === 'Sensor');
     if (cur === 'MyBlock') {
-      if (!o.myBlocks.length) row.append(h('p', { class: 'pb-note' }, '이 프로젝트에는 내 블록이 없어요.'));
+      if (!o.myBlocks.length) row.append(h('p', { class: 'pb-note' }, L('이 프로젝트에는 내 블록이 없어요.', 'This project has no My Blocks.')));
       for (const n of o.myBlocks) {
-        const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${n} — 누르면 마우스를 따라와요, 캔버스를 누르면 그 자리에 놓여요(끌어 놓아도 돼요)` }) as HTMLButtonElement;
+        const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: L(`${n} — 누르면 마우스를 따라와요, 캔버스를 누르면 그 자리에 놓여요(끌어 놓아도 돼요)`, `${n} — click to pick up, then click the canvas to place it (or drag and drop)`) }) as HTMLButtonElement;
         t.innerHTML = iconSvg('MyBlock', TILE_INK.MyBlock, 30);
         t.append(h('span', {}, n));
         const thing = () => o.myThing(n);
@@ -225,7 +226,7 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
       return;
     }
     for (const tile of tilesOf(cur)) {
-      const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: `${tile.name} — 누르면 마우스를 따라와요, 캔버스를 누르면 그 자리에 놓여요(끌어 놓아도 돼요)` }) as HTMLButtonElement;
+      const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: L(`${tile.name} — 누르면 마우스를 따라와요, 캔버스를 누르면 그 자리에 놓여요(끌어 놓아도 돼요)`, `${tile.name} — click to pick up, then click the canvas to place it (or drag and drop)`) }) as HTMLButtonElement;
       t.innerHTML = iconSvg(tile.group, TILE_INK[cur], 30);
       t.append(h('span', {}, tile.name));
       t.addEventListener('click', () => o.onPick(tile.thing, t));

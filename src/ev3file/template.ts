@@ -1,5 +1,6 @@
 // 새 프로젝트 · 새 프로그램 — EV3 Lab 파일과 같은 꼴(파일 형식 사실 정보)로 직접 만든다.
 // LEGO 가 만든 활동 파일(Activity.x3a · 서명 포함)은 넣지 않는다 → docs/findings.md
+import { L } from '../i18n';
 import { buildProject, type Ev3Project, type ProgramEntry } from './project';
 import { escAttr } from './save';
 import { escapeName } from './edit';
@@ -80,7 +81,7 @@ ${LOADER('vi\\.lib_PBR', 'vi.lib_PBR')}
 }
 
 /** 빈 프로젝트 — 시작 블록 하나 있는 Program */
-export function newProject(title = '새 프로젝트'): Ev3Project {
+export function newProject(title = L('새 프로젝트', 'New Project')): Ev3Project {
   const files = new Map<string, Uint8Array>();
   files.set('Project.lvprojx', enc.encode(projectXml(['Program.ev3p'])));
   files.set('Program.ev3p', enc.encode(programXml()));
@@ -95,9 +96,9 @@ export function newProject(title = '새 프로젝트'): Ev3Project {
 /** 프로젝트에 새 프로그램 넣기 — Project.lvprojx 목록에도 */
 export function addProgram(proj: Ev3Project, name: string): ProgramEntry {
   const clean = name.trim().replace(/[\\/:*?"<>|]/g, '_');
-  if (!clean) throw new Error('프로그램 이름을 넣어 주세요');
+  if (!clean) throw new Error(L('프로그램 이름을 넣어 주세요', 'Please enter a program name'));
   const file = clean + '.ev3p';
-  if (proj.files.has(file)) throw new Error('같은 이름의 프로그램이 있어요');
+  if (proj.files.has(file)) throw new Error(L('같은 이름의 프로그램이 있어요', 'A program with that name already exists'));
   proj.files.set(file, enc.encode(programXml()));
   const lv = proj.files.get('Project.lvprojx');
   if (lv) {
@@ -112,7 +113,7 @@ export function addProgram(proj: Ev3Project, name: string): ProgramEntry {
       out = t.slice(0, at) + nl + last[1] + progRef(file) + t.slice(at);
     } else {
       const at = t.indexOf('</Target>');
-      if (at < 0) throw new Error('Project.lvprojx 를 고칠 수 없어요');
+      if (at < 0) throw new Error(L('Project.lvprojx 를 고칠 수 없어요', "Can't update Project.lvprojx"));
       let s = at;
       while (s > 0 && /[ \t]/.test(t[s - 1])) s--;
       const ind = t.slice(s, at) + '    ';
@@ -132,7 +133,7 @@ const cleanName = (s: string) => s.trim().replace(/[\\/:*?"<>|]/g, '_');
 /** 프로젝트 이름 바꾸기 — 안의 제목(___ProjectTitle)과 저장할 파일 이름 */
 export function renameProject(proj: Ev3Project, name: string): void {
   const clean = cleanName(name.replace(/\.ev3$/i, ''));
-  if (!clean) throw new Error('프로젝트 이름을 넣어 주세요');
+  if (!clean) throw new Error(L('프로젝트 이름을 넣어 주세요', 'Please enter a project name'));
   proj.title = clean;
   proj.files.set('___ProjectTitle', enc.encode(clean));
   proj.fileName = clean + '.ev3';
@@ -141,20 +142,20 @@ export function renameProject(proj: Ev3Project, name: string): void {
 
 /** 프로그램 이름 바꾸기 — 파일 이름과 Project.lvprojx 목록(순서 그대로). 내 블록은 다른 프로그램이 이름으로 불러서 아직 안 됨 */
 export function renameProgram(proj: Ev3Project, entry: ProgramEntry, name: string): ProgramEntry {
-  if (entry.myBlock) throw new Error('내 블록 이름은 아직 바꿀 수 없어요 (다른 프로그램이 이 이름으로 불러요)');
+  if (entry.myBlock) throw new Error(L('내 블록 이름은 아직 바꿀 수 없어요 (다른 프로그램이 이 이름으로 불러요)', "My Block names can't be changed yet (other programs call it by this name)"));
   const clean = cleanName(name.replace(/\.ev3p$/i, ''));
-  if (!clean) throw new Error('프로그램 이름을 넣어 주세요');
+  if (!clean) throw new Error(L('프로그램 이름을 넣어 주세요', 'Please enter a program name'));
   const from = entry.file;
   const to = clean + '.ev3p';
   if (to === from) return entry;
-  if ([...proj.files.keys()].some((k) => k.toLowerCase() === to.toLowerCase() && k !== from)) throw new Error('같은 이름의 프로그램이 있어요');
+  if ([...proj.files.keys()].some((k) => k.toLowerCase() === to.toLowerCase() && k !== from)) throw new Error(L('같은 이름의 프로그램이 있어요', 'A program with that name already exists'));
   const files = new Map<string, Uint8Array>();
   for (const [k, v] of proj.files) files.set(k === from ? to : k, v);
   const lv = files.get('Project.lvprojx');
   if (lv) {
     const t = dec.decode(lv);
     const re = new RegExp(`<SourceFileReference [^>]*StoragePath="${escAttr(from).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`);
-    if (!re.test(t)) throw new Error('Project.lvprojx 에서 이 프로그램을 찾지 못했어요');
+    if (!re.test(t)) throw new Error(L('Project.lvprojx 에서 이 프로그램을 찾지 못했어요', "Couldn't find this program in Project.lvprojx"));
     files.set('Project.lvprojx', enc.encode(t.replace(re, progRef(to))));
   }
   proj.files.clear();

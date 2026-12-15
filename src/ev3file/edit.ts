@@ -1,5 +1,6 @@
 // 4-2 고치기 — 블록 넣기 · 지우기 · 옮기기 · 와이어 잇기/끊기.
 // 원본 XML 글에 조각(patch)만 덧대고 다시 읽는다. 손대지 않은 부분의 글자는 그대로 남는다.
+import { L } from '../i18n';
 import { allStdBlocks, lookupBlock, unescapeName, type StdBlockDef, type StdParamDef } from '../blocks/registry';
 import type { BlockNode, CaseDiagram, Diagram, LoopNode, Node, Program, SwitchNode, Term, TunnelNode, Wire } from '../model/types';
 import { parseProgram, walkBlocks, xmlOf } from './program';
@@ -59,7 +60,7 @@ export function elemEnd(xml: string, at: number): number {
     } else if (xml[e - 1] !== '/') depth++;
     i = e + 1;
   }
-  throw new EditError('XML 끝을 찾지 못했어요');
+  throw new EditError(L('XML 끝을 찾지 못했어요', "Couldn't find the end of the XML"));
 }
 
 /** 한 프로그램 파일을 고치는 동안의 글 · 조각들 */
@@ -82,7 +83,7 @@ export class TextEdit {
   start(el: Element): number {
     const k = this.order.get(el);
     const at = k === undefined ? undefined : this.tags[k];
-    if (at === undefined) throw new EditError('고칠 자리를 찾지 못했어요');
+    if (at === undefined) throw new EditError(L('고칠 자리를 찾지 못했어요', "Couldn't find the place to edit"));
     return at;
   }
 
@@ -207,7 +208,7 @@ export class TextEdit {
     const ps = keep.sort((a, b) => b.at - a.at || b.seq - a.seq);
     let last = Infinity;
     for (const p of ps) {
-      if (p.end > last) throw new EditError('고치는 자리가 겹쳐요');
+      if (p.end > last) throw new EditError(L('고치는 자리가 겹쳐요', 'Edits overlap'));
       out = out.slice(0, p.at) + p.text + out.slice(p.end);
       last = p.at;
     }
@@ -385,7 +386,7 @@ export type NewThing =
 /** 내 블록 정의(.mbxml)의 칸들 — 이름 · 방향 · 종류 · 처음 값 */
 export function myBlockParams(proj: Ev3Project, file: string): StdParamDef[] {
   const raw = proj.files.get(file + '.mbxml');
-  if (!raw) throw new EditError(`내 블록 정의를 찾지 못했어요: ${file}`);
+  if (!raw) throw new EditError(L(`내 블록 정의를 찾지 못했어요: ${file}`, `Couldn't find the My Block definition: ${file}`));
   const text = new TextDecoder().decode(raw).replace(/^\uFEFF/, '');
   const out: StdParamDef[] = [];
   const unx = (v: string) => v.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -419,7 +420,7 @@ export function myBlockThing(proj: Ev3Project, file: string): NewThing {
 
 export function defOf(vix: string): StdBlockDef {
   const d = allStdBlocks().find((b) => b.vix === vix) ?? lookupBlock(vix).def;
-  if (!d) throw new EditError(`모르는 블록이에요: ${vix}`);
+  if (!d) throw new EditError(L(`모르는 블록이에요: ${vix}`, `Unknown block: ${vix}`));
   return d;
 }
 
@@ -559,9 +560,9 @@ export class ProgramEdit {
 
   constructor(readonly proj: Ev3Project, readonly entry: ProgramEntry) {
     const p = entry.program;
-    if (!p) throw new EditError('읽지 못한 프로그램은 고칠 수 없어요');
+    if (!p) throw new EditError(L('읽지 못한 프로그램은 고칠 수 없어요', "A program that couldn't be read can't be edited"));
     const root = xmlOf(p);
-    if (!root) throw new EditError('고칠 수 없어요');
+    if (!root) throw new EditError(L('고칠 수 없어요', "Can't edit this"));
     this.before = proj.files.get(entry.file)!;
     this.ed = new TextEdit(dec.decode(this.before), root.ownerDocument);
     this.map = new ProgramMap(p);
@@ -569,7 +570,7 @@ export class ProgramEdit {
 
   el(o: object): Element {
     const e = xmlOf(o);
-    if (!e) throw new EditError('고칠 자리를 찾지 못했어요');
+    if (!e) throw new EditError(L('고칠 자리를 찾지 못했어요', "Couldn't find the place to edit"));
     return e;
   }
 
@@ -581,7 +582,7 @@ export class ProgramEdit {
   /** 노드의 터미널 요소(파라미터면 ConfigurableMethodTerminal 안) */
   termEl(nodeId: string, term: string, d: Diagram): Element {
     const n = d.nodes.find((x) => x.id === nodeId) ?? this.innerNode(nodeId, d);
-    if (!n) throw new EditError(`블록 ${nodeId} 를 찾지 못했어요`);
+    if (!n) throw new EditError(L(`블록 ${nodeId} 를 찾지 못했어요`, `Couldn't find block ${nodeId}`));
     const el = this.el(n);
     for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
       if (c.localName === 'Terminal' && unescapeName(c.getAttribute('Id') || '') === term) return c;
@@ -590,7 +591,7 @@ export class ProgramEdit {
         if (t && unescapeName(t.getAttribute('Id') || '') === term) return t;
       }
     }
-    throw new EditError(`터미널 ${term} 을 찾지 못했어요`);
+    throw new EditError(L(`터미널 ${term} 을 찾지 못했어요`, `Couldn't find terminal ${term}`));
   }
 
   /** 루프 몸통의 반복 횟수 · 끝 조건 블록 */
@@ -803,13 +804,13 @@ export function newShape(thing: NewThing): { w: number; h: number; seq: number }
 /** 앞이 빈 블록(bef) 바로 왼쪽에 새 블록 — 그 블록은 그대로 */
 function insertBefore(pe: ProgramEdit, bef: Node, thing: NewThing): string {
   const bp = pe.map.places.get(bef);
-  if (!bp) throw new EditError('그 블록 앞에는 넣을 수 없어요');
+  if (!bp) throw new EditError(L('그 블록 앞에는 넣을 수 없어요', "Can't insert before that block"));
   const d = bp.diagram;
   let tHead: Node = bef;
   if (bef.kind === 'switch' && bef.pairedId) tHead = d.nodes.find((x) => x.id === (bef as SwitchNode).pairedId) ?? bef;
   const ti = seqInOf(tHead, d);
-  if (!ti) throw new EditError('그 블록 앞에는 넣을 수 없어요');
-  if (wireAt(d, ti.node, ti.term)) throw new EditError('그 블록 앞은 이미 이어져 있어요');
+  if (!ti) throw new EditError(L('그 블록 앞에는 넣을 수 없어요', "Can't insert before that block"));
+  if (wireAt(d, ti.node, ti.term)) throw new EditError(L('그 블록 앞은 이미 이어져 있어요', 'Something is already connected before that block'));
   const tr = pe.cur(tHead);
   const c = tr.y + seqInY(tHead); // 실행 순서 줄
   const w = newShape(thing).w;
@@ -824,7 +825,7 @@ function insertBefore(pe: ProgramEdit, bef: Node, thing: NewThing): string {
 
 export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Spot, thing: NewThing): string {
   if (thing.kind === 'start') return addStart(proj, entry);
-  if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError('내 블록이 자기 자신을 부르게 될 수는 없어요');
+  if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError(L('내 블록이 자기 자신을 부르게 될 수는 없어요', "A My Block can't call itself"));
   const pe = new ProgramEdit(proj, entry);
   if ('before' in where) return insertBefore(pe, where.before, thing);
   let d: Diagram;
@@ -836,17 +837,17 @@ export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Spot, thi
     else {
       // 루프 반복 횟수 블록이면 그 루프 안 맨 앞
       const lp = [...pe.map.places.keys()].find((x) => x.kind === 'loop' && x.index === after) as LoopNode | undefined;
-      if (!lp) throw new EditError('넣을 자리를 찾지 못했어요');
+      if (!lp) throw new EditError(L('넣을 자리를 찾지 못했어요', "Couldn't find a place to insert"));
       d = lp.body;
     }
   } else if ('loopStart' in where) {
-    if (!where.loopStart.index) throw new EditError('이 루프에는 넣을 자리가 없어요');
+    if (!where.loopStart.index) throw new EditError(L('이 루프에는 넣을 자리가 없어요', "There's no place to insert in this loop"));
     after = where.loopStart.index;
     d = where.loopStart.body;
   } else {
     const c = where.caseStart.cases.find((x) => x.id === where.caseId);
     const o = c?.nodes.find((x) => x.kind === 'seq' && x.id === 'Output');
-    if (!c || !o) throw new EditError('넣을 자리를 찾지 못했어요');
+    if (!c || !o) throw new EditError(L('넣을 자리를 찾지 못했어요', "Couldn't find a place to insert"));
     after = o;
     d = c;
   }
@@ -856,7 +857,7 @@ export function insertAt(proj: Ev3Project, entry: ProgramEntry, where: Spot, thi
     if (s) src = s;
   }
   const out = seqOutOf(src);
-  if (!out) throw new EditError('이 블록 뒤에는 넣을 수 없어요');
+  if (!out) throw new EditError(L('이 블록 뒤에는 넣을 수 없어요', "Can't insert after this block"));
   const srcTerm = 'terms' in src ? src.terms.find((t) => t.id === out.term) : undefined;
   const seqAbsY = src.rect.y + (srcTerm ? srcTerm.rect.y + srcTerm.rect.h / 2 : 42);
   const x = src.rect.x + src.rect.w;
@@ -923,7 +924,7 @@ export function addStart(proj: Ev3Project, entry: ProgramEntry, at?: { x: number
  */
 export function insertLoose(proj: Ev3Project, entry: ProgramEntry, at: { x: number; y: number }, thing: NewThing): string {
   if (thing.kind === 'start') return addStart(proj, entry, at);
-  if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError('내 블록이 자기 자신을 부르게 될 수는 없어요');
+  if (thing.kind === 'my' && callsInto(proj, thing.vix, entry.file)) throw new EditError(L('내 블록이 자기 자신을 부르게 될 수는 없어요', "A My Block can't call itself"));
   const pe = new ProgramEdit(proj, entry);
   const sh = newShape(thing);
   // buildNew 의 seqY = 실행 순서 줄 — 위쪽 끝이 at.y 가 되게
@@ -935,11 +936,11 @@ export function insertLoose(proj: Ev3Project, entry: ProgramEntry, at: { x: numb
 
 /** 노드 지우기 — 앞뒤 실행 순서는 다시 이음, 데이터 와이어는 끊음 */
 export function deleteNode(proj: Ev3Project, entry: ProgramEntry, n: Node): void {
-  if (isStart(n) && entry.program!.root.nodes.filter(isStart).length < 2) throw new EditError('시작 블록이 하나뿐이면 지울 수 없어요');
-  if (n.kind === 'seq') throw new EditError('이것은 지울 수 없어요');
+  if (isStart(n) && entry.program!.root.nodes.filter(isStart).length < 2) throw new EditError(L('시작 블록이 하나뿐이면 지울 수 없어요', "Can't delete the only Start block"));
+  if (n.kind === 'seq') throw new EditError(L('이것은 지울 수 없어요', "This can't be deleted"));
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(n);
-  if (!place) throw new EditError('지울 블록을 찾지 못했어요 (루프 조건 블록은 지울 수 없어요)');
+  if (!place) throw new EditError(L('지울 블록을 찾지 못했어요 (루프 조건 블록은 지울 수 없어요)', "Couldn't find the block to delete (loop condition blocks can't be deleted)"));
   const d = place.diagram;
   let node: Node = n;
   let paired: Node | undefined;
@@ -1049,7 +1050,7 @@ export function cutTunnel(proj: Ev3Project, entry: ProgramEntry, owner: LoopNode
   const pe = new ProgramEdit(proj, entry);
   const s = [...pe.map.places.keys()].find((n) => n.id === owner.id) as LoopNode | SwitchNode | undefined;
   const t = s && (s.kind === 'loop' || s.kind === 'switch') ? s.tunnels.find((x) => x.id === tunnelId) : undefined;
-  if (!s || !t) throw new EditError('터널을 찾지 못했어요');
+  if (!s || !t) throw new EditError(L('터널을 찾지 못했어요', "Couldn't find the tunnel"));
   const el = pe.el(t);
   pe.ed.remove(el);
   el.removeAttribute('Id');
@@ -1066,7 +1067,7 @@ export function cutTunnel(proj: Ev3Project, entry: ProgramEntry, owner: LoopNode
 export function moveNode(proj: Ev3Project, entry: ProgramEntry, n: Node, dx: number, dy: number): void {
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(n);
-  if (!place) throw new EditError('옮길 수 없어요');
+  if (!place) throw new EditError(L('옮길 수 없어요', "Can't move this"));
   const d = place.diagram;
   const moved = new Set<string>([n.id]);
   pe.setBounds(n, { ...n.rect, x: n.rect.x + dx, y: n.rect.y + dy });
@@ -1126,12 +1127,12 @@ export function outputsFor(p: Program, n: Node, input: Term): OutChoice[] {
 
 /** 출력 → 입력 와이어 잇기(입력에 있던 와이어는 끊음) */
 export function connect(proj: Ev3Project, entry: ProgramEntry, src: BlockNode, srcTerm: Term, dst: Node, dstTerm: Term): void {
-  if (!typesFit(srcTerm.type, dstTerm.type)) throw new EditError('값의 꼴이 맞지 않아 이을 수 없어요');
+  if (!typesFit(srcTerm.type, dstTerm.type)) throw new EditError(L('값의 꼴이 맞지 않아 이을 수 없어요', "Can't connect: the value types don't match"));
   const pe = new ProgramEdit(proj, entry);
   const d = dst.kind === 'block' ? srcDiagram(pe.map, dst) : pe.map.places.get(dst)?.diagram;
-  if (!d) throw new EditError('이을 자리를 찾지 못했어요');
+  if (!d) throw new EditError(L('이을 자리를 찾지 못했어요', "Couldn't find where to connect"));
   const sd = srcDiagram(pe.map, src);
-  if (!sd) throw new EditError('값을 내는 블록을 찾지 못했어요');
+  if (!sd) throw new EditError(L('값을 내는 블록을 찾지 못했어요', "Couldn't find the block that outputs the value"));
   const lk = new Linker(pe);
   if (sd === d) {
     lk.link(d, { node: src.id, term: srcTerm.id }, { node: dst.id, term: dstTerm.id });
@@ -1143,7 +1144,7 @@ export function connect(proj: Ev3Project, entry: ProgramEntry, src: BlockNode, s
   const up = chainTo(pe.map, sd);
   const down = chainTo(pe.map, d);
   const common = up.find((x) => down.includes(x));
-  if (!common) throw new EditError('이을 길을 찾지 못했어요');
+  if (!common) throw new EditError(L('이을 길을 찾지 못했어요', "Couldn't find a way to connect"));
   const ups = up.slice(0, up.indexOf(common));
   const downs = down.slice(0, down.indexOf(common)).reverse();
   const srcX = src.rect.x + srcTerm.rect.x + srcTerm.rect.w / 2;
@@ -1187,12 +1188,12 @@ export function connect(proj: Ev3Project, entry: ProgramEntry, src: BlockNode, s
 export function connectTunnel(proj: Ev3Project, entry: ProgramEntry, owner: LoopNode | SwitchNode, tunnelId: string, dst: Node, dstTerm: Term): void {
   const pe = new ProgramEdit(proj, entry);
   const d = dst.kind === 'block' ? srcDiagram(pe.map, dst) : pe.map.places.get(dst)?.diagram;
-  if (!d) throw new EditError('이을 자리를 찾지 못했어요');
+  if (!d) throw new EditError(L('이을 자리를 찾지 못했어요', "Couldn't find where to connect"));
   const s = [...pe.map.places.keys()].find((n) => n.id === owner.id) as LoopNode | SwitchNode | undefined;
-  if (!s || (s.kind !== 'loop' && s.kind !== 'switch') || !s.tunnels.some((t) => t.id === tunnelId)) throw new EditError('터널을 찾지 못했어요');
+  if (!s || (s.kind !== 'loop' && s.kind !== 'switch') || !s.tunnels.some((t) => t.id === tunnelId)) throw new EditError(L('터널을 찾지 못했어요', "Couldn't find the tunnel"));
   const down = chainTo(pe.map, d);
   const top = down.findIndex((x) => pe.map.diagramOwner.get(x) === s);
-  if (top < 0) throw new EditError('터널의 루프 · 스위치 안 블록에만 이을 수 있어요');
+  if (top < 0) throw new EditError(L('터널의 루프 · 스위치 안 블록에만 이을 수 있어요', "Can only connect to blocks inside the tunnel's loop or switch"));
   const inner0 = down[top];
   const downs = down.slice(0, top).reverse();
   const dstX = dst.rect.x + dstTerm.rect.x + dstTerm.rect.w / 2;
@@ -1352,7 +1353,7 @@ export function disconnect(proj: Ev3Project, entry: ProgramEntry, dst: Node, dst
   const place = pe.map.places.get(dst);
   const d = place?.diagram ?? (pe.map.p.root);
   const w = wireAt(d, dst.id, dstTerm.id);
-  if (!w) throw new EditError('이어진 와이어가 없어요');
+  if (!w) throw new EditError(L('이어진 와이어가 없어요', 'No wire is connected'));
   dropEnd(pe, d, w, { node: dst.id, term: dstTerm.id });
   pe.commit();
 }
@@ -1422,14 +1423,14 @@ export function modeChoices(p: Program, b: BlockNode): StdBlockDef[] {
 /** 블록을 같은 자리의 다른 모드로 — 이름이 같은 값 · 와이어는 이어받고, 폭이 바뀌면 뒤를 밀거나 당김 */
 export function changeMode(proj: Ev3Project, entry: ProgramEntry, b: BlockNode, vix: string): void {
   const p = entry.program;
-  if (!p) throw new EditError('읽지 못한 프로그램은 고칠 수 없어요');
-  if (!modeChoices(p, b).some((d) => d.vix === vix)) throw new EditError('이 자리에서는 그 모드로 바꿀 수 없어요');
+  if (!p) throw new EditError(L('읽지 못한 프로그램은 고칠 수 없어요', "A program that couldn't be read can't be edited"));
+  if (!modeChoices(p, b).some((d) => d.vix === vix)) throw new EditError(L('이 자리에서는 그 모드로 바꿀 수 없어요', "Can't switch to that mode here"));
   const def = defOf(vix);
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(b);
   const loop = place ? undefined : ([...pe.map.places.keys()].find((x) => x.kind === 'loop' && x.stop === b) as LoopNode | undefined);
   const d = place?.diagram ?? loop?.body;
-  if (!d) throw new EditError('바꿀 블록을 찾지 못했어요');
+  if (!d) throw new EditError(L('바꿀 블록을 찾지 못했어요', "Couldn't find the block to change"));
   const values: Record<string, string> = {};
   const wires: Record<string, string> = {};
   const dropped: { w: Wire; term: string }[] = [];
@@ -1502,17 +1503,17 @@ function resolveWhere(pe: ProgramEdit, where: Where): { d: Diagram; src: Node } 
     if (place) d = place.diagram;
     else {
       const lp = [...pe.map.places.keys()].find((x) => x.kind === 'loop' && x.index === after) as LoopNode | undefined;
-      if (!lp) throw new EditError('옮길 자리를 찾지 못했어요');
+      if (!lp) throw new EditError(L('옮길 자리를 찾지 못했어요', "Couldn't find where to move it"));
       d = lp.body;
     }
   } else if ('loopStart' in where) {
-    if (!where.loopStart.index) throw new EditError('이 루프에는 넣을 자리가 없어요');
+    if (!where.loopStart.index) throw new EditError(L('이 루프에는 넣을 자리가 없어요', "There's no place to insert in this loop"));
     after = where.loopStart.index;
     d = where.loopStart.body;
   } else {
     const c = where.caseStart.cases.find((x) => x.id === where.caseId);
     const o = c?.nodes.find((x) => x.kind === 'seq' && x.id === 'Output');
-    if (!c || !o) throw new EditError('옮길 자리를 찾지 못했어요');
+    if (!c || !o) throw new EditError(L('옮길 자리를 찾지 못했어요', "Couldn't find where to move it"));
     after = o;
     d = c;
   }
@@ -1538,11 +1539,11 @@ function tagAttr(tag: string, name: string, value: string | null): string {
  * 반복 · 스위치 통째는 같은 칸 안에서만. 바뀐 게 없으면 false.
  */
 export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: Spot): boolean {
-  if (n.kind === 'block' && n.tag === 'StartBlock' && !('before' in where)) throw new EditError('시작 블록은 다른 블록 앞에만 붙일 수 있어요');
-  if (n.kind === 'seq' || n.kind === 'comment' || n.kind === 'other') throw new EditError('이것은 옮길 수 없어요');
+  if (n.kind === 'block' && n.tag === 'StartBlock' && !('before' in where)) throw new EditError(L('시작 블록은 다른 블록 앞에만 붙일 수 있어요', 'A Start block can only be attached in front of another block'));
+  if (n.kind === 'seq' || n.kind === 'comment' || n.kind === 'other') throw new EditError(L('이것은 옮길 수 없어요', "This can't be moved"));
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(n);
-  if (!place) throw new EditError('반복 조건 · 횟수 블록은 옮길 수 없어요');
+  if (!place) throw new EditError(L('반복 조건 · 횟수 블록은 옮길 수 없어요', "Loop condition / count blocks can't be moved"));
   const d0 = place.diagram;
   let node: Node = n;
   let paired: BlockNode | undefined;
@@ -1560,16 +1561,16 @@ export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: 
   let tHead: Node | undefined; // before: 실행 순서가 들어오는 쪽(스위치면 조건 블록)
   if (bef) {
     const bp = pe.map.places.get(bef);
-    if (!bp) throw new EditError('그 블록 앞에는 붙일 수 없어요');
+    if (!bp) throw new EditError(L('그 블록 앞에는 붙일 수 없어요', "Can't attach before that block"));
     d1 = bp.diagram;
     tHead = bef;
     if (bef.kind === 'switch' && bef.pairedId) tHead = d1.nodes.find((x) => x.id === (bef as SwitchNode).pairedId) ?? bef;
     if (gone.has(bef.id) || gone.has(tHead.id)) return false;
     const ti = seqInOf(tHead, d1);
-    if (!ti) throw new EditError('그 블록 앞에는 붙일 수 없어요');
+    if (!ti) throw new EditError(L('그 블록 앞에는 붙일 수 없어요', "Can't attach before that block"));
     const tw = wireAt(d1, ti.node, ti.term);
     const from = tw && endpoints(tw)[0];
-    if (from && !gone.has(from.node)) throw new EditError('그 블록 앞은 이미 이어져 있어요');
+    if (from && !gone.has(from.node)) throw new EditError(L('그 블록 앞은 이미 이어져 있어요', 'Something is already connected before that block'));
   } else {
     const r = resolveWhere(pe, where as Where);
     d1 = r.d;
@@ -1578,10 +1579,10 @@ export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: 
   }
   // 자기 안으로는 못 옮김
   for (let dd: Diagram | undefined = d1; dd; dd = pe.map.parentDiagram.get(dd)) {
-    if (pe.map.diagramOwner.get(dd) === node) throw new EditError('반복 · 스위치를 자기 안으로 옮길 수는 없어요');
+    if (pe.map.diagramOwner.get(dd) === node) throw new EditError(L('반복 · 스위치를 자기 안으로 옮길 수는 없어요', "A loop or switch can't be moved inside itself"));
   }
   const cross = d1 !== d0;
-  if (cross && (node.kind === 'loop' || node.kind === 'switch')) throw new EditError('반복 · 스위치는 같은 칸 안에서만 옮길 수 있어요 — 안의 블록은 따로 옮겨 주세요');
+  if (cross && (node.kind === 'loop' || node.kind === 'switch')) throw new EditError(L('반복 · 스위치는 같은 칸 안에서만 옮길 수 있어요 — 안의 블록은 따로 옮겨 주세요', 'Loops and switches can only be moved within the same area — move the blocks inside them separately'));
 
   const sin = seqInOf(head, d0);
   const sout = seqOutOf(node);
@@ -1592,7 +1593,7 @@ export function relocate(proj: Ev3Project, entry: ProgramEntry, n: Node, where: 
   if (bef && tHead) return putBefore(pe, { node, head, paired, d0, d1, cross, win, wout, prev, next, tHead, gone });
   if (!src) return false;
   const out = seqOutOf(src);
-  if (!out) throw new EditError('이 블록 뒤로는 옮길 수 없어요');
+  if (!out) throw new EditError(L('이 블록 뒤로는 옮길 수 없어요', "Can't move after this block"));
   // 이미 그 뒤 — 떨어져 있으면 앞 블록에 딱 붙임(뒤에 붙어 있던 블록도 같이)
   if (prev && prev.node === out.node && prev.term === out.term && !cross) {
     const sr0 = pe.cur(src);
@@ -2014,15 +2015,15 @@ function seqInWired(d: Diagram, n: Node): boolean {
  * a 에서 이미 나가는 선이 있으면 갈라져(병렬) 함께 실행, b 에 들어오던 선은 바꿈(EV3 Lab 과 같음).
  */
 export function connectSeq(proj: Ev3Project, entry: ProgramEntry, a: Node, b: Node): void {
-  if (a.id === b.id) throw new EditError('자기 자신에게는 이을 수 없어요');
+  if (a.id === b.id) throw new EditError(L('자기 자신에게는 이을 수 없어요', "Can't connect a block to itself"));
   const pe = new ProgramEdit(proj, entry);
   const da = seqPlace(pe.map, a), db = seqPlace(pe.map, b);
-  if (!da || !db) throw new EditError('이을 블록을 찾지 못했어요');
-  if (da !== db) throw new EditError('실행 순서는 같은 칸(루프 · 스위치 안팎이 같은 곳) 블록끼리만 이을 수 있어요');
+  if (!da || !db) throw new EditError(L('이을 블록을 찾지 못했어요', "Couldn't find the block to connect"));
+  if (da !== db) throw new EditError(L('실행 순서는 같은 칸(루프 · 스위치 안팎이 같은 곳) 블록끼리만 이을 수 있어요', 'Sequence wires can only connect blocks in the same area (same side of a loop or switch)'));
   const d = da;
   const o = seqOutOf(a), i = seqInOf(b, d);
-  if (!o) throw new EditError('이 블록에서는 실행 순서가 나가지 않아요');
-  if (!i) throw new EditError(b.kind === 'block' && b.tag === 'StartBlock' ? '시작 블록으로는 이을 수 없어요' : '이 블록으로는 실행 순서가 들어갈 수 없어요');
+  if (!o) throw new EditError(L('이 블록에서는 실행 순서가 나가지 않아요', 'This block has no sequence output'));
+  if (!i) throw new EditError(b.kind === 'block' && b.tag === 'StartBlock' ? L('시작 블록으로는 이을 수 없어요', "Can't connect into a Start block") : L('이 블록으로는 실행 순서가 들어갈 수 없어요', 'This block has no sequence input'));
   // 돌고 도는 순서 막기 — b 에서 따라가 a 에 닿으면 안 됨
   const outs = (n: Node): Node[] => {
     const oo = seqOutOf(n);
@@ -2042,13 +2043,13 @@ export function connectSeq(proj: Ev3Project, entry: ProgramEntry, a: Node, b: No
   const todo = [b];
   while (todo.length) {
     const n = todo.pop()!;
-    if (n.id === a.id) throw new EditError('뒤에 있는 블록에서 앞 블록으로는 이을 수 없어요(실행 순서가 돌게 돼요)');
+    if (n.id === a.id) throw new EditError(L('뒤에 있는 블록에서 앞 블록으로는 이을 수 없어요(실행 순서가 돌게 돼요)', "Can't connect from a later block back to an earlier one (it would create a cycle)"));
     if (seen.has(n)) continue;
     seen.add(n);
     todo.push(...outs(n));
   }
   const had = wireAt(d, o.node, o.term);
-  if (had && endpoints(had).some((e) => e.node === i.node && e.term === i.term)) throw new EditError('이미 이어져 있어요');
+  if (had && endpoints(had).some((e) => e.node === i.node && e.term === i.term)) throw new EditError(L('이미 이어져 있어요', 'Already connected'));
   const lk = new Linker(pe);
   lk.link(d, o, i);
   lk.finish();
@@ -2077,7 +2078,7 @@ export function cutWire(proj: Ev3Project, entry: ProgramEntry, wireId: string, r
     pe.commit();
     return;
   }
-  throw new EditError('그 선을 찾지 못했어요');
+  throw new EditError(L('그 선을 찾지 못했어요', "Couldn't find that wire"));
 }
 
 /** 이 노드 바로 앞 자리(앞에 끼워 넣을 곳) — 실행 순서로 들어오는 선이 없으면 null */
@@ -2127,15 +2128,15 @@ export function selKind(vix: string): SelKind {
   return 'bool';
 }
 
-const COLOR_NAMES = ['색 없음', '검정', '파랑', '초록', '노랑', '빨강', '흰색', '갈색'];
-const BUTTON_NAMES = ['안 누름', '왼쪽', '가운데', '오른쪽', '위', '아래'];
+const COLOR_NAMES = (): string[] => [L('색 없음', 'No color'), L('검정', 'Black'), L('파랑', 'Blue'), L('초록', 'Green'), L('노랑', 'Yellow'), L('빨강', 'Red'), L('흰색', 'White'), L('갈색', 'Brown')];
+const BUTTON_NAMES = (): string[] => [L('안 누름', 'None'), L('왼쪽', 'Left'), L('가운데', 'Center'), L('오른쪽', 'Right'), L('위', 'Up'), L('아래', 'Down')];
 
 /** 고를 수 있는 칸 값(정해진 것만 되는 조건), 숫자 · 글자는 null(직접 넣음) */
 export function caseValues(kind: SelKind): { v: string; label: string }[] | null {
-  if (kind === 'bool') return [{ v: 'True', label: '✓ 참' }, { v: 'False', label: '✗ 거짓' }];
-  if (kind === 'color') return [1, 2, 3, 4, 5, 6, 7, 0].map((i) => ({ v: String(i), label: COLOR_NAMES[i] }));
-  if (kind === 'button') return [1, 2, 3, 4, 5, 0].map((i) => ({ v: String(i), label: BUTTON_NAMES[i] }));
-  if (kind === 'ir') return Array.from({ length: 12 }, (_, i) => ({ v: String(i), label: i ? `버튼 ${i}` : '안 누름' }));
+  if (kind === 'bool') return [{ v: 'True', label: L('✓ 참', '✓ True') }, { v: 'False', label: L('✗ 거짓', '✗ False') }];
+  if (kind === 'color') return [1, 2, 3, 4, 5, 6, 7, 0].map((i) => ({ v: String(i), label: COLOR_NAMES()[i] }));
+  if (kind === 'button') return [1, 2, 3, 4, 5, 0].map((i) => ({ v: String(i), label: BUTTON_NAMES()[i] }));
+  if (kind === 'ir') return Array.from({ length: 12 }, (_, i) => ({ v: String(i), label: i ? L(`버튼 ${i}`, `Button ${i}`) : L('안 누름', 'None') }));
   return null;
 }
 
@@ -2162,7 +2163,7 @@ function nextPattern(kind: SelKind, used: string[]): string {
   const vs = caseValues(kind);
   if (vs) {
     const v = vs.find((x) => !used.includes(x.v));
-    if (!v) throw new EditError('더 만들 수 있는 칸이 없어요 — 고를 수 있는 값을 다 썼어요');
+    if (!v) throw new EditError(L('더 만들 수 있는 칸이 없어요 — 고를 수 있는 값을 다 썼어요', 'No more cases can be added — all available values are used'));
     return v.v;
   }
   if (kind === 'text') {
@@ -2186,11 +2187,11 @@ function switchCtx(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode) {
 export function setCasePattern(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode, caseId: string, pattern: string): void {
   const { pe, kind } = switchCtx(proj, entry, sw);
   const v = pattern.trim();
-  if (!v && kind !== 'text') throw new EditError('칸 값을 넣어 주세요');
-  if (kind === 'num' && !/^-?\d+$/.test(v)) throw new EditError('숫자 칸은 정수만 돼요');
+  if (!v && kind !== 'text') throw new EditError(L('칸 값을 넣어 주세요', 'Please enter a case value'));
+  if (kind === 'num' && !/^-?\d+$/.test(v)) throw new EditError(L('숫자 칸은 정수만 돼요', 'Numeric cases must be whole numbers'));
   const c = sw.cases.find((x) => x.id === caseId);
-  if (!c) throw new EditError('칸을 찾지 못했어요');
-  if (sw.cases.some((x) => x !== c && x.pattern === v)) throw new EditError('같은 값의 칸이 이미 있어요');
+  if (!c) throw new EditError(L('칸을 찾지 못했어요', "Couldn't find the case"));
+  if (sw.cases.some((x) => x !== c && x.pattern === v)) throw new EditError(L('같은 값의 칸이 이미 있어요', 'A case with that value already exists'));
   pe.ed.setAttr(pe.el(c), 'Pattern', v);
   pe.commit();
 }
@@ -2202,13 +2203,13 @@ export function setCasePattern(proj: Ev3Project, entry: ProgramEntry, sw: Switch
  */
 export function renameLoop(proj: Ev3Project, entry: ProgramEntry, n: LoopNode, name: string): number {
   const v = name.trim();
-  if (!v) throw new EditError('루프 이름을 넣어 주세요');
-  if (v.length > 30) throw new EditError('루프 이름은 30자까지예요');
-  if (/[\u0000-\u001f]/.test(v)) throw new EditError('이름에 쓸 수 없는 글자가 있어요');
+  if (!v) throw new EditError(L('루프 이름을 넣어 주세요', 'Please enter a loop name'));
+  if (v.length > 30) throw new EditError(L('루프 이름은 30자까지예요', 'Loop names can be up to 30 characters'));
+  if (/[\u0000-\u001f]/.test(v)) throw new EditError(L('이름에 쓸 수 없는 글자가 있어요', "The name contains characters that aren't allowed"));
   const old = n.interrupt ?? '';
   if (v === old) return 0;
   const pe = new ProgramEdit(proj, entry);
-  if (pe.map.interrupts.has(v)) throw new EditError(`'${v}' 이름의 루프가 이미 있어요`);
+  if (pe.map.interrupts.has(v)) throw new EditError(L(`'${v}' 이름의 루프가 이미 있어요`, `A loop named '${v}' already exists`));
   pe.ed.setAttr(pe.el(n), 'InterruptName', v);
   // 옛 이름의 다른 루프가 없을 때만 '루프 끝내기' 블록을 따라 바꿈
   let moved = 0;
@@ -2231,7 +2232,7 @@ export function renameLoop(proj: Ev3Project, entry: ProgramEntry, n: LoopNode, n
 /** 기본 칸(어느 칸에도 안 맞을 때 가는 칸) 정하기 */
 export function setDefaultCase(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode, caseId: string): void {
   const { pe, swEl } = switchCtx(proj, entry, sw);
-  if (!sw.cases.some((x) => x.id === caseId)) throw new EditError('칸을 찾지 못했어요');
+  if (!sw.cases.some((x) => x.id === caseId)) throw new EditError(L('칸을 찾지 못했어요', "Couldn't find the case"));
   pe.ed.setAttr(swEl, 'Default', caseId);
   pe.commit();
 }
@@ -2242,10 +2243,10 @@ export function setDefaultCase(proj: Ev3Project, entry: ProgramEntry, sw: Switch
  */
 export function setSwitchView(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode, flat: boolean): void {
   if (sw.flat === flat) return;
-  if (flat && sw.tunnels.length) throw new EditError('스위치 안팎으로 이어진 와이어가 있어서 펼칠 수 없어요 — 와이어가 드나드는 스위치는 탭 보기로만 돼요 (EV3 Lab 과 같음)');
+  if (flat && sw.tunnels.length) throw new EditError(L('스위치 안팎으로 이어진 와이어가 있어서 펼칠 수 없어요 — 와이어가 드나드는 스위치는 탭 보기로만 돼요 (EV3 Lab 과 같음)', "Can't switch to flat view because wires go in or out of this switch — such switches only work in tabbed view (same as EV3 Lab)"));
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(sw);
-  if (!place || !sw.cases.length) throw new EditError('스위치를 찾지 못했어요');
+  if (!place || !sw.cases.length) throw new EditError(L('스위치를 찾지 못했어요', "Couldn't find the switch"));
   const swEl = pe.el(sw);
   const r = pe.cur(sw);
   const so = sw.terms.find((t) => t.id === 'SequenceOut');
@@ -2305,7 +2306,7 @@ function contentEnd(d: Diagram): { r: number; b: number } {
 export function resizeStruct(proj: Ev3Project, entry: ProgramEntry, n: LoopNode | SwitchNode, w: number, h: number): { w: number; h: number } {
   const pe = new ProgramEdit(proj, entry);
   const place = pe.map.places.get(n);
-  if (!place) throw new EditError('크기를 바꿀 수 없어요');
+  if (!place) throw new EditError(L('크기를 바꿀 수 없어요', "Can't resize this"));
   const r = pe.cur(n);
   let W = Math.round(w), H = Math.round(h);
   if (n.kind === 'loop') {
@@ -2345,14 +2346,14 @@ export function resizeStruct(proj: Ev3Project, entry: ProgramEntry, n: LoopNode 
 
 /** 와이어가 지나갈 구조 중 펼친 스위치가 있으면 막음(EV3 Lab 은 탭 보기에서만 터널) */
 function noFlat(ss: (LoopNode | SwitchNode)[]) {
-  if (ss.some((x) => x.kind === 'switch' && x.flat)) throw new EditError('펼친 스위치는 와이어가 드나들 수 없어요 — 스위치를 고른 뒤 오른쪽 칸에서 "탭 보기"로 바꾸고 이어 주세요');
+  if (ss.some((x) => x.kind === 'switch' && x.flat)) throw new EditError(L('펼친 스위치는 와이어가 드나들 수 없어요 — 스위치를 고른 뒤 오른쪽 칸에서 "탭 보기"로 바꾸고 이어 주세요', 'Wires cannot go in or out of a flat-view switch — select the switch, change it to "Tabbed view" in the right panel, then connect'));
 }
 
 /** 칸 하나 더 — 펼친형은 아래에 줄을 더하고 스위치가 그만큼 길어짐. 새 칸 Id 를 돌려줌 */
 export function addCase(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode): string {
   const { pe, kind, swEl } = switchCtx(proj, entry, sw);
-  if (kind === 'bool') throw new EditError('참/거짓 스위치는 칸이 두 개로 정해져 있어요 — 조건을 숫자 · 색 같은 측정으로 바꾸면 칸을 더할 수 있어요');
-  if (!sw.cases.length) throw new EditError('칸을 찾지 못했어요');
+  if (kind === 'bool') throw new EditError(L('참/거짓 스위치는 칸이 두 개로 정해져 있어요 — 조건을 숫자 · 색 같은 측정으로 바꾸면 칸을 더할 수 있어요', 'A True/False switch always has two cases — change the condition to a measurement like a number or color to add more'));
+  if (!sw.cases.length) throw new EditError(L('칸을 찾지 못했어요', "Couldn't find the case"));
   const pat = nextPattern(kind, sw.cases.map((c) => c.pattern));
   const tag = swEl.localName;
   const id = pe.map.newId('d');
@@ -2388,10 +2389,10 @@ export function addCase(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode): 
 /** 칸 지우기 — 안의 블록도 함께. 칸은 두 개 아래로는 안 줄어듦 */
 export function removeCase(proj: Ev3Project, entry: ProgramEntry, sw: SwitchNode, caseId: string): void {
   const { pe, kind, swEl } = switchCtx(proj, entry, sw);
-  if (kind === 'bool') throw new EditError('참/거짓 스위치는 칸을 지울 수 없어요');
-  if (sw.cases.length <= 2) throw new EditError('칸은 두 개보다 줄일 수 없어요');
+  if (kind === 'bool') throw new EditError(L('참/거짓 스위치는 칸을 지울 수 없어요', "Cases can't be removed from a True/False switch"));
+  if (sw.cases.length <= 2) throw new EditError(L('칸은 두 개보다 줄일 수 없어요', 'A switch needs at least two cases'));
   const c = sw.cases.find((x) => x.id === caseId);
-  if (!c) throw new EditError('칸을 찾지 못했어요');
+  if (!c) throw new EditError(L('칸을 찾지 못했어요', "Couldn't find the case"));
   const rest = sw.cases.filter((x) => x !== c);
   pe.ed.remove(pe.el(c));
   for (const t of sw.tunnels) {
@@ -2454,7 +2455,7 @@ function convertSwitch(pe: ProgramEdit, sw: SwitchNode, vix: string) {
   let cases = sw.cases;
   if (kind === 'bool' && cases.length > 2) {
     const extra = cases.slice(2);
-    if (extra.some((c) => c.nodes.some((n) => n.kind !== 'seq'))) throw new EditError('참/거짓으로 바꾸면 칸이 두 개만 남아요 — 셋째 칸부터 안의 블록을 먼저 지워 주세요');
+    if (extra.some((c) => c.nodes.some((n) => n.kind !== 'seq'))) throw new EditError(L('참/거짓으로 바꾸면 칸이 두 개만 남아요 — 셋째 칸부터 안의 블록을 먼저 지워 주세요', 'Changing to True/False leaves only two cases — first delete the blocks in the third case onward'));
     for (const c of extra) pe.ed.remove(pe.el(c));
     for (const t of sw.tunnels) {
       const te = pe.el(t);

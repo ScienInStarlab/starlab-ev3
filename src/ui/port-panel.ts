@@ -6,6 +6,7 @@ import { brick, disconnect, onBrick } from './connection';
 import { add, h, put } from './dom';
 import { iconSvg } from './icons';
 import { popover } from './popover';
+import { L } from '../i18n';
 
 const LABEL = ['1', '2', '3', '4', 'A', 'B', 'C', 'D'];
 /** 위 줄 모터 A~D, 아래 줄 센서 1~4 (EV3 Lab 포트 뷰 배치) */
@@ -41,10 +42,10 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
   const el = h('section', { class: 'pp' });
   // 데이지체인 — 브릭 1 = 연결한 브릭, 2~4 = USB 케이블로 이은 브릭
   let layer = 0;
-  const layerSel = h('select', { class: 'input input-sm pp-layer', 'aria-label': '데이지체인 브릭 고르기', title: '데이지체인으로 이은 브릭의 포트도 볼 수 있어요' },
-    ...[0, 1, 2, 3].map((l) => h('option', { value: String(l) }, `브릭 ${l + 1}`)),
+  const layerSel = h('select', { class: 'input input-sm pp-layer', 'aria-label': L('데이지체인 브릭 고르기', 'Choose daisy-chained brick'), title: L('데이지체인으로 이은 브릭의 포트도 볼 수 있어요', 'You can also view ports of daisy-chained bricks') },
+    ...[0, 1, 2, 3].map((l) => h('option', { value: String(l) }, L(`브릭 ${l + 1}`, `Brick ${l + 1}`))),
   ) as HTMLSelectElement;
-  const head = h('div', { class: 'pp-head' }, h('b', {}, '포트 뷰'), layerSel);
+  const head = h('div', { class: 'pp-head' }, h('b', {}, L('포트 뷰', 'Port View')), layerSel);
   const grid = h('div', { class: 'pp-grid' });
   const note = h('p', { class: 'pp-note' });
   el.append(head, grid, note);
@@ -76,7 +77,7 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
         h('span', { class: 'pp-m' }, on ? md?.label ?? deviceName(p.type) : deviceName(p.type)),
       );
       if (ic) (c.el.querySelector('.pp-ic') as HTMLElement).innerHTML = iconSvg(ic, 'currentColor', 22);
-      c.el.title = `${LABEL[p.index]}번 포트 · ${deviceName(p.type)}${md ? ' · ' + md.label : ''}${on && (DEVICES[p.type]?.modes.length ?? 0) > 1 ? '\n누르면 모드를 바꿔요' : ''}`;
+      c.el.title = `${L(`${LABEL[p.index]}번 포트`, `Port ${LABEL[p.index]}`)} · ${deviceName(p.type)}${md ? ' · ' + md.label : ''}${on && (DEVICES[p.type]?.modes.length ?? 0) > 1 ? L('\n누르면 모드를 바꿔요', '\nClick to change mode') : ''}`;
     }
     const v = showValue(p.type, p.mode, p.value);
     const pv = c.el.querySelector('.pp-v') as HTMLElement;
@@ -92,7 +93,7 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
       if (!p || !isConnected(p.type) || !dev || dev.modes.length < 2) return;
       let close = () => {};
       const body = h('div', {},
-        h('div', { class: 'pop-title' }, `${LABEL[i]}번 · ${dev.name}`),
+        h('div', { class: 'pop-title' }, L(`${LABEL[i]}번 · ${dev.name}`, `Port ${LABEL[i]} · ${dev.name}`)),
         h('div', { class: 'pop-modes' }, ...dev.modes.map((m) =>
           h('button', {
             type: 'button',
@@ -102,7 +103,7 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
               close();
             },
           }, m.label + (m.unit ? ` (${m.unit})` : '')))),
-        isMotor(p.type) ? null : h('p', { class: 'pop-hint' }, '프로그램이 도는 중이면 프로그램이 쓰는 모드도 바뀔 수 있어요'),
+        isMotor(p.type) ? null : h('p', { class: 'pop-hint' }, L('프로그램이 도는 중이면 프로그램이 쓰는 모드도 바뀔 수 있어요', 'If a program is running, this may also change the mode it uses')),
       );
       close = popover(cells[i].el.getBoundingClientRect(), body, 'pop-list');
     });
@@ -114,7 +115,7 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
   let running = false;
 
   const idle = () => {
-    put(note, '브릭을 연결하면 포트마다 꽂힌 모터 · 센서와 값이 보여요.');
+    put(note, L('브릭을 연결하면 포트마다 꽂힌 모터 · 센서와 값이 보여요.', 'Connect a brick to see the motors, sensors and values on each port.'));
     for (const i of ORDER) {
       cells[i].key = '';
       draw({ index: i, type: TYPE.NONE, mode: 0, value: null });
@@ -156,8 +157,8 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
       timer = setTimeout(loop, every);
     } catch (e) {
       if (++fails >= (b.t.kind === 'bt' ? 5 : 3)) {
-        const why = `브릭이 ${fails}번 연달아 대답하지 않았어요 (${(e as Error).message})`;
-        o.toast('연결을 끊었어요. ' + why);
+        const why = L(`브릭이 ${fails}번 연달아 대답하지 않았어요 (${(e as Error).message})`, `The brick did not respond ${fails} times in a row (${(e as Error).message})`);
+        o.toast(L('연결을 끊었어요. ', 'Disconnected. ') + why);
         disconnect(why);
       } else timer = setTimeout(loop, every * 2);
     } finally {

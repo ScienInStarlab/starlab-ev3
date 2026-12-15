@@ -5,10 +5,14 @@ import type { Term } from '../model/types';
 import { h, put } from './dom';
 import { iconSvg } from './icons';
 import { editKind, portOptions } from './param-edit';
+import { L } from '../i18n';
 
 export const SWATCH: Record<string, string> = {
   없음: 'transparent', 검정: '#111827', 파랑: '#1d4ed8', 초록: '#16a34a', 노랑: '#facc15', 빨강: '#dc2626', 흰색: '#ffffff', 갈색: '#8b5a2b',
   주황: '#f97316',
+  // 영어 화면의 색 이름
+  None: 'transparent', Black: '#111827', Blue: '#1d4ed8', Green: '#16a34a', Yellow: '#facc15', Red: '#dc2626', White: '#ffffff', Brown: '#8b5a2b',
+  Orange: '#f97316',
 };
 
 let closeCur: (() => void) | null = null;
@@ -128,7 +132,7 @@ export function valuePopover(anchor: DOMRect, pv: ParamView, term: Term, onChang
     };
     const pad = h('div', { class: 'pop-pad' }, ...['7', '8', '9', '⌫', '4', '5', '6', 'C', '1', '2', '3', '±', '0', '.'].map((t) =>
       h('button', { type: 'button', onclick: () => key(t) }, t)),
-      h('button', { type: 'button', class: 'ok', onclick: () => { apply(inp.value); close(); } }, '확인'),
+      h('button', { type: 'button', class: 'ok', onclick: () => { apply(inp.value); close(); } }, L('확인', 'OK')),
     );
     inp.addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -148,7 +152,7 @@ export function valuePopover(anchor: DOMRect, pv: ParamView, term: Term, onChang
     return true;
   }
   const inp = h('input', { class: 'input input-sm', type: 'text', value: raw }) as HTMLInputElement;
-  const close = popover(anchor, h('div', {}, head, inp, h('p', { class: 'pop-hint' }, 'Enter 로 확인')), 'pop-text');
+  const close = popover(anchor, h('div', {}, head, inp, h('p', { class: 'pop-hint' }, L('Enter 로 확인', 'Press Enter to apply'))), 'pop-text');
   inp.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') {
@@ -170,8 +174,8 @@ export function portPopover(anchor: DOMRect, raw: string, onChange: (v: string) 
   const body = h('div', {});
   const draw = () => {
     const pair = port.match(/^([A-D])\+([A-D])$/);
-    const bricks = h('div', { class: 'pop-ports pop-bricks', title: '데이지체인 — 1번 = 연결한 브릭, 2~4번 = USB 케이블로 이은 브릭' },
-      h('span', { class: 'pop-side' }, '브릭'),
+    const bricks = h('div', { class: 'pop-ports pop-bricks', title: L('데이지체인 — 1번 = 연결한 브릭, 2~4번 = USB 케이블로 이은 브릭', 'Daisy chain — 1 = connected brick, 2–4 = bricks linked by USB cable') },
+      h('span', { class: 'pop-side' }, L('브릭', 'Brick')),
       ...'1234'.split('').map((l) => h('button', {
         type: 'button',
         class: 'pop-port' + (l === layer ? ' on' : ''),
@@ -187,7 +191,7 @@ export function portPopover(anchor: DOMRect, raw: string, onChange: (v: string) 
     if (pair) {
       // 두 모터 — 왼쪽 · 오른쪽 따로 고름
       let a = pair[1], b = pair[2];
-      const row = (which: 'a' | 'b') => h('div', { class: 'pop-ports' }, h('span', { class: 'pop-side' }, which === 'a' ? '왼쪽' : '오른쪽'), ...'ABCD'.split('').map((p) =>
+      const row = (which: 'a' | 'b') => h('div', { class: 'pop-ports' }, h('span', { class: 'pop-side' }, which === 'a' ? L('왼쪽', 'Left') : L('오른쪽', 'Right')), ...'ABCD'.split('').map((p) =>
         h('button', {
           type: 'button',
           class: 'pop-port' + ((which === 'a' ? a : b) === p ? ' on' : ''),
@@ -202,11 +206,11 @@ export function portPopover(anchor: DOMRect, raw: string, onChange: (v: string) 
             }
           },
         }, p)));
-      put(body, h('div', { class: 'pop-title' }, '모터 포트'), bricks, row('a'), row('b'));
+      put(body, h('div', { class: 'pop-title' }, L('모터 포트', 'Motor ports')), bricks, row('a'), row('b'));
       return;
     }
     const list = /^[1-4]$/.test(port) ? '1234' : 'ABCD';
-    put(body, h('div', { class: 'pop-title' }, '포트'), bricks, h('div', { class: 'pop-ports' }, h('span', { class: 'pop-side' }, '포트'), ...list.split('').map((p) =>
+    put(body, h('div', { class: 'pop-title' }, L('포트', 'Port')), bricks, h('div', { class: 'pop-ports' }, h('span', { class: 'pop-side' }, L('포트', 'Port')), ...list.split('').map((p) =>
       h('button', {
         type: 'button',
         class: 'pop-port' + (p === port ? ' on' : ''),
@@ -220,7 +224,7 @@ export function portPopover(anchor: DOMRect, raw: string, onChange: (v: string) 
   return true;
 }
 
-const IFACE_KO: Record<string, string> = { Measure: '측정', Compare: '비교', Change: '바뀜', Update: '바꾸기', Selector: '측정', MultiMeasure: '측정', MultiMeasureSlice: '측정' };
+const IFACE_KO: Record<string, string> = { Measure: L('측정', 'Measure'), Compare: L('비교', 'Compare'), Change: L('바뀜', 'Change'), Update: L('바꾸기', 'Update'), Selector: L('측정', 'Measure'), MultiMeasure: L('측정', 'Measure'), MultiMeasureSlice: L('측정', 'Measure') };
 
 /** 모드 — 무리가 여럿이면(대기 · 반복 · 스위치) 왼쪽에 무리, 오른쪽에 그 무리의 모드 */
 export function modePopover(anchor: DOMRect, choices: StdBlockDef[], current: string, onPick: (vix: string) => void): boolean {
@@ -238,7 +242,7 @@ export function modePopover(anchor: DOMRect, choices: StdBlockDef[], current: st
     const secs: string[] = [];
     for (const d of mine) if (!secs.includes(sec(d))) secs.push(sec(d));
     for (const f of secs) {
-      if (secs.length > 1) right.append(h('div', { class: 'pop-sec' }, f || '그 밖'));
+      if (secs.length > 1) right.append(h('div', { class: 'pop-sec' }, f || L('그 밖', 'Other')));
       for (const d of mine.filter((x) => sec(x) === f))
         right.append(h('button', {
           type: 'button',
@@ -271,6 +275,6 @@ export function modePopover(anchor: DOMRect, choices: StdBlockDef[], current: st
   }
   body.append(right);
   showModes();
-  close = popover(anchor, h('div', {}, h('div', { class: 'pop-title' }, '모드'), body), 'pop-modebox');
+  close = popover(anchor, h('div', {}, h('div', { class: 'pop-title' }, L('모드', 'Mode')), body), 'pop-modebox');
   return true;
 }

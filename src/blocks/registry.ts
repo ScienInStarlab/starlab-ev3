@@ -1,5 +1,6 @@
 // 블록 레지스트리 — Target → 표시 이름 · 분류 · 파라미터. 화면(1단계) · 컴파일(3단계) · 저장(4단계)이 모두 여기서 읽는다.
-import { FAMILY_KO, GROUP_KO, MODE_KO, PARAM_KO } from './ko';
+import { FAMILY_EN, FAMILY_KO, GROUP_EN, GROUP_KO, MODE_EN, MODE_KO, PARAM_EN, PARAM_KO } from './ko';
+import { L, lang } from '../i18n';
 import { MUTATIONS } from './mutations.gen';
 import { STD_BLOCKS } from './std.gen';
 import type { Family, StdBlockDef, StdParamDef } from './types';
@@ -19,9 +20,9 @@ for (const b of STD_BLOCKS) {
 }
 
 /** 레지스트리에 없는 것 — 파일에는 나오지만 표준 블록 정의가 아닌 것 */
-const THIRD_PARTY: Record<string, string> = {
-  'HTAngleSensorAccum.vix': 'HiTechnic 각도 센서',
-  'ColorSensorRGBValue.vix': 'RGB 컬러 센서 (추가 블록)',
+const THIRD_PARTY: Record<string, () => string> = {
+  'HTAngleSensorAccum.vix': () => L('HiTechnic 각도 센서', 'HiTechnic Angle Sensor'),
+  'ColorSensorRGBValue.vix': () => L('RGB 컬러 센서 (추가 블록)', 'RGB Color Sensor (add-on block)'),
 };
 const ACCESSOR = 'X3.Lib:ConfigurableMegaAccessor';
 
@@ -46,20 +47,25 @@ export function isMyBlockTarget(target: string): boolean {
   return /\.ev3p$/i.test(target);
 }
 
+/** 지금 말의 이름 — 영어면 영어 지도 → 한국어 지도 → 키 그대로 */
+function pick(en: Record<string, string>, ko: Record<string, string>, key: string): string | undefined {
+  return lang === 'en' ? en[key] ?? ko[key] : ko[key];
+}
+
 export function modeKo(def: StdBlockDef): string {
-  return MODE_KO[`${def.group}.${def.mode}`] ?? MODE_KO[def.mode] ?? def.mode;
+  return pick(MODE_EN, MODE_KO, `${def.group}.${def.mode}`) ?? pick(MODE_EN, MODE_KO, def.mode) ?? def.mode;
 }
 
 export function groupKo(group: string): string {
-  return GROUP_KO[group] ?? group;
+  return pick(GROUP_EN, GROUP_KO, group) ?? group;
 }
 
 export function familyKo(f: Family): string {
-  return FAMILY_KO[f] ?? f;
+  return pick(FAMILY_EN, FAMILY_KO, f) ?? f;
 }
 
 export function paramKo(name: string): string {
-  return PARAM_KO[name] ?? name;
+  return pick(PARAM_EN, PARAM_KO, name) ?? name;
 }
 
 /**
@@ -74,7 +80,7 @@ export function lookupBlock(rawTarget: string, myBlocks?: ReadonlySet<string>): 
     return { target, def, family: def.family, name: groupKo(def.group), mode: modeKo(def), supported: true };
   }
   if (target === ACCESSOR) {
-    return { target, family: 'MyBlock', name: '내 블록 입출력', mode: '', supported: true };
+    return { target, family: 'MyBlock', name: L('내 블록 입출력', 'My Block Input/Output'), mode: '', supported: true };
   }
   if (isMyBlockTarget(target)) {
     const name = target.replace(/\.ev3p$/i, '');
@@ -83,15 +89,15 @@ export function lookupBlock(rawTarget: string, myBlocks?: ReadonlySet<string>): 
       target,
       family: 'MyBlock',
       name,
-      mode: '내 블록',
+      mode: L('내 블록', 'My Block'),
       supported: has,
       myBlock: name,
-      why: has ? undefined : '이 프로젝트에 이 내 블록 파일이 없어요',
+      why: has ? undefined : L('이 프로젝트에 이 내 블록 파일이 없어요', 'This project has no file for this My Block'),
     };
   }
   const third = THIRD_PARTY[target];
   if (third) {
-    return { target, family: 'Unknown', name: third, mode: '', supported: false, why: 'LEGO 표준 블록이 아니에요 (추가 설치 블록)' };
+    return { target, family: 'Unknown', name: third(), mode: '', supported: false, why: L('LEGO 표준 블록이 아니에요 (추가 설치 블록)', 'Not a standard LEGO block (add-on block)') };
   }
   return {
     target,
@@ -99,7 +105,7 @@ export function lookupBlock(rawTarget: string, myBlocks?: ReadonlySet<string>): 
     name: target.replace(/\.vix$/, '').replace(/^X3\.Lib:/, ''),
     mode: '',
     supported: false,
-    why: '아직 모르는 블록이에요',
+    why: L('아직 모르는 블록이에요', 'This block is not supported yet'),
   };
 }
 

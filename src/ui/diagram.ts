@@ -13,6 +13,7 @@ import { iconPaths } from './icons';
 import { isPortName } from './param-edit';
 import { SWATCH } from './popover';
 import { s } from './svg';
+import { L as tr } from '../i18n';
 
 export const FAMILY_COLOR: Record<Family, string> = {
   Action: '#3fae49',
@@ -39,15 +40,15 @@ export type SlotHit = { kind: 'value' | 'port'; term: Term } | { kind: 'mode' };
 
 /** 값 칸 위 짧은 이름 — 우리 말(LEGO 그림 대신) */
 const SHORT: Record<string, string> = {
-  Speed: '파워', Power: '파워', 'Speed Left': '왼쪽', 'Speed Right': '오른쪽', Steering: '조향', Degrees: '각도', Rotations: '회전', Seconds: '초',
-  'Brake At End': '끝', Comparison: '비교', Comparison2: '비교', Threshold: '기준', 'Threshold Value': '기준', ThresholdDegrees: '기준', ThresholdRotations: '기준', ThresholdSpeed: '기준',
-  Distance: '거리', DistanceInches: '거리', Color: '색', 'Set of colors': '색', Duration: '시간', Volume: '음량', Frequency: 'Hz', Note: '음', 'Play Type': '재생',
-  FileName: '파일', Filename: '파일', Text: '글', X: 'x', Y: 'y', X1: 'x1', Y1: 'y1', X2: 'x2', Y2: 'y2', Row: '줄', Column: '칸', Radius: '반지름', Fill: '채움', 'Clear Screen': '지움',
-  Size: '크기', 'Invert Color': '반전', Width: '폭', Height: '높이', Value: '값', Result: '결과', Amount: '양', Angle: '각도', Rate: '속도', Proximity: '근접', Heading: '방향',
-  Number: '수', Boolean: '참', String: '글', 'Message Title': '제목', 'Receiving Brick Name': '받는', Iterations: '횟수', 'Iterations To Run': '횟수', 'Loop Index': '횟수',
-  'Pressed, Released or Bumped': '상태', Buttons: '버튼', Button: '버튼', Channel: '채널', Timer: '번호', 'Timer Value': '시간', Lower: '아래', Upper: '위', 'Lower Bound': '아래', 'Upper Bound': '위',
-  'Test Value': '값', Equation: '식', a: 'a', b: 'b', Index: '번째', Valid: '유효', Direction: '방향', Change: '바뀜', State: '상태', 'Number of Decimals': '자리', 'Output Result': '결과',
-  Celsius: '°C', Fahrenheit: '°F', Invert: '반대',
+  Speed: tr('파워', 'Power'), Power: tr('파워', 'Power'), 'Speed Left': tr('왼쪽', 'Left'), 'Speed Right': tr('오른쪽', 'Right'), Steering: tr('조향', 'Steer'), Degrees: tr('각도', 'Deg'), Rotations: tr('회전', 'Rot'), Seconds: tr('초', 'Sec'),
+  'Brake At End': tr('끝', 'End'), Comparison: tr('비교', 'Cmp'), Comparison2: tr('비교', 'Cmp'), Threshold: tr('기준', 'Thr'), 'Threshold Value': tr('기준', 'Thr'), ThresholdDegrees: tr('기준', 'Thr'), ThresholdRotations: tr('기준', 'Thr'), ThresholdSpeed: tr('기준', 'Thr'),
+  Distance: tr('거리', 'Dist'), DistanceInches: tr('거리', 'Dist'), Color: tr('색', 'Color'), 'Set of colors': tr('색', 'Color'), Duration: tr('시간', 'Time'), Volume: tr('음량', 'Vol'), Frequency: 'Hz', Note: tr('음', 'Note'), 'Play Type': tr('재생', 'Play'),
+  FileName: tr('파일', 'File'), Filename: tr('파일', 'File'), Text: tr('글', 'Text'), X: 'x', Y: 'y', X1: 'x1', Y1: 'y1', X2: 'x2', Y2: 'y2', Row: tr('줄', 'Row'), Column: tr('칸', 'Col'), Radius: tr('반지름', 'Radius'), Fill: tr('채움', 'Fill'), 'Clear Screen': tr('지움', 'Clear'),
+  Size: tr('크기', 'Size'), 'Invert Color': tr('반전', 'Invert'), Width: tr('폭', 'Width'), Height: tr('높이', 'Height'), Value: tr('값', 'Value'), Result: tr('결과', 'Result'), Amount: tr('양', 'Amount'), Angle: tr('각도', 'Deg'), Rate: tr('속도', 'Rate'), Proximity: tr('근접', 'Prox'), Heading: tr('방향', 'Dir'),
+  Number: tr('수', 'Num'), Boolean: tr('참', 'Bool'), String: tr('글', 'Text'), 'Message Title': tr('제목', 'Title'), 'Receiving Brick Name': tr('받는', 'To'), Iterations: tr('횟수', 'Count'), 'Iterations To Run': tr('횟수', 'Count'), 'Loop Index': tr('횟수', 'Count'),
+  'Pressed, Released or Bumped': tr('상태', 'State'), Buttons: tr('버튼', 'Button'), Button: tr('버튼', 'Button'), Channel: tr('채널', 'Ch'), Timer: tr('번호', 'No.'), 'Timer Value': tr('시간', 'Time'), Lower: tr('아래', 'Low'), Upper: tr('위', 'High'), 'Lower Bound': tr('아래', 'Low'), 'Upper Bound': tr('위', 'High'),
+  'Test Value': tr('값', 'Value'), Equation: tr('식', 'Eq'), a: 'a', b: 'b', Index: tr('번째', 'Index'), Valid: tr('유효', 'Valid'), Direction: tr('방향', 'Dir'), Change: tr('바뀜', 'Change'), State: tr('상태', 'State'), 'Number of Decimals': tr('자리', 'Decimals'), 'Output Result': tr('결과', 'Result'),
+  Celsius: '°C', Fahrenheit: '°F', Invert: tr('반대', 'Invert'),
 };
 
 function shortLabel(pv: ParamView): string {
@@ -58,8 +59,8 @@ function shortLabel(pv: ParamView): string {
 /** 칸 안 짧은 값 */
 function shortValue(pv: ParamView): string {
   const n = pv.def?.name ?? pv.id;
-  if (n === 'Brake At End') return pv.text === '브레이크' ? '정지' : pv.text === '멈추지 않고 풀기' ? '풀림' : pv.text;
-  if (n === 'Play Type') return pv.text === '끝까지 기다리기' ? '기다림' : pv.text;
+  if (n === 'Brake At End') return pv.text === '브레이크' || pv.text === 'Brake' ? tr('정지', 'Brake') : pv.text === '멈추지 않고 풀기' || pv.text === 'Coast' ? tr('풀림', 'Coast') : pv.text;
+  if (n === 'Play Type') return pv.text === '끝까지 기다리기' || pv.text === 'Wait to Finish' ? tr('기다림', 'Wait') : pv.text;
   if (pv.type === 'String') return pv.text.replace(/^"|"$/g, '');
   return pv.text;
 }
@@ -206,7 +207,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   if (!shownCase) SHOWN.set(p.name, (shownCase = new Map<string, string>()));
   const wrap = h('div', { class: 'canvas', tabindex: '0' });
   const tools = h('div', { class: 'canvas-tools' });
-  const svg = s('svg', { class: 'dg', role: 'img', 'aria-label': `${p.name} 프로그램 그림` });
+  const svg = s('svg', { class: 'dg', role: 'img', 'aria-label': tr(`${p.name} 프로그램 그림`, `${p.name} program diagram`) });
   wrap.append(svg, tools);
 
   let L: Layout;
@@ -219,8 +220,8 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   const cutBtn = document.createElement('button');
   cutBtn.type = 'button';
   cutBtn.className = 'btn btn-sm cut-btn';
-  cutBtn.textContent = '✂ 연결 끊기';
-  cutBtn.title = '이 선을 끊어요 — 뒤 블록들은 떨어져 실행되지 않아요 (Delete 키)';
+  cutBtn.textContent = tr('✂ 연결 끊기', '✂ Cut link');
+  cutBtn.title = tr('이 선을 끊어요 — 뒤 블록들은 떨어져 실행되지 않아요 (Delete 키)', 'Cut this link — the blocks after it are detached and will not run (Delete key)');
   cutBtn.style.display = 'none';
   cutBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   cutBtn.addEventListener('click', (e) => {
@@ -402,7 +403,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
           else if ('caseStart' in w) mark = frameEls.get(w.caseStart) ?? null;
           mark?.classList.add('drop-after');
         }
-        hintEl.textContent = 'before' in w || w.front ? '놓으면 이 블록 앞에 붙어요' : 'after' in w ? '놓으면 이 블록 뒤에 붙어요' : '놓으면 이 안의 맨 앞에 들어가요';
+        hintEl.textContent = 'before' in w || w.front ? tr('놓으면 이 블록 앞에 붙어요', 'Drop to attach before this block') : 'after' in w ? tr('놓으면 이 블록 뒤에 붙어요', 'Drop to attach after this block') : tr('놓으면 이 안의 맨 앞에 들어가요', 'Drop to insert at the start inside');
         hintEl.style.display = '';
       };
       const grp = opt.onRelocate ? dragGroup(node) : null;
@@ -483,7 +484,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       if (opt.onSnapNext || opt.onSeqConnect) {
         // 작게 보여도 누르기 쉽게 — 둘레의 보이지 않는 넓은 칸
         const zone = s('rect', { class: 'seq-zone', x: w - 12, y: 26, width: 24, height: 32, fill: 'transparent' });
-        zone.append(s('title', {}, '끌어서 다른 블록에 놓으면 실행 순서가 이어져요(이미 이어져 있으면 갈라져 함께 실행) · 두 번 누르면 다음 블록을 붙여요'));
+        zone.append(s('title', {}, tr('끌어서 다른 블록에 놓으면 실행 순서가 이어져요(이미 이어져 있으면 갈라져 함께 실행) · 두 번 누르면 다음 블록을 붙여요', 'Drag onto another block to link the run order (if already linked, it branches and runs in parallel) · Double-click to add the next block')));
         seqDragFrom(zone, b, [x + w, y + 42]);
         zone.addEventListener('dblclick', (e) => {
           e.stopPropagation();
@@ -530,7 +531,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const words = splitTwo(info.mode, 5);
       words.forEach((t, i) => mg.append(s('text', { x: 20, y: words.length === 1 ? 50 : 45 + i * 10 }, t)));
       mg.append(s('path', { d: 'M36 56h5l-2.5 3z', class: 'caret' }));
-      mg.append(s('title', {}, `${info.name} · ${info.mode} — 누르면 모드를 바꿔요`));
+      mg.append(s('title', {}, tr(`${info.name} · ${info.mode} — 누르면 모드를 바꿔요`, `${info.name} · ${info.mode} — click to change mode`)));
       hit(mg, b, { kind: 'mode' });
       g.append(mg);
     } else {
@@ -555,7 +556,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
           s('path', { d: plugPath(t.type, r.w / 2, r.h - 6, true, true, 5), class: 'out-plug', fill: t.wire ? col : undefined }),
           s('text', { x: r.w / 2, y: 14 }, t.wire ? '→' : ''),
         );
-        og.append(s('title', {}, `${pv.label} — 끌어서 다른 블록의 입력 칸에 놓으면 와이어로 이어져요`));
+        og.append(s('title', {}, tr(`${pv.label} — 끌어서 다른 블록의 입력 칸에 놓으면 와이어로 이어져요`, `${pv.label} — drag onto another block's input to connect a wire`)));
         if (opt.onConnect) {
           const sx0 = x + r.x + r.w / 2, sy0 = y + r.y + r.h;
           og.addEventListener('pointerdown', (e) => {
@@ -580,19 +581,19 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       vg.append(s('title', {}, `${pv.label}: ${pv.text}`));
       hit(vg, b, { kind: 'value', term: t });
       if (pv.wired && opt.onUnwire) {
-        vg.append(s('title', {}, '아래로 끌어 놓으면 와이어가 끊어져요'));
+        vg.append(s('title', {}, tr('아래로 끌어 놓으면 와이어가 끊어져요', 'Drag down and drop to cut the wire')));
         pullPlug(vg, b, t, x + r.x + r.w / 2, y + r.y + r.h, WIRE_COLOR[t.type.replace('[]', '')] ?? '#6b7280');
       }
       if (t.type !== 'seq') inSlots.push({ b, t, el: vg, x: x + r.x, y: y + r.y, w: r.w, h: r.h });
       g.append(vg);
     }
     if (!info.supported) {
-      const bw = 34;
-      g.append(s('rect', { x: w - bw - 3, y: -9, width: bw, height: 15, rx: 7, class: 'badge-no' }), s('text', { x: w - bw / 2 - 3, y: 2, class: 'badge-no-t' }, '미지원'));
+      const bw = Number(tr('34', '58'));
+      g.append(s('rect', { x: w - bw - 3, y: -9, width: bw, height: 15, rx: 7, class: 'badge-no' }), s('text', { x: w - bw / 2 - 3, y: 2, class: 'badge-no-t' }, tr('미지원', 'No support')));
     }
     const runStart = b.tag === 'StartBlock' && !!opt.onRunStart;
     if (runStart) g.classList.add('blk-start');
-    g.append(s('title', {}, `${info.name}${info.mode ? ' · ' + info.mode : ''}${info.why ? '\n' + info.why : ''}${info.myBlock ? '\n두 번 누르면 열려요' : ''}${runStart ? '\n누르면 이 시작 블록 줄만 다운로드 후 실행해요' : ''}${loose ? '\n실행 순서에 이어지지 않아 실행되지 않아요' : ''}`));
+    g.append(s('title', {}, `${info.name}${info.mode ? ' · ' + info.mode : ''}${info.why ? '\n' + info.why : ''}${info.myBlock ? tr('\n두 번 누르면 열려요', '\nDouble-click to open') : ''}${runStart ? tr('\n누르면 이 시작 블록 줄만 다운로드 후 실행해요', '\nClick to download and run only this start block\'s sequence') : ''}${loose ? tr('\n실행 순서에 이어지지 않아 실행되지 않아요', '\nNot linked into the run order, so it will not run') : ''}`));
     g.addEventListener('click', (e) => {
       e.stopPropagation();
       setMulti([]);
@@ -641,7 +642,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const gr = s('g', { class: 'frame-grip' },
       s('rect', { x: w - gz, y: hh - gz, width: gz + 8, height: gz + 8, fill: 'transparent' }),
       s('path', { d: `M${w - 3} ${hh - 15} L${w - 3} ${hh - 3} L${w - 15} ${hh - 3} Z` }));
-    gr.append(s('title', {}, '끌어서 크기 바꾸기'));
+    gr.append(s('title', {}, tr('끌어서 크기 바꾸기', 'Drag to resize')));
     g.append(gr);
     gr.addEventListener('pointerdown', (e) => {
       if ((e as PointerEvent).button !== 0) return;
@@ -703,7 +704,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         cord = s('path', { class: 'wire wire-drag', stroke: col, 'stroke-width': /\[\]$/.test(st.type) ? 5 : 2.5 });
         svg.append(cord);
         for (const f of fits) f.el.classList.add('wire-fit');
-        hintEl.textContent = fits.length ? '이을 입력 칸(파란 테두리)에 놓으세요' : '이 값을 받을 수 있는 입력 칸이 없어요';
+        hintEl.textContent = fits.length ? tr('이을 입력 칸(파란 테두리)에 놓으세요', 'Drop on an input to connect (blue outline)') : tr('이 값을 받을 수 있는 입력 칸이 없어요', 'No input can accept this value');
         hintEl.style.display = '';
       }
       const pad = 8 / Math.min(1, k);
@@ -792,7 +793,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
           hot = s('rect', { class: 'seq-hot', rx: 5 });
           hot.style.display = 'none';
           svg.append(cord, hot);
-          hintEl.textContent = '이을 블록 위에 놓으세요 — 이미 이어진 곳에서 끌면 갈라져 함께 실행돼요';
+          hintEl.textContent = tr('이을 블록 위에 놓으세요 — 이미 이어진 곳에서 끌면 갈라져 함께 실행돼요', 'Drop on the block to link — dragging from an existing link creates a parallel branch');
           hintEl.style.display = '';
         }
         target = seqHit(tg, px, py);
@@ -832,7 +833,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     const mv = (ev: PointerEvent) => {
       const dy = Math.max(0, (ev.clientY - sy) / k), dx = (ev.clientX - sx) / k;
       far = dy > 28;
-      hintEl.textContent = far ? '놓으면 이 터널의 와이어가 모두 끊어져요' : '더 아래로 끌어 놓으면 터널째 끊어져요';
+      hintEl.textContent = far ? tr('놓으면 이 터널의 와이어가 모두 끊어져요', 'Drop to cut all wires of this tunnel') : tr('더 아래로 끌어 놓으면 터널째 끊어져요', 'Drag further down to cut the whole tunnel');
       g.setAttribute('transform', `translate(${dx} ${dy})`);
       g.style.opacity = far ? '0.45' : '1';
       cord.setAttribute('d', `M${cx} ${cy} L${cx + dx} ${cy + dy}`);
@@ -866,7 +867,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
           hintEl.style.display = '';
         }
         far = dy > 28;
-        hintEl.textContent = far ? '놓으면 와이어가 끊어져요' : '더 아래로 끌어 놓으면 끊어져요';
+        hintEl.textContent = far ? tr('놓으면 와이어가 끊어져요', 'Drop to cut the wire') : tr('더 아래로 끌어 놓으면 끊어져요', 'Drag further down to cut');
         cord.style.opacity = far ? '0.4' : '1';
         cord.setAttribute('d', `M${px} ${py - 4} L${px + (ev.clientX - sx) / k} ${py + Math.max(0, dy)}`);
       };
@@ -925,7 +926,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         if (target) for (const [kk, v] of [['x', target.x - 3], ['y', target.y - 3], ['width', target.w + 6], ['height', target.h + 6]] as const) hot.setAttribute(kk, String(v));
       }
       for (const el of orig) el.style.opacity = target ? '' : '0.15';
-      hintEl.textContent = target ? '놓으면 이 블록으로 갈라져 함께 실행돼요(원래 연결은 그대로)' : '놓으면 연결이 끊어져요 · 다른 블록 위에 놓으면 갈라져 함께 실행돼요';
+      hintEl.textContent = target ? tr('놓으면 이 블록으로 갈라져 함께 실행돼요(원래 연결은 그대로)', 'Drop to branch to this block and run in parallel (the original link stays)') : tr('놓으면 연결이 끊어져요 · 다른 블록 위에 놓으면 갈라져 함께 실행돼요', 'Drop to cut the link · drop on another block to branch and run in parallel');
       const mx = (from[0] + x) / 2;
       cord.setAttribute('d', `M${from[0]} ${from[1]} C${mx} ${from[1]} ${mx} ${y} ${x} ${y}`);
       plugEl!.setAttribute('cx', String(x));
@@ -968,7 +969,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     g.append(s('path', { class: 'seq-tab' + (t.wire ? ' on' : ''), d: `M${w} ${cy - 8} A8 8 0 0 1 ${w} ${cy + 8} Z` }));
     if (!opt.onSnapNext && !opt.onSeqConnect) return;
     const zone = s('rect', { class: 'seq-zone', x: w - 12, y: cy - 16, width: 24, height: 32, fill: 'transparent' });
-    zone.append(s('title', {}, '끌어서 다른 블록에 놓으면 실행 순서가 이어져요(이미 이어져 있으면 갈라져 함께 실행) · 두 번 누르면 다음 블록을 붙여요'));
+    zone.append(s('title', {}, tr('끌어서 다른 블록에 놓으면 실행 순서가 이어져요(이미 이어져 있으면 갈라져 함께 실행) · 두 번 누르면 다음 블록을 붙여요', 'Drag onto another block to link the run order (if already linked, it branches and runs in parallel) · Double-click to add the next block')));
     zone.addEventListener('click', (e) => e.stopPropagation());
     zone.addEventListener('dblclick', (e) => {
       e.stopPropagation();
@@ -1005,7 +1006,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const g = s('g', { class: 'sw-radio' + (on ? ' on' : '') },
         s('circle', { cx, cy, r: 5.5 }),
         ...(on ? [s('circle', { class: 'dot', cx, cy, r: 2.6 })] : []),
-        s('title', {}, on ? '기본 칸 — 어느 칸에도 맞지 않으면 여기로 가요' : '눌러서 기본 칸으로'),
+        s('title', {}, on ? tr('기본 칸 — 어느 칸에도 맞지 않으면 여기로 가요', 'Default case — used when no other case matches') : tr('눌러서 기본 칸으로', 'Click to make this the default case')),
       );
       g.addEventListener('pointerdown', (e) => e.stopPropagation());
       g.addEventListener('click', (e) => {
@@ -1033,7 +1034,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         const tab = s('g', { class: 'sw-tab' + (on ? ' on' : ''), transform: `translate(${tx} ${y - 16})` },
           s('rect', { width: tw, height: 18, rx: 5 }),
           s('text', { x: dflt ? tw / 2 + 6 : tw / 2, y: 13 }, label),
-          s('title', {}, '이 칸 보기'),
+          s('title', {}, tr('이 칸 보기', 'Show this case')),
         );
         if (dflt) tab.append(radio(9, 9, c.id));
         tab.addEventListener('click', (e) => {
@@ -1068,10 +1069,10 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
         structTab(g, l.node, w);
         g.append(s('rect', { class: 'frame-grab', x: 10, y: -8, width: Math.max(0, w - 20), height: 20 }));
         if (l.node.interrupt) {
-          const lbl = `반복 ${l.node.interrupt}`;
+          const lbl = tr(`반복 ${l.node.interrupt}`, `Loop ${l.node.interrupt}`);
           const t = s('text', { class: 'loop-name' + (opt.onRenameLoop ? ' loop-name-edit' : ''), x: 10, y: -4 }, lbl);
           if (opt.onRenameLoop) {
-            t.append(s('title', {}, '눌러서 루프 이름 바꾸기'));
+            t.append(s('title', {}, tr('눌러서 루프 이름 바꾸기', 'Click to rename the loop')));
             // 끌기(테두리 옮기기)로 넘어가지 않게
             t.addEventListener('pointerdown', (e) => e.stopPropagation());
             t.addEventListener('click', (e) => {
@@ -1118,7 +1119,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
           if (!(rear && first && (opt.onCutWire || opt.onSnapPrev))) continue;
           const lfirst = ln[0];
           const hit = s('circle', { class: 'seq-joint-hit', cx: last[0], cy: last[1], r: 11 });
-          hit.append(s('title', {}, (len > 4 ? '두 번 누르면 앞 블록들이 와서 붙어요' : '두 번 누르면 두 블록 사이가 벌어져요') + ' · 빈 곳에 끌어 놓으면 연결이 끊어지고, 다른 블록 위에 놓으면 갈라져 함께 실행돼요'));
+          hit.append(s('title', {}, (len > 4 ? tr('두 번 누르면 앞 블록들이 와서 붙어요', 'Double-click to pull the following blocks closer') : tr('두 번 누르면 두 블록 사이가 벌어져요', 'Double-click to add space between the two blocks')) + tr(' · 빈 곳에 끌어 놓으면 연결이 끊어지고, 다른 블록 위에 놓으면 갈라져 함께 실행돼요', ' · Drag to empty space to cut the link, or onto another block to branch and run in parallel')));
           hit.addEventListener('click', (e) => e.stopPropagation());
           hit.addEventListener('dblclick', (e) => {
             e.stopPropagation();
@@ -1144,7 +1145,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
           wiresG.append(vis);
           if (opt.onCutWire) {
             const hp = s('path', { class: 'wire-hit', d: part.d });
-            hp.append(s('title', {}, '누르면 이 선을 끊을 수 있어요'));
+            hp.append(s('title', {}, tr('누르면 이 선을 끊을 수 있어요', 'Click to cut this link')));
             hp.addEventListener('pointerdown', (e) => e.stopPropagation());
             hp.addEventListener('click', (e) => {
               e.stopPropagation();
@@ -1171,7 +1172,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const g = s('g', { class: 'tunnel' + (opt.onTunnelConnect ? ' tunnel-drag' : '') });
       g.append(s('rect', { x: cx - 7, y: cy - 7, width: 14, height: 14, rx: 2, fill: '#fff', stroke: '#555', 'stroke-width': 1.5 }));
       g.append(s('rect', { x: cx - 3.5, y: cy - 3.5, width: 7, height: 7, fill: col }));
-      g.append(s('title', {}, opt.onTunnelConnect ? '터널 — 안쪽 블록 입력으로 끌면 같은 값이 이어지고, 아래로 끌어 놓으면 터널의 와이어가 모두 끊어져요' : '터널'));
+      g.append(s('title', {}, opt.onTunnelConnect ? tr('터널 — 안쪽 블록 입력으로 끌면 같은 값이 이어지고, 아래로 끌어 놓으면 터널의 와이어가 모두 끊어져요', 'Tunnel — drag to an inner block input to pass the same value, or drag down to cut all of its wires') : tr('터널', 'Tunnel')));
       if (opt.onTunnelConnect && t.type) {
         g.addEventListener('pointerdown', (e0) => {
           const e = e0 as PointerEvent;
@@ -1585,9 +1586,9 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
   });
 
   tools.append(
-    h('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: '크게 (+)', onclick: (e: Event) => { e.stopPropagation(); zoom(1.25); } }, '＋'),
-    h('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: '작게 (−)', onclick: (e: Event) => { e.stopPropagation(); zoom(0.8); } }, '−'),
-    h('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: '한눈에 (0)', onclick: (e: Event) => { e.stopPropagation(); fit(); } }, '맞춤'),
+    h('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: tr('크게 (+)', 'Zoom in (+)'), onclick: (e: Event) => { e.stopPropagation(); zoom(1.25); } }, '＋'),
+    h('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: tr('작게 (−)', 'Zoom out (−)'), onclick: (e: Event) => { e.stopPropagation(); zoom(0.8); } }, '−'),
+    h('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: tr('한눈에 (0)', 'Fit to view (0)'), onclick: (e: Event) => { e.stopPropagation(); fit(); } }, tr('맞춤', 'Fit')),
   );
   tools.addEventListener('pointerdown', (e) => e.stopPropagation());
 

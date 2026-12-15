@@ -2,17 +2,18 @@
 import type { ParamView } from '../blocks/format';
 import type { Term } from '../model/types';
 import { h } from './dom';
+import { L } from '../i18n';
 
 export type Opt = [value: string, label: string];
 
-export const COLORS = ['없음', '검정', '파랑', '초록', '노랑', '빨강', '흰색', '갈색'];
+export const COLORS = [L('없음', 'None'), L('검정', 'Black'), L('파랑', 'Blue'), L('초록', 'Green'), L('노랑', 'Yellow'), L('빨강', 'Red'), L('흰색', 'White'), L('갈색', 'Brown')];
 const LISTS: Record<string, Opt[]> = {
-  'Brake At End': [['True', '브레이크'], ['False', '멈추지 않고 풀기']],
-  'Pressed, Released or Bumped': [['0', '놓음'], ['1', '눌림'], ['2', '눌렀다 뗌']],
-  'Play Type': [['0', '끝까지 기다리기'], ['1', '한 번'], ['2', '반복']],
+  'Brake At End': [['True', L('브레이크', 'Brake')], ['False', L('멈추지 않고 풀기', 'Coast')]],
+  'Pressed, Released or Bumped': [['0', L('놓음', 'Released')], ['1', L('눌림', 'Pressed')], ['2', L('눌렀다 뗌', 'Bumped')]],
+  'Play Type': [['0', L('끝까지 기다리기', 'Wait until done')], ['1', L('한 번', 'Play once')], ['2', L('반복', 'Repeat')]],
 };
 const CMP: Opt[] = ['=', '≠', '>', '≥', '<', '≤'].map((s, i) => [String(i), s]);
-const LED: Opt[] = [['0', '초록'], ['1', '주황'], ['2', '빨강']];
+const LED: Opt[] = [['0', L('초록', 'Green')], ['1', L('주황', 'Orange')], ['2', L('빨강', 'Red')]];
 
 /** 포트 값 '1.B+C' · '1.A' · '1.3' → 고를 수 있는 값들 — 데이지체인 브릭 1~4 모두(1번 = 연결한 브릭) */
 export function portOptions(v: string): Opt[] | null {
@@ -21,7 +22,7 @@ export function portOptions(v: string): Opt[] | null {
   const p = m[2];
   const out: Opt[] = [];
   for (const layer of ['1', '2', '3', '4']) {
-    const pre = layer === '1' ? '' : `브릭${layer} `;
+    const pre = layer === '1' ? '' : L(`브릭${layer} `, `Brick${layer} `);
     if (/^[1-4]$/.test(p)) for (const x of '1234') out.push([`${layer}.${x}`, `${pre}${x}`]);
     else if (/^[A-D]$/.test(p)) for (const x of 'ABCD') out.push([`${layer}.${x}`, `${pre}${x}`]);
     else if (/^[A-D]\+[A-D]$/.test(p)) {
@@ -54,7 +55,7 @@ export function editKind(pv: ParamView, term: Term): EditKind | null {
   else if (name === 'Color' && /^\d$/.test(raw)) {
     opts = term.type === 'Int32' ? LED : COLORS.map((c, i) => [String(i), c]);
     colors = term.type !== 'Int32';
-  } else if (term.type === 'Boolean' || raw === 'True' || raw === 'False') opts = [['True', '참'], ['False', '거짓']];
+  } else if (term.type === 'Boolean' || raw === 'True' || raw === 'False') opts = [['True', L('참', 'True')], ['False', L('거짓', 'False')]];
   if (opts) {
     if (!opts.some((o) => o[0] === raw)) opts = [[raw, raw], ...opts];
     return { k: 'list', opts, colors };

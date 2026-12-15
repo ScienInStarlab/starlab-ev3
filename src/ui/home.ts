@@ -1,4 +1,5 @@
 import type { Support } from '../support';
+import { L } from '../i18n';
 import { h } from './dom';
 
 interface Action {
@@ -17,9 +18,9 @@ export interface HomeActions {
 }
 
 const actions = (a: HomeActions): Action[] => [
-  { icon: '📂', title: '파일 열기', desc: '.ev3 프로젝트를 열어 보고 · 고치고 · 실행해요', run: a.openFile },
-  { icon: '✚', title: '새 프로젝트', desc: '빈 프로젝트를 만들어 블록을 넣어요', run: a.newProject },
-  { icon: '🔌', title: '브릭 연결', desc: 'USB 또는 블루투스로 EV3 를 연결해요', run: a.connect },
+  { icon: '📂', title: L('파일 열기', 'Open file'), desc: L('.ev3 프로젝트를 열어 보고 · 고치고 · 실행해요', 'Open an .ev3 project to view, edit and run it'), run: a.openFile },
+  { icon: '✚', title: L('새 프로젝트', 'New project'), desc: L('빈 프로젝트를 만들어 블록을 넣어요', 'Start an empty project and add blocks'), run: a.newProject },
+  { icon: '🔌', title: L('브릭 연결', 'Connect brick'), desc: L('USB 또는 블루투스로 EV3 를 연결해요', 'Connect your EV3 by USB or Bluetooth'), run: a.connect },
 ];
 
 /** 첫 화면 — 큰 단추 세 개 + 이 브라우저 점검 결과 */
@@ -37,7 +38,7 @@ export function home(s: Support, a: HomeActions): HTMLElement {
         ),
       ),
     ),
-    h('p', { class: 'drop-hint' }, '.ev3 파일을 이 화면에 끌어다 놓아도 열려요. 파일은 이 컴퓨터 안에서만 읽고, 어디에도 올리지 않아요.'),
+    h('p', { class: 'home-drop' }, L('.ev3 파일을 이 화면에 끌어다 놓아도 열려요. 파일은 이 컴퓨터 안에서만 읽고, 어디에도 올리지 않아요.', 'You can also drop an .ev3 file onto this page. Files are read only on this computer and never uploaded.')),
     checks(s),
   );
 }
@@ -50,13 +51,13 @@ function checks(s: Support): HTMLElement {
       h('span', { class: 'label' }, label),
       h('span', { class: 'note' }, note),
     );
-  return h('section', { class: 'checks', 'aria-label': '이 브라우저 점검' },
-    h('h2', {}, '이 브라우저 점검'),
+  return h('section', { class: 'checks', 'aria-label': L('이 브라우저 점검', 'Browser check') },
+    h('h2', {}, L('이 브라우저 점검', 'Browser check')),
     h('ul', {},
-      row(s.hid, 'USB 연결 (WebHID)', s.hid ? '사용할 수 있어요' : '없어요'),
-      row(s.serial, '블루투스 연결 (Web Serial)', s.serial ? '사용할 수 있어요' : '없어요'),
-      row(s.secure, '보안 연결 (https)', s.secure ? '맞아요' : 'https 주소로 열어 주세요'),
-      row(s.saveAs, '다른 이름으로 저장', s.saveAs ? '사용할 수 있어요' : '없으면 다운로드로 저장해요', true),
+      row(s.hid, L('USB 연결 (WebHID)', 'USB connection (WebHID)'), s.hid ? L('사용할 수 있어요', 'Available') : L('없어요', 'Not available')),
+      row(s.serial, L('블루투스 연결 (Web Serial)', 'Bluetooth connection (Web Serial)'), s.serial ? L('사용할 수 있어요', 'Available') : L('없어요', 'Not available')),
+      row(s.secure, L('보안 연결 (https)', 'Secure connection (https)'), s.secure ? L('맞아요', 'Yes') : L('https 주소로 열어 주세요', 'Please open this page over https')),
+      row(s.saveAs, L('다른 이름으로 저장', 'Save as'), s.saveAs ? L('사용할 수 있어요', 'Available') : L('없으면 다운로드로 저장해요', 'Not available — files are saved as downloads'), true),
     ),
   );
 }

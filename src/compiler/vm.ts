@@ -2,6 +2,7 @@
 // 모터 · 센서 · 화면 · 소리 명령은 기록만 하고(hw), 센서 값은 sensor() 로 받는다.
 import { type Image, type Ins, type Par, disasm } from './disasm';
 import { OPS, SUBS } from './opcodes.gen';
+import { L } from '../i18n';
 
 export interface HwCall {
   t: number;
@@ -129,7 +130,7 @@ export class Vm {
       if (!moved) {
         // 모두 시간을 기다림 — 시계를 앞으로
         const next = Math.min(...live.map((t) => t.until ?? Infinity));
-        if (!Number.isFinite(next)) throw new Error('모든 스레드가 멈췄어요(교착)');
+        if (!Number.isFinite(next)) throw new Error(L('모든 스레드가 멈췄어요(교착)', 'All threads are stuck (deadlock)'));
         // 실제 시간에 맞춰 돌릴 때(가상 브릭) — 그 시각까지만
         if (next > timeLimit) {
           this.now = Math.max(this.now, timeLimit);
@@ -145,17 +146,17 @@ export class Vm {
   // ── 값 읽기 · 쓰기 ─────────────────────────────
 
   private mem(f: Frame, p: Par): DataView {
-    if (p.k !== 'var') throw new Error('변수가 아니에요');
+    if (p.k !== 'var') throw new Error(L('변수가 아니에요', 'Not a variable'));
     return p.g ? this.G : f.mem;
   }
   private off(p: Par): number {
-    if (p.k !== 'var') throw new Error('변수가 아니에요');
+    if (p.k !== 'var') throw new Error(L('변수가 아니에요', 'Not a variable'));
     return p.i;
   }
   /** 정수(b h w) */
   int(f: Frame, p: Par, ty: string): number {
     if (p.k === 'c') return p.v;
-    if (p.k === 's') throw new Error('글을 숫자로 읽었어요');
+    if (p.k === 's') throw new Error(L('글을 숫자로 읽었어요', 'Read text as a number'));
     const m = this.mem(f, p);
     if (ty === 'b') return m.getInt8(p.i);
     if (ty === 'h') return m.getInt16(p.i, true);
@@ -163,7 +164,7 @@ export class Vm {
   }
   float(f: Frame, p: Par): number {
     if (p.k === 'c') return bitsToF(p.v);
-    if (p.k === 's') throw new Error('글을 숫자로 읽었어요');
+    if (p.k === 's') throw new Error(L('글을 숫자로 읽었어요', 'Read text as a number'));
     return this.mem(f, p).getFloat32(p.i, true);
   }
   setInt(f: Frame, p: Par, ty: string, v: number): void {
@@ -177,14 +178,14 @@ export class Vm {
   }
   str(f: Frame, p: Par): string {
     if (p.k === 's') return p.v;
-    if (p.k !== 'var') throw new Error('글 자리가 아니에요');
+    if (p.k !== 'var') throw new Error(L('글 자리가 아니에요', 'Not a text slot'));
     const m = this.mem(f, p);
     let s = '';
     for (let i = p.i; i < m.byteLength && m.getUint8(i); i++) s += String.fromCharCode(m.getUint8(i));
     return s;
   }
   setStr(f: Frame, p: Par, s: string): void {
-    if (p.k !== 'var') throw new Error('글 자리가 아니에요');
+    if (p.k !== 'var') throw new Error(L('글 자리가 아니에요', 'Not a text slot'));
     const m = this.mem(f, p);
     const b = new TextEncoder().encode(s);
     for (let i = 0; i < b.length; i++) m.setUint8(p.i + i, b[i]);
@@ -207,13 +208,13 @@ export class Vm {
     const f = t.frame!;
     const list = this.code[f.obj];
     const ins = list[f.pc];
-    if (!ins) throw new Error(`오브젝트 ${f.obj}: 코드 밖(${f.pc})`);
+    if (!ins) throw new Error(L(`오브젝트 ${f.obj}: 코드 밖(${f.pc})`, `Object ${f.obj}: outside code (${f.pc})`));
     this.steps++;
     f.pc++;
     const P = ins.pars;
     const jump = () => {
       const i = this.index[f.obj].get(ins.jump!);
-      if (i === undefined) throw new Error('점프 자리 없음');
+      if (i === undefined) throw new Error(L('점프 자리 없음', 'Missing jump target'));
       f.pc = i;
     };
     const F = (i: number) => this.float(f, P[i]);
@@ -273,7 +274,7 @@ export class Vm {
       case 'NOP':
         return;
       case 'OBJECT_END':
-        if (f.caller) throw new Error('SUBCALL 이 RETURN 없이 끝났어요');
+        if (f.caller) throw new Error(L('SUBCALL 이 RETURN 없이 끝났어요', 'SUBCALL ended without RETURN'));
         t.done = true;
         t.frame = null;
         return;
@@ -306,8 +307,8 @@ export class Vm {
         const id = I(0, 'h');
         const cnt = I(1, 'b');
         const o = this.img.objs[id - 1];
-        if (!o?.sub) throw new Error(`CALL ${id}: SUBCALL 이 아니에요`);
-        if (cnt !== o.params.length) throw new Error(`CALL ${id}: 파라미터 수가 달라요 (${cnt} ≠ ${o.params.length})`);
+        if (!o?.sub) throw new Error(L(`CALL ${id}: SUBCALL 이 아니에요`, `CALL ${id}: not a SUBCALL`));
+        if (cnt !== o.params.length) throw new Error(L(`CALL ${id}: 파라미터 수가 달라요 (${cnt} ≠ ${o.params.length})`, `CALL ${id}: wrong parameter count (${cnt} ≠ ${o.params.length})`));
         const nf = this.frame(id);
         nf.caller = f;
         nf.outs = [];
@@ -430,7 +431,7 @@ export class Vm {
         ACOS: (v) => Math.acos(v) / deg,
         ATAN: (v) => Math.atan(v) / deg,
       };
-      if (!fn[s]) throw new Error('모르는 MATH ' + s);
+      if (!fn[s]) throw new Error(L('모르는 MATH ', 'Unknown MATH ') + s);
       this.setFloat(f, P[1], fn[s](x));
       return;
     }
@@ -457,7 +458,7 @@ export class Vm {
       } else if (s === 'FILL') {
         const a = this.arr(I(0, 'h'));
         a.v.fill(a.f ? F(1) : I(1, 'b'));
-      } else throw new Error('모르는 ARRAY ' + s);
+      } else throw new Error(L('모르는 ARRAY ', 'Unknown ARRAY ') + s);
       return;
     }
     if (n.startsWith('STRINGS.')) {
@@ -473,13 +474,13 @@ export class Vm {
         let out = Number.isNaN(v) ? '----' : v.toFixed(dec);
         if (dec && out.includes('.')) out = out.replace(/0+$/, '').replace(/\.$/, '');
         this.setStr(f, P[3], out);
-      } else throw new Error('모르는 STRINGS ' + s);
+      } else throw new Error(L('모르는 STRINGS ', 'Unknown STRINGS ') + s);
       return;
     }
     // 메시지 상자
     if (n === 'MAILBOX_OPEN') {
       const no = I(0, 'b');
-      if (this.boxes.has(no)) throw new Error(`메시지 상자 ${no} 를 두 번 열었어요(펌웨어는 실패)`);
+      if (this.boxes.has(no)) throw new Error(L(`메시지 상자 ${no} 를 두 번 열었어요(펌웨어는 실패)`, `Mailbox ${no} opened twice (fails on the firmware)`));
       this.boxes.set(no, { name: this.str(f, P[1]), type: I(2, 'b'), v: I(2, 'b') === 4 ? '' : 0, w: 0, r: 0 });
       return;
     }
@@ -521,13 +522,13 @@ export class Vm {
     }
     if (n === 'FILE.WRITE_TEXT') {
       const h = this.fh.get(I(0, 'h'));
-      if (!h?.write) throw new Error('쓰기로 열지 않은 파일에 썼어요');
+      if (!h?.write) throw new Error(L('쓰기로 열지 않은 파일에 썼어요', 'Wrote to a file not opened for writing'));
       this.files.set(h.name, (this.files.get(h.name) ?? '') + this.str(f, P[2]) + '\n');
       return;
     }
     if (n === 'FILE.READ_TEXT' || n === 'FILE.READ_VALUE') {
       const h = this.fh.get(I(0, 'h'));
-      if (!h || h.write) throw new Error('읽기로 열지 않은 파일을 읽었어요');
+      if (!h || h.write) throw new Error(L('읽기로 열지 않은 파일을 읽었어요', 'Read from a file not opened for reading'));
       const all = this.files.get(h.name) ?? '';
       const end = all.indexOf('\n', h.pos);
       const line = all.slice(h.pos, end < 0 ? all.length : end);
@@ -573,12 +574,12 @@ export class Vm {
       this.io?.hw(n, args);
       return;
     }
-    throw new Error('모르는 명령 ' + n);
+    throw new Error(L('모르는 명령 ', 'Unknown opcode ') + n);
   }
 
   arr(h: number): { f: boolean; v: number[] } {
     const a = this.arrays.get(h);
-    if (!a) throw new Error(`배열 핸들 ${h} 없음`);
+    if (!a) throw new Error(L(`배열 핸들 ${h} 없음`, `No array handle ${h}`));
     return a;
   }
 

@@ -1,4 +1,6 @@
 // 연결 기록 — 끊긴 이유를 나중에 볼 수 있게 (최근 80줄, 이 창 안에서만)
+import { L } from '../i18n';
+
 export interface LogLine {
   at: number;
   text: string;
@@ -21,7 +23,7 @@ export function logLines(): readonly LogLine[] {
 export let lastDrop: { at: number; why: string } | null = null;
 export function setDrop(why: string): void {
   lastDrop = { at: Date.now(), why };
-  log('연결 끊김: ' + why, true);
+  log(L('연결 끊김: ', 'Disconnected: ') + why, true);
 }
 
 export function clock(at: number): string {

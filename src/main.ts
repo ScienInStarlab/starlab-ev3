@@ -2,6 +2,7 @@ import './style.css';
 import { readProject, type Ev3Project } from './ev3file/project';
 import { newProject } from './ev3file/template';
 import { detectSupport } from './support';
+import { L, lang } from './i18n';
 import { h } from './ui/dom';
 import { header } from './ui/header';
 import { brickView } from './ui/brick-view';
@@ -17,11 +18,15 @@ const support = detectSupport();
 if (/[?&]sim=safari\b/.test(location.search)) {
   Object.assign(support, { hid: false, serial: false, ok: false, browser: 'safari' });
 }
+document.documentElement.lang = lang;
 document.documentElement.dataset.support = support.ok ? 'ok' : 'no';
 
 const main = document.createElement('main');
 const foot = document.createElement('footer');
-foot.textContent = `버전 ${__APP_VERSION__} · 만든 사람 Sungho, Hong in KOREA · LEGO, MINDSTORMS 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요.`;
+foot.textContent = L(
+  `버전 ${__APP_VERSION__} · 만든 사람 Sungho, Hong in KOREA · LEGO, MINDSTORMS 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요.`,
+  `Version ${__APP_VERSION__} · Made by Sungho, Hong in KOREA · LEGO and MINDSTORMS are trademarks of the LEGO Group, and this app is not affiliated with the LEGO Group.`,
+);
 app.textContent = '';
 app.append(header(), main, foot); // replaceChildren 은 사파리 13 에 없음
 
@@ -35,7 +40,7 @@ function show(el: HTMLElement, wide = false) {
 /** 알림 — 짧은 말은 5초 뒤 저절로, 긴 말(오류 안내 등)은 '확인'을 누를 때까지 남김 */
 function toast(msg: string) {
   document.querySelectorAll('.toast').forEach((x) => x.remove());
-  const ok = h('button', { type: 'button', class: 'btn btn-sm toast-ok' }, '확인');
+  const ok = h('button', { type: 'button', class: 'btn btn-sm toast-ok' }, L('확인', 'OK'));
   const t = h('div', { class: 'toast', role: 'alert' }, h('span', { class: 'toast-msg' }, msg), ok);
   ok.addEventListener('click', () => t.remove());
   document.body.append(t);
@@ -44,13 +49,13 @@ function toast(msg: string) {
 
 async function openFile(f: File) {
   if (!/\.ev3$/i.test(f.name)) {
-    toast('.ev3 파일만 열 수 있어요.');
+    toast(L('.ev3 파일만 열 수 있어요.', 'Only .ev3 files can be opened.'));
     return;
   }
   try {
     showProject(await readProject(await f.arrayBuffer(), f.name));
   } catch (e) {
-    toast((e as Error).message || '파일을 열 수 없어요.');
+    toast((e as Error).message || L('파일을 열 수 없어요.', 'Could not open the file.'));
   }
 }
 
@@ -60,7 +65,7 @@ function showProject(proj: Ev3Project, start?: string) {
 
 const actions = {
   openFile: () => pickFile(openFile),
-  newProject: () => showProject(newProject('새 프로젝트')),
+  newProject: () => showProject(newProject(L('새 프로젝트', 'New project'))),
   connect: () => show(brickView({ support, onBack: goHome, toast })),
 };
 
@@ -93,6 +98,6 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 // 맥: 새로 고침 전 블루투스 연결을 연결 도우미가 붙잡고 있으면 저절로 이어받음
 if (support.ok) {
   void resume().then((b) => {
-    if (b) toast('블루투스 연결을 이어받았어요');
+    if (b) toast(L('블루투스 연결을 이어받았어요', 'Resumed the Bluetooth connection'));
   });
 }

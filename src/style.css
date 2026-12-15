@@ -101,7 +101,7 @@ footer { padding: 14px 20px; font-size: 12px; color: var(--muted); text-align: c
 }
 
 /* ── 1단계: 파일 열기 · 프로젝트 화면 ───────────────────────── */
-.drop-hint { text-align: center; color: var(--muted); font-size: 14px; margin: 18px 0 0; }
+.home-drop { text-align: center; color: var(--muted); font-size: 14px; margin: 18px 0 0; }
 html.dropping body::after {
   content: '여기에 놓으면 열려요';
   position: fixed; inset: 12px; border: 3px dashed var(--brand); border-radius: 18px;
@@ -597,3 +597,12 @@ html.in-project #app { height: 100vh; }
 .list li .rename-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); opacity: 0; }
 .list li:hover .rename-btn, .list li .rename-btn:focus { opacity: 1; }
 @media (hover: none) { .list li .rename-btn { opacity: 1; } }
+
+/* 화면 말 고르기 (English / 한국어) — 머리줄 오른쪽 · 첫 화면 위 */
+.top-right { display: flex; align-items: center; }
+.top-right > * + * { margin-left: 12px; }
+.lang-pick { width: auto; padding: 0 8px; cursor: pointer; }
+/* 영어 탭 이름이 길어 좁은 화면에서 넘침 — 줄여 맞추고 이름은 한 줄 */
+.pb-tabs { min-width: 0; overflow: hidden; }
+.pb-tab { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+@media (max-width: 1200px) { html[lang="en"] .pb-tab span { display: none; } html[lang="en"] .pb-tab svg { margin-right: 0; } }
