@@ -6,7 +6,7 @@ import { L } from '../i18n';
 
 export type Opt = [value: string, label: string];
 
-export const COLORS = [L('없음', 'None'), L('검정', 'Black'), L('파랑', 'Blue'), L('초록', 'Green'), L('노랑', 'Yellow'), L('빨강', 'Red'), L('흰색', 'White'), L('갈색', 'Brown')];
+export const COLORS = [L('색 없음', 'No color'), L('검정', 'Black'), L('파랑', 'Blue'), L('초록', 'Green'), L('노랑', 'Yellow'), L('빨강', 'Red'), L('흰색', 'White'), L('갈색', 'Brown')];
 const LISTS: Record<string, Opt[]> = {
   'Brake At End': [['True', L('브레이크', 'Brake')], ['False', L('멈추지 않고 풀기', 'Coast')]],
   'Pressed, Released or Bumped': [['0', L('놓음', 'Released')], ['1', L('눌림', 'Pressed')], ['2', L('눌렀다 뗌', 'Bumped')]],
@@ -38,6 +38,8 @@ function isPort(name: string, directive?: string): boolean {
 
 export type EditKind =
   | { k: 'list'; opts: Opt[]; colors?: boolean }
+  /** 컬러 센서 색 모음 '[1,5]' — 여러 개 체크 */
+  | { k: 'colorset' }
   | { k: 'num'; min?: number; max?: number; int: boolean }
   | { k: 'text' };
 
@@ -49,6 +51,7 @@ export function editKind(pv: ParamView, term: Term): EditKind | null {
   const name = pv.def?.name ?? term.id;
   let opts: Opt[] | null = null;
   let colors = false;
+  if (name === 'Set of colors' && /^\[[\d,; ]*\]$/.test(raw)) return { k: 'colorset' };
   if (isPort(name, pv.def?.directive)) opts = portOptions(raw);
   else if (LISTS[name]) opts = LISTS[name];
   else if (/^Comparison/.test(name) && /^\d$/.test(raw)) opts = CMP;
@@ -97,6 +100,15 @@ export function paramEditor(pv: ParamView, term: Term, onChange: (v: string) => 
 
   const kind = editKind(pv, term);
   if (!kind) return null;
+  if (kind.k === 'colorset') return colorSetEditor(raw, (v) => {
+    try {
+      onChange(v);
+      return true;
+    } catch (e) {
+      alert((e as Error).message);
+      return false;
+    }
+  });
   const opts: Opt[] | null = kind.k === 'list' ? kind.opts : null;
   if (opts) {
     const sel = h('select', { class: 'input input-sm pe' }, ...opts.map(([v, l]) => h('option', { value: v, selected: v === raw }, l)));
@@ -137,4 +149,43 @@ export function paramEditor(pv: ParamView, term: Term, onChange: (v: string) => 
     e.stopPropagation();
   });
   return inp;
+}
+
+/** 색 번호 → 색 견본(CSS) — 0 색 없음 · 1 검정 · 2 파랑 · 3 초록 · 4 노랑 · 5 빨강 · 6 흰색 · 7 갈색 */
+export const COLOR_CSS = ['transparent', '#111827', '#1d4ed8', '#16a34a', '#facc15', '#dc2626', '#ffffff', '#8b5a2b'];
+
+/** '[1,5]' → [1, 5] */
+export function parseColorSet(raw: string): number[] {
+  return raw.replace(/^\[|\]$/g, '').split(/[,;]/).map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).map(Number);
+}
+
+/** [5, 1] → '[1,5]' (EV3 파일 꼴) */
+export function formatColorSet(xs: number[]): string {
+  return '[' + [...new Set(xs)].sort((a, b) => a - b).join(',') + ']';
+}
+
+/**
+ * 색 모음 고르기 — 색마다 견본 + 체크, 여러 개. onPick 이 false 면 체크를 되돌림.
+ * (오른쪽 칸 · 블록 위 작은 창 둘 다 씀)
+ */
+export function colorSetEditor(raw: string, onPick: (v: string) => boolean): HTMLElement {
+  let cur = parseColorSet(raw);
+  const box = h('div', { class: 'cset', role: 'group', 'aria-label': L('색 고르기 (여러 개)', 'Pick colors (several)') });
+  COLORS.forEach((name, i) => {
+    const cb = h('input', { type: 'checkbox', checked: cur.includes(i) }) as HTMLInputElement;
+    const lab = h('label', { class: 'cset-item' + (cur.includes(i) ? ' on' : ''), title: `${i} · ${name}` },
+      cb,
+      h('i', { class: 'cset-sw' + (i === 0 ? ' none' : ''), style: `background:${COLOR_CSS[i]}` }),
+      h('span', {}, name),
+    );
+    cb.addEventListener('change', () => {
+      const next = cb.checked ? [...cur, i] : cur.filter((x) => x !== i);
+      if (onPick(formatColorSet(next))) {
+        cur = next;
+        lab.classList.toggle('on', cb.checked);
+      } else cb.checked = !cb.checked;
+    });
+    box.append(lab);
+  });
+  return box;
 }

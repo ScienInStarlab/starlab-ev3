@@ -12,6 +12,7 @@ import { h } from './dom';
 import { iconPaths } from './icons';
 import { isPortName } from './param-edit';
 import { SWATCH } from './popover';
+import { COLOR_CSS, parseColorSet } from './param-edit';
 import { s } from './svg';
 import { L as tr } from '../i18n';
 
@@ -594,6 +595,21 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       const sw = swatchOf(pv, t);
       if (pv.wired) vg.append(s('path', { d: `M${r.w / 2} ${r.h}V${r.h / 2}`, class: 'plug-in', stroke: WIRE_COLOR[t.type.replace('[]', '')] ?? '#6b7280', 'stroke-width': /\[\]$/.test(t.type) ? 5 : 2.5 }));
       else if (sw) vg.append(s('circle', { cx: r.w / 2, cy: r.h / 2, r: 8, fill: sw, stroke: '#9ca3af' }));
+      else if ((pv.def?.name ?? pv.id) === 'Set of colors' && t.value && /^\[[\d,; ]*\]$/.test(t.value)) {
+        // 색 모음 — 고른 색마다 작은 점(한 줄에 4개)
+        const xs = parseColorSet(t.value);
+        if (!xs.length) vg.append(s('text', { x: r.w / 2, y: r.h / 2 + 4 }, '—'));
+        const per = Math.min(4, Math.max(1, xs.length));
+        const rows = Math.ceil(xs.length / 4);
+        xs.forEach((c, i) => {
+          const row = Math.floor(i / 4);
+          const inRow = row === rows - 1 ? xs.length - row * 4 : per;
+          const col = i % 4;
+          const cx = r.w / 2 + (col - (inRow - 1) / 2) * 7;
+          const cy = r.h / 2 + (row - (rows - 1) / 2) * 7;
+          vg.append(s('circle', { cx, cy, r: 3.2, fill: COLOR_CSS[c] ?? '#ccc', stroke: c === 0 ? '#9ca3af' : '#6b7280', 'stroke-width': 0.8, 'stroke-dasharray': c === 0 ? '1.5 1' : '' }));
+        });
+      }
       else vg.append(s('text', { x: r.w / 2, y: r.h / 2 + 4 }, clip(shortValue(pv), 4.6)));
       vg.append(s('title', {}, `${pv.label}: ${pv.text}`));
       hit(vg, b, { kind: 'value', term: t });

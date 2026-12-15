@@ -4,14 +4,14 @@ import { groupKo, modeKo, type StdBlockDef } from '../blocks/registry';
 import type { Term } from '../model/types';
 import { h, put } from './dom';
 import { iconSvg } from './icons';
-import { editKind, portOptions } from './param-edit';
+import { colorSetEditor, editKind, portOptions } from './param-edit';
 import { L } from '../i18n';
 
 export const SWATCH: Record<string, string> = {
-  없음: 'transparent', 검정: '#111827', 파랑: '#1d4ed8', 초록: '#16a34a', 노랑: '#facc15', 빨강: '#dc2626', 흰색: '#ffffff', 갈색: '#8b5a2b',
+  없음: 'transparent', '색 없음': 'transparent', 검정: '#111827', 파랑: '#1d4ed8', 초록: '#16a34a', 노랑: '#facc15', 빨강: '#dc2626', 흰색: '#ffffff', 갈색: '#8b5a2b',
   주황: '#f97316',
   // 영어 화면의 색 이름
-  None: 'transparent', Black: '#111827', Blue: '#1d4ed8', Green: '#16a34a', Yellow: '#facc15', Red: '#dc2626', White: '#ffffff', Brown: '#8b5a2b',
+  None: 'transparent', 'No color': 'transparent', Black: '#111827', Blue: '#1d4ed8', Green: '#16a34a', Yellow: '#facc15', Red: '#dc2626', White: '#ffffff', Brown: '#8b5a2b',
   Orange: '#f97316',
 };
 
@@ -75,6 +75,14 @@ export function valuePopover(anchor: DOMRect, pv: ParamView, term: Term, onChang
   if (!k) return false;
   const raw = term.value!;
   const head = h('div', { class: 'pop-title' }, pv.label);
+  if (k.k === 'colorset') {
+    // 체크할 때마다 바로 바뀜 — 여러 개 고르고 밖을 누르거나 '확인'으로 닫음
+    let close = () => {};
+    const ed = colorSetEditor(raw, (v) => tryChange(onChange, v));
+    close = popover(anchor, h('div', {}, head, h('p', { class: 'pop-hint' }, L('여러 색을 체크할 수 있어요', 'You can check several colors')), ed,
+      h('div', { class: 'cset-ok' }, h('button', { type: 'button', class: 'btn btn-sm', onclick: () => close() }, L('확인', 'OK')))), 'pop-list');
+    return true;
+  }
   if (k.k === 'list') {
     let close = () => {};
     const grid = h('div', { class: 'pop-opts' + (k.colors ? ' colors' : '') }, ...k.opts.map(([v, l]) =>

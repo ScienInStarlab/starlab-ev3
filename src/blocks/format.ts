@@ -4,7 +4,7 @@ import type { StdParamDef } from './types';
 import { L } from '../i18n';
 import type { BlockNode, Term } from '../model/types';
 
-const COLORS = [L('없음', 'None'), L('검정', 'Black'), L('파랑', 'Blue'), L('초록', 'Green'), L('노랑', 'Yellow'), L('빨강', 'Red'), L('흰색', 'White'), L('갈색', 'Brown')];
+const COLORS = [L('색 없음', 'No color'), L('검정', 'Black'), L('파랑', 'Blue'), L('초록', 'Green'), L('노랑', 'Yellow'), L('빨강', 'Red'), L('흰색', 'White'), L('갈색', 'Brown')];
 const LED = [L('초록', 'Green'), L('주황', 'Orange'), L('빨강', 'Red')];
 const CMP = ['=', '≠', '>', '≥', '<', '≤'];
 const BUTTONS = [L('없음', 'None'), L('왼쪽', 'Left'), L('가운데', 'Center'), L('오른쪽', 'Right'), L('위', 'Up'), L('아래', 'Down')];
