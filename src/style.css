@@ -618,3 +618,17 @@ html.in-project #app { height: 100vh; }
 .hit-var rect { fill: #fff; stroke: rgba(0,0,0,.35); }
 .hit-var text { font-size: 9px; font-weight: 700; fill: #111827; text-anchor: start; }
 .hit-var.empty text { fill: #9ca3af; }
+/* 마이 블록 만들기 창 */
+.mb-dialog { border: 1px solid var(--line, #d0d7de); border-radius: 10px; padding: 16px 18px; width: min(440px, 92vw); }
+.mb-dialog::backdrop { background: rgba(0, 0, 0, .3); }
+.mb-dialog h2 { margin: 0 0 6px; font-size: 1.05rem; }
+.mb-dialog h3 { margin: 12px 0 4px; font-size: .95rem; }
+.mb-row { display: flex; align-items: center; margin-top: 10px; }
+.mb-row > span { width: 48px; flex: none; font-weight: 700; font-size: 13px; }
+.mb-row .input { flex: 1; min-width: 0; }
+.mb-params { width: 100%; }
+.mb-params .input { width: 100%; }
+.mb-err { margin: 10px 0 0; }
+.mb-btns { display: flex; justify-content: flex-end; margin-top: 14px; }
+.mb-btns > * + * { margin-left: 8px; }
+.mb-make { margin-top: 10px; }

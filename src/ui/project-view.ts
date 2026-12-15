@@ -14,6 +14,8 @@ import { add, h, put } from './dom';
 import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
 import { modePopover, portPopover, valuePopover, varPopover } from './popover';
+import { myBlockDialog } from './myblock-dialog';
+import { makeMyBlock, planMyBlock } from '../ev3file/myblock';
 import { portPanel } from './port-panel';
 import { saveProject, setParam } from '../ev3file/save';
 import { L } from '../i18n';
@@ -542,6 +544,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       info.mode ? h('div', { class: 'd-mode' }, info.mode) : null,
       info.why ? h('p', { class: 'warn' }, info.why) : null,
       h('p', { class: 'd-sum' }, summary(b, mine)),
+      b.tag !== 'StartBlock' && info.supported ? mbBtn([b]) : null,
       ins.length ? h('h3', {}, L('설정 값', 'Settings')) : null,
       ins.length ? h('table', { class: 'ptable' }, ...ins.map((p) => {
         const t = b.terms.find((x) => x.param && x.id === p.id);
@@ -611,6 +614,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       },
       onMove: (n, dx, dy) => edit(() => moveNode(proj, current!, n, dx, dy)),
       onMoveMany: (ns, dx, dy) => many(ns.map((n) => n.id), (n) => moveNode(proj, current!, n, dx, dy)),
+      onMulti: (ns) => { if (ns.length) showMulti(ns); },
       onDeleteMany: (ns) => many(ns.filter((n) => !(n.kind === 'block' && n.tag === 'StartBlock')).map((n) => n.id), (n) => deleteNode(proj, current!, n)),
       onCutWire: (id, rear) => edit(() => cutWire(proj, current!, id, rear)),
       onSnapPrev: (n) => {
@@ -694,6 +698,38 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     return sel;
   }
 
+  /** 고른 블록들을 마이 블록으로 — 이름 · 칸 이름 창 */
+  function makeMb(ns: Node[]) {
+    const e = current;
+    if (!e?.program) return;
+    let plan;
+    try {
+      plan = planMyBlock(e, ns);
+    } catch (err) {
+      say((err as Error).message);
+      return;
+    }
+    const count = plan.chain.length;
+    myBlockDialog(count, plan.params, proj.programs.map((x) => x.name), (name, names) => {
+      const file = makeMyBlock(proj, e, ns, name, names);
+      window.removeEventListener('beforeunload', guard);
+      say(L(`마이 블록 '${file.replace(/\.ev3p$/, '')}' 을 만들었어요 — 팔레트 '내 블록' 탭에도 있어요`, `Created My Block '${file.replace(/\.ev3p$/, '')}' — it's also in the My Blocks palette tab`));
+      if (opts.reopen) opts.reopen(e.file);
+    });
+  }
+  const mbBtn = (ns: Node[]) => h('button', { type: 'button', class: 'btn btn-sm mb-make', title: L('고른 블록을 새 마이 블록 하나로 묶어요', 'Group the selected blocks into a new My Block'), onclick: () => makeMb(ns) }, L('🧩 마이 블록 만들기', '🧩 Create My Block'));
+
+  /** 여러 개 골랐을 때 오른쪽 칸 */
+  function showMulti(ns: Node[]) {
+    const n = ns.filter((x) => !(x.kind === 'block' && x.tag === 'PairedConfigurableMethodCall')).length;
+    put(detail,
+      h('h2', {}, L(`${n}개 골랐어요`, `${n} selected`)),
+      ns.some((x) => x.kind === 'loop' || x.kind === 'switch') ? h('p', { class: 'hint' }, L('반복 · 스위치는 안의 블록까지 함께예요.', 'Loops and switches include the blocks inside them.')) : null,
+      h('p', { class: 'muted' }, L('실행 순서로 한 줄로 이어진 블록을 마이 블록 하나로 묶을 수 있어요. 끌면 함께 옮겨지고, Delete 키로 함께 지워요.', 'Blocks linked in one line of run order can be grouped into a My Block. Drag to move them together, or press Delete to delete them.')),
+      mbBtn(ns),
+    );
+  }
+
   /** 블록 위 칸을 눌렀을 때 — 그 자리에 작은 창 */
   function slot(b: BlockNode, what: SlotHit, at: DOMRect) {
     if (!current?.program) return;
@@ -730,6 +766,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       h('div', { class: 'd-head' }, h('span', { class: 'chip', style: `background:${FAMILY_COLOR.FlowControl}` }, L('흐름', 'Flow'))),
       h('h2', {}, L(`반복${n.interrupt ? ' ' + n.interrupt : ''}`, `Loop${n.interrupt ? ' ' + n.interrupt : ''}`)),
       loopNameRow(n),
+      mbBtn([n]),
       h('p', { class: 'muted' }, L('끝 조건은 루프 오른쪽 끝 블록을 눌러 바꿔요.', 'Change the exit condition by clicking the block at the right end of the loop.')),
       h('h3', {}, L('안에 블록 넣기', 'Add blocks inside')),
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => insert({ loopStart: n }, L('루프 안 맨 앞에 넣을 블록', 'Block to add at the start of the loop')) }, L('＋ 루프 안 맨 앞에', '＋ At start of loop')),
