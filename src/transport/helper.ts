@@ -177,21 +177,42 @@ async function adopt(ws: WebSocket, hello: Json): Promise<Transport | null> {
  */
 export async function resumeHelper(): Promise<Transport | null> {
   if (!isMac() || typeof WebSocket === 'undefined') return null;
-  const ws = await openSocket(800);
-  if (!ws) return null;
-  try {
-    const hello = await nextJson(ws, 'hello', 1500);
-    if (!hello.brick || hello.busy) {
+  // 새로 고친 직후엔 도우미가 앞 페이지가 떠난 것을 아직 모를 수 있어(busy) 몇 번 다시 봄
+  for (let i = 0; i < 6; i++) {
+    const ws = await openSocket(800);
+    if (!ws) return null; // 도우미가 꺼져 있음 — 조용히
+    try {
+      const hello = await nextJson(ws, 'hello', 1500);
+      const b = hello.brick as { name?: string } | null | undefined;
+      if (i === 0) log(`이어받기 확인: 도우미 ${String(hello.version ?? '?')} · 붙잡은 브릭 ${b ? b.name ?? '?' : '없음'}${hello.busy ? ' · 다른 탭이 쓰는 중' : ''}`);
+      if (!('brick' in hello)) {
+        log('이어받기는 도우미 1.0.1 부터 돼요 — 도우미를 새로 내려받아 바꿔 주세요', true);
+        ws.close();
+        return null;
+      }
+      if (!b) {
+        ws.close();
+        return null;
+      }
+      if (hello.busy) {
+        ws.close();
+        await new Promise((r) => setTimeout(r, 500));
+        continue;
+      }
+      const t = await adopt(ws, hello);
+      if (!t) {
+        log('이어받지 못함 — 도우미가 브릭 연결을 이미 놓았어요', true);
+        ws.close();
+      }
+      return t;
+    } catch (e) {
+      log(`이어받기 실패: ${(e as Error).message}`, true);
       ws.close();
       return null;
     }
-    const t = await adopt(ws, hello);
-    if (!t) ws.close();
-    return t;
-  } catch {
-    ws.close();
-    return null;
   }
+  log('이어받지 못함 — 다른 탭이 브릭을 쓰고 있어요', true);
+  return null;
 }
 
 export function helperTransport(ws: WebSocket): Transport {
