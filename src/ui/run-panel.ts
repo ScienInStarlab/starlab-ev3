@@ -25,6 +25,8 @@ export interface RunPanelOptions {
   goTo(p: Problem): void;
   /** 오류가 바뀜(화면의 빨간 표시) */
   onProblems(ps: Problem[]): void;
+  /** 브릭에 보내기 전 — 프로젝트 · 프로그램 이름이 영어인지(아니면 영어 이름을 물어 바꿈). false = 이번엔 멈춤 */
+  checkNames?(): boolean;
 }
 
 export interface RunPanel {
@@ -116,6 +118,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
       o.toast(L('내 블록은 그것을 쓰는 프로그램 안에서 실행돼요.', 'My Blocks run inside the programs that use them.'));
       return;
     }
+    if (o.checkNames && !o.checkNames()) return;
     const part = onlyStart && e.program.root.nodes.filter((x) => x.kind === 'block' && x.tag === 'StartBlock').length > 1 ? L(' (누른 시작 블록만)', ' (this Start block only)') : '';
     busy = true;
     refresh();

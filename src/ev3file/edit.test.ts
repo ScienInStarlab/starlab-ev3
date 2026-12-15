@@ -128,11 +128,12 @@ describe('새 프로젝트에서 고치기', () => {
 
   it('새 프로그램 넣기 — 프로젝트 목록에도', () => {
     const proj = newProject();
-    const e = addProgram(proj, '라인 따라가기');
-    expect(proj.programs.map((p) => p.name)).toEqual(['Program', '라인 따라가기']);
-    expect(new TextDecoder().decode(proj.files.get('Project.lvprojx')!)).toContain('StoragePath="라인 따라가기.ev3p"');
+    const e = addProgram(proj, 'Line Follow');
+    expect(proj.programs.map((p) => p.name)).toEqual(['Program', 'Line Follow']);
+    expect(new TextDecoder().decode(proj.files.get('Project.lvprojx')!)).toContain('StoragePath="Line Follow.ev3p"');
     check(proj, e);
-    expect(() => addProgram(proj, '라인 따라가기')).toThrow();
+    expect(() => addProgram(proj, 'Line Follow')).toThrow();
+    expect(() => addProgram(proj, '라인 따라가기')).toThrow('영어');
   });
 });
 

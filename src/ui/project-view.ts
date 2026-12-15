@@ -5,7 +5,7 @@ import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type Su
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
 import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, insertLoose, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
-import { addProgram, renameProgram, renameProject } from '../ev3file/template';
+import { addProgram, ev3NameOk, renameProgram, renameProject } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
 import type { Support } from '../support';
@@ -235,6 +235,50 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     markProblems();
   };
   const run = runPanel({
+    checkNames: () => {
+      const e = current;
+      if (!e) return true;
+      /** 영어 이름 물어보기 — 취소면 null */
+      const ask = (what: 'project' | 'program', now: string): string | null => {
+        let v = now.replace(/[^A-Za-z0-9 _\-.()]/g, '').trim() || (what === 'project' ? 'My Project' : 'Program');
+        for (;;) {
+          const msg = what === 'project'
+            ? L(`프로젝트 이름 '${now}' 은 EV3 브릭에서 실행되지 않아요. 영어 이름을 넣어 주세요 (영문 · 숫자 · 띄어쓰기 · _ - . ( ), 32자까지)`, `The project name '${now}' can't run on the EV3 brick. Please enter an English name (letters, numbers, spaces, _ - . ( ), up to 32 characters)`)
+            : L(`프로그램 이름 '${now}' 은 EV3 브릭에서 실행되지 않아요. 영어 이름을 넣어 주세요 (영문 · 숫자 · 띄어쓰기 · _ - . ( ), 32자까지)`, `The program name '${now}' can't run on the EV3 brick. Please enter an English name (letters, numbers, spaces, _ - . ( ), up to 32 characters)`);
+          const r = prompt(msg, v);
+          if (r === null) return null;
+          if (ev3NameOk(r)) return r.trim();
+          v = r;
+        }
+      };
+      let go = e.file;
+      let changed = false;
+      try {
+        if (!ev3NameOk(proj.title)) {
+          const n = ask('project', proj.title);
+          if (n === null) return false;
+          renameProject(proj, n);
+          changed = true;
+        }
+        if (!e.myBlock && !ev3NameOk(e.name)) {
+          const n = ask('program', e.name);
+          if (n === null) return false;
+          go = renameProgram(proj, e, n).file;
+          changed = true;
+        }
+      } catch (err) {
+        say((err as Error).message);
+        return false;
+      }
+      if (changed) {
+        // 이름이 바뀌면 화면을 새로 그림 — 한 번 더 누르면 실행
+        window.removeEventListener('beforeunload', guard);
+        if (opts.reopen) opts.reopen(go);
+        say(L('영어 이름으로 바꿨어요 — 다시 눌러 실행해 주세요', 'Renamed to English — click again to run'));
+        return false;
+      }
+      return true;
+    },
     proj,
     support: opts.support,
     toast: opts.toast ?? ((m) => alert(m)),

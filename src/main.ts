@@ -65,7 +65,7 @@ function showProject(proj: Ev3Project, start?: string) {
 
 const actions = {
   openFile: () => pickFile(openFile),
-  newProject: () => showProject(newProject(L('새 프로젝트', 'New project'))),
+  newProject: () => showProject(newProject()),
   connect: () => show(brickView({ support, onBack: goHome, toast })),
 };
 
