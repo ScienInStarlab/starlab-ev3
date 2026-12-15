@@ -84,7 +84,7 @@ function connectPanel(o: BrickViewOptions): HTMLElement {
       card('bt', '블루투스', o.support.serial, '이 브라우저는 블루투스 연결(Web Serial)을 지원하지 않아요. 크롬이나 엣지를 쓰세요.', [
         h('span', {}, '브릭에서 ', h('b', {}, '설정(렌치) › Bluetooth'), ' 를 켜고 ', h('b', {}, 'Visibility'), ' 도 켜요.'),
         h('span', {}, h('b', {}, '처음 한 번만:'), ' 컴퓨터의 블루투스 설정에서 브릭(이름 EV3 등)을 연결해요. 브릭 화면에 연결 확인이 뜨면 가운데 단추, 암호를 물으면 ', h('b', {}, '1234'), '.'),
-        h('span', {}, '아래 단추를 누르고, 포트 목록에서 브릭 이름이 든 포트(맥: ', h('code', {}, 'EV3-SerialPort'), ' 등)를 골라요.'),
+        h('span', {}, '아래 단추를 누르고, 목록에서 브릭 이름이 든 항목(예: ', h('code', {}, 'EV3'), ' · ', h('code', {}, 'cu.EV3-SerialPort'), ')을 골라요. 연결을 맺는 데 몇 초 걸릴 수 있어요.'),
       ]),
     ),
     h('p', { class: 'small' }, simLink),

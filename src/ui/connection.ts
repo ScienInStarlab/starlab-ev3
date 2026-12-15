@@ -4,7 +4,7 @@ import { connectUsb } from '../transport/hid';
 import { connectBluetooth } from '../transport/serial';
 import { simTransport } from '../transport/sim';
 import { log, setDrop } from '../transport/log';
-import type { Transport, TransportKind } from '../transport/types';
+import { TransportError, type Transport, type TransportKind } from '../transport/types';
 
 let current: Brick | null = null;
 const listeners = new Set<(b: Brick | null) => void>();
@@ -33,15 +33,44 @@ export async function connect(kind: TransportKind): Promise<Brick> {
     set(null);
   };
   try {
-    const info = await b.info(); // 정말 EV3 인지 한 번 물어봄
+    const info = await hello(b, kind); // 정말 EV3 인지 한 번 물어봄
     log(`${KIND_KO[kind]} 연결됨 · ${info.name} · 배터리 ${info.battery}%`);
   } catch (e) {
     log(`${KIND_KO[kind]} 연결 실패: ${(e as Error).message}`, true);
     await t.close();
+    if (kind === 'bt' && e instanceof TransportError && /시간 초과/.test(e.message)) {
+      throw new TransportError(
+        '블루투스 포트는 열렸는데 브릭이 대답하지 않아요. 브릭 화면 위쪽에 블루투스 표시(<>)가 있는지 보고, ' +
+          '브릭을 껐다 켠 뒤 다시 해 보세요. 포트 목록에 브릭 이름이 든 항목이 둘이면(예: POP 과 cu.POP-SerialPort) 다른 쪽도 골라 보세요.',
+      );
+    }
     throw e;
   }
   set(b);
   return b;
+}
+
+/**
+ * 첫 인사 — 블루투스는 포트가 열린 직후 브릭과의 링크를 맺는 몇 초 동안 보낸 말이 사라지기도 해서
+ * 조금 기다렸다가 몇 번 다시 물음(USB · 가상 브릭은 한 번).
+ */
+async function hello(b: Brick, kind: TransportKind) {
+  if (kind !== 'bt') return b.info();
+  await new Promise((r) => setTimeout(r, 800));
+  const waits = [3000, 4000, 6000, 8000];
+  let last: unknown;
+  for (let i = 0; i < waits.length; i++) {
+    try {
+      const info = await b.info(waits[i]);
+      if (i) log(`블루투스 첫 응답 (${i + 1}번째 물음)`);
+      return info;
+    } catch (e) {
+      last = e;
+      if (!(e instanceof TransportError) || !/시간 초과/.test(e.message)) throw e;
+      log(`블루투스 응답 기다림 ${i + 1}/${waits.length}`, true);
+    }
+  }
+  throw last;
 }
 
 /** why 가 있으면 저절로 끊은 것(이유를 남김), 없으면 사용자가 끊음 */
