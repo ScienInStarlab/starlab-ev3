@@ -4,7 +4,7 @@ import { paramViews, summary } from '../blocks/format';
 import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
-import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, insertLoose, lastInChain, moveNode, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
+import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, insertLoose, lastInChain, moveNode, myBlockParams, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
 import { addProgram, addVariable, ev3NameOk, renameProgram, renameProject, varNamesOf, varTypeOfVix } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
@@ -15,7 +15,8 @@ import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
 import { modePopover, portPopover, valuePopover, varPopover } from './popover';
 import { myBlockDialog } from './myblock-dialog';
-import { makeMyBlock, planMyBlock } from '../ev3file/myblock';
+import { PARAM_TYPES, addMyBlockParam, makeMyBlock, planMyBlock, removeMyBlockParam } from '../ev3file/myblock';
+import { paramTypeLabel } from './myblock-dialog';
 import { portPanel } from './port-panel';
 import { saveProject, setParam } from '../ev3file/save';
 import { L } from '../i18n';
@@ -524,8 +525,56 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     put(detail, 
       h('h2', {}, e.myBlock ? L('내 블록', 'My Block') : L('프로그램', 'Program')),
       h('p', { class: 'muted' }, L('블록을 누르면 설정 값이 여기에 나와요. 내 블록은 두 번 누르면 열려요.', 'Click a block to see its settings here. Double-click a My Block to open it.')),
+      e.myBlock ? mbParamsBox(e) : null,
       statBox(st, L('이 프로그램 지원률', 'Program support')),
       h('p', { class: 'hint' }, L('블록 옮기기: 위쪽 진한 색 띠를 끌기(반복은 왼쪽 횟수 블록의 띠나 위 테두리) · 여러 개 고르기: 빈 곳을 끌기(Delete 로 지우기) · 화면 움직이기: Ctrl + 끌기 또는 스크롤 · 확대: ⌘/Ctrl + 스크롤 · 한눈에: 맞춤', 'Move a block: drag its dark top strip (for loops, the strip of the left count block or the top border) · Select several: drag on empty space (Delete removes them) · Pan: Ctrl + drag or scroll · Zoom: ⌘/Ctrl + scroll · Fit: Fit')),
+    );
+  }
+
+  /** 내 블록 칸(입력 · 출력) 목록 · 넣기 · 빼기 */
+  function mbParamsBox(e: ProgramEntry): HTMLElement {
+    let ps: ReturnType<typeof myBlockParams> = [];
+    try { ps = myBlockParams(proj, e.file); } catch { /* 정의 없음 */ }
+    const after = (msg: string) => {
+      window.removeEventListener('beforeunload', guard);
+      say(msg);
+      if (opts.reopen) opts.reopen(e.file);
+    };
+    const nameInp = h('input', { type: 'text', class: 'input input-sm', placeholder: L('칸 이름', 'Name'), maxlength: '30', 'aria-label': L('새 칸 이름', 'New parameter name') }) as HTMLInputElement;
+    const dirSel = h('select', { class: 'input input-sm', 'aria-label': L('입력 · 출력', 'Input or output') },
+      h('option', { value: 'in' }, L('입력', 'Input')), h('option', { value: 'out' }, L('출력', 'Output'))) as HTMLSelectElement;
+    const typeSel = h('select', { class: 'input input-sm', 'aria-label': L('종류', 'Type') },
+      ...PARAM_TYPES.map((t) => h('option', { value: t }, paramTypeLabel(t)))) as HTMLSelectElement;
+    const add = () => {
+      try {
+        addMyBlockParam(proj, e.file, { name: nameInp.value, dir: dirSel.value as 'in' | 'out', type: typeSel.value });
+        after(L(`'${nameInp.value.trim()}' 칸을 넣었어요 — 안에 생긴 칸 블록을 와이어로 이어 쓰세요`, `Added '${nameInp.value.trim()}' — wire up the new parameter block inside`));
+      } catch (err) {
+        say((err as Error).message);
+      }
+    };
+    nameInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') add(); ev.stopPropagation(); });
+    return h('div', { class: 'mb-pbox' },
+      h('h3', {}, L('칸 (입력 · 출력)', 'Parameters (inputs · outputs)')),
+      ps.length
+        ? h('table', { class: 'ptable' }, ...ps.map((q) => h('tr', {},
+            h('th', {}, q.dir === 'Input' ? L('입력', 'Input') : L('출력', 'Output')),
+            h('td', {}, q.name),
+            h('td', { class: 'muted' }, paramTypeLabel(q.type || 'Single')),
+            h('td', {}, h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('이 칸 삭제', 'Delete this parameter'), onclick: () => {
+              if (!confirm(L(`'${q.name}' 칸을 삭제할까요? 이 마이 블록을 쓰는 블록에서도 그 칸과 이어진 와이어가 끊겨요.`, `Delete the parameter '${q.name}'? Wires connected to it in blocks that use this My Block will be cut.`))) return;
+              try {
+                removeMyBlockParam(proj, e.file, q.name);
+                after(L(`'${q.name}' 칸을 삭제했어요`, `Deleted '${q.name}'`));
+              } catch (err) {
+                say((err as Error).message);
+              }
+            } }, '✕')),
+          )))
+        : h('p', { class: 'muted small' }, L('아직 칸이 없어요.', 'No parameters yet.')),
+      h('div', { class: 'mb-padd' }, dirSel, typeSel, nameInp,
+        h('button', { type: 'button', class: 'btn btn-sm', onclick: add }, L('＋ 칸 추가', '＋ Add'))),
+      h('p', { class: 'hint' }, L('칸을 넣으면 마이 블록 안에 칸 블록이 생겨요 — 입력 칸은 값을 내보내고, 출력 칸은 값을 받아요. 이 마이 블록을 쓰는 블록에도 칸이 생겨요.', 'Adding a parameter creates a parameter block inside the My Block — an input sends its value out, an output takes a value in. Blocks that use this My Block get the new parameter too.')),
     );
   }
 
@@ -710,8 +759,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       return;
     }
     const count = plan.chain.length;
-    myBlockDialog(count, plan.params, proj.programs.map((x) => x.name), (name, names) => {
-      const file = makeMyBlock(proj, e, ns, name, names);
+    myBlockDialog(count, plan.params, proj.programs.map((x) => x.name), (name, names, extra) => {
+      const file = makeMyBlock(proj, e, ns, name, names, extra);
       window.removeEventListener('beforeunload', guard);
       say(L(`마이 블록 '${file.replace(/\.ev3p$/, '')}' 을 만들었어요 — 팔레트 '내 블록' 탭에도 있어요`, `Created My Block '${file.replace(/\.ev3p$/, '')}' — it's also in the My Blocks palette tab`));
       if (opts.reopen) opts.reopen(e.file);

@@ -632,3 +632,13 @@ html.in-project #app { height: 100vh; }
 .mb-btns { display: flex; justify-content: flex-end; margin-top: 14px; }
 .mb-btns > * + * { margin-left: 8px; }
 .mb-make { margin-top: 10px; }
+.mb-dialog { max-height: 90vh; overflow: auto; }
+.mb-addbtns { margin-top: 6px; }
+.mb-addbtns > * + * { margin-left: 6px; }
+.mb-dialog .mb-params td:last-child { width: 1%; }
+.mb-pbox { margin: 10px 0 14px; }
+.mb-pbox h3 { margin: 0 0 6px; font-size: .95rem; }
+.mb-pbox td:last-child { width: 1%; text-align: right; }
+.mb-padd { display: flex; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.mb-padd > * { margin: 0 6px 6px 0; }
+.mb-padd .input[type=text] { flex: 1; min-width: 90px; }
