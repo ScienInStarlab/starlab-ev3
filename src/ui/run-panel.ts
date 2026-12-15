@@ -8,6 +8,7 @@ import type { Support } from '../support';
 import type { TransportKind } from '../transport/types';
 import { brick, connect, onBrick } from './connection';
 import { h } from './dom';
+import { connFailBox } from './conn-fail';
 import { VirtualBrick } from '../sim/virtual-brick';
 
 export interface RunPanelOptions {
@@ -183,7 +184,10 @@ export function runPanel(o: RunPanelOptions): RunPanel {
         o.showDetail(h('p', { class: 'muted' }, '브릭을 연결했어요. ⬇ 다운로드 또는 ▶ 다운로드 후 실행을 누르세요.'));
       } catch (err) {
         const m = (err as Error).message || '연결하지 못했어요.';
-        if ((err as Error).name !== 'NotFoundError' && !/고르지 않았/.test(m)) o.toast(m);
+        if ((err as Error).name !== 'NotFoundError' && !/고르지 않았/.test(m)) {
+          o.toast(m);
+          o.showDetail(h('div', {}, connFailBox(m), connectRow(after)));
+        }
       }
     };
     usb.addEventListener('click', () => real('usb'));
