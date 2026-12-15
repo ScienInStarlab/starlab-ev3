@@ -32,10 +32,14 @@ function show(el: HTMLElement, wide = false) {
   main.append(el);
 }
 
+/** 알림 — 짧은 말은 5초 뒤 저절로, 긴 말(오류 안내 등)은 '확인'을 누를 때까지 남김 */
 function toast(msg: string) {
-  const t = h('div', { class: 'toast', role: 'alert' }, msg);
+  document.querySelectorAll('.toast').forEach((x) => x.remove());
+  const ok = h('button', { type: 'button', class: 'btn btn-sm toast-ok' }, '확인');
+  const t = h('div', { class: 'toast', role: 'alert' }, h('span', { class: 'toast-msg' }, msg), ok);
+  ok.addEventListener('click', () => t.remove());
   document.body.append(t);
-  setTimeout(() => t.remove(), 5000);
+  if (msg.length <= 40) setTimeout(() => t.remove(), 5000);
 }
 
 async function openFile(f: File) {

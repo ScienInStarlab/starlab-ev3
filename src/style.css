@@ -557,3 +557,10 @@ html.in-project #app { height: 100vh; }
 .name-row { display: flex; align-items: center; margin: 4px 0 10px; }
 .name-row > * + * { margin-left: 6px; }
 .name-row .input { flex: 1; min-width: 0; }
+.fail-box { border: 1px solid #f3b4b4; background: #fff5f5; border-radius: 8px; padding: 10px 12px; margin: 12px 0; }
+.fail-box p { margin: 6px 0; font-size: 13px; }
+.fail-log { max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 11px; background: #fff; border: 1px solid #eee; border-radius: 6px; padding: 6px 8px; margin: 6px 0 8px; }
+.toast { display: flex; align-items: center; }
+.toast-msg { flex: 1; min-width: 0; }
+.toast-ok { margin-left: 12px; flex: none; }
+.toast { max-width: min(900px, 92vw); }
