@@ -3,7 +3,7 @@ import { Brick, BrickError } from '../protocol/brick';
 import { connectUsb } from '../transport/hid';
 import { connectBluetooth } from '../transport/serial';
 import { chooseBrick } from './helper-ui';
-import { isMac } from '../transport/helper';
+import { isMac, resumeHelper } from '../transport/helper';
 import { simTransport } from '../transport/sim';
 import { log, setDrop } from '../transport/log';
 import { TransportError, type Transport, type TransportKind } from '../transport/types';
@@ -25,9 +25,9 @@ function set(b: Brick | null) {
   for (const fn of [...listeners]) fn(b);
 }
 
-export async function connect(kind: TransportKind): Promise<Brick> {
+export async function connect(kind: TransportKind, ready?: Transport): Promise<Brick> {
   await disconnect();
-  const t: Transport = kind === 'usb' ? await connectUsb() : kind === 'bt' ? await connectBluetooth(chooseBrick) : simTransport();
+  const t: Transport = ready ?? (kind === 'usb' ? await connectUsb() : kind === 'bt' ? await connectBluetooth(chooseBrick) : simTransport());
   const b = new Brick(t);
   t.onclose = () => {
     if (current !== b) return;
@@ -35,7 +35,8 @@ export async function connect(kind: TransportKind): Promise<Brick> {
     set(null);
   };
   try {
-    const info = await hello(b, kind); // 정말 EV3 인지 한 번 물어봄
+    // 정말 EV3 인지 한 번 물어봄 — 이어받은 연결은 이미 맺어진 것이라 바로
+    const info = ready ? await b.info() : await hello(b, kind);
     log(`${KIND_KO[kind]} 연결됨 · ${info.name} · 배터리 ${info.battery}%`);
   } catch (e) {
     log(`${KIND_KO[kind]} 연결 실패: ${(e as Error).message}`, true);
@@ -89,6 +90,21 @@ async function hello(b: Brick, kind: TransportKind) {
     }
   }
   throw last;
+}
+
+/** 페이지를 열 때 — 맥 연결 도우미가 붙잡아 둔 블루투스 연결이 있으면 저절로 이어받음 */
+export async function resume(): Promise<Brick | null> {
+  if (current) return null;
+  const t = await resumeHelper();
+  if (!t || current) {
+    await t?.close();
+    return null;
+  }
+  try {
+    return await connect('bt', t);
+  } catch {
+    return null;
+  }
 }
 
 /** why 가 있으면 저절로 끊은 것(이유를 남김), 없으면 사용자가 끊음 */

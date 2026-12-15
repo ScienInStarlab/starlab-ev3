@@ -12,7 +12,7 @@ export const HELPER_URL = `ws://127.0.0.1:${HELPER_PORT}`;
 /** 도우미가 꺼져 있으면 이 주소로 켜 봄(도우미 Info.plist 의 CFBundleURLSchemes) */
 export const HELPER_SCHEME = 'starlab-ev3://start';
 /** 내려받기 — GitHub Releases */
-export const HELPER_VERSION = '1.0.0';
+export const HELPER_VERSION = '1.0.1';
 export const HELPER_DOWNLOAD = `https://github.com/ScienInStarlab/starlab-ev3/releases/download/helper-mac-${HELPER_VERSION}/STARLAB-EV3-Bridge-mac.zip`;
 
 export interface HelperDevice {
@@ -121,6 +121,9 @@ export async function connectHelper(choose: (devs: HelperDevice[], last: string 
   try {
     const hello = await nextJson(ws, 'hello', 3000);
     log(`연결 도우미 ${String(hello.version ?? '?')}`);
+    // 도우미가 브릭 연결을 붙잡고 있으면(새로 고침 · 다른 탭) 그대로 이어받음
+    const held = await adopt(ws, hello);
+    if (held) return held;
     ws.send(JSON.stringify({ op: 'list' }));
     const list = ((await nextJson(ws, 'list', 5000)).devices ?? []) as HelperDevice[];
     const ev3s = list.filter((d) => d.ev3);
@@ -154,6 +157,40 @@ export function launchHelper(): void {
     window.location.href = HELPER_SCHEME;
   } catch {
     /* 무시 */
+  }
+}
+
+/** 도우미가 붙잡고 있는 브릭 연결 이어받기 — 없으면 null */
+async function adopt(ws: WebSocket, hello: Json): Promise<Transport | null> {
+  const b = hello.brick as { name?: string } | null | undefined;
+  if (!b) return null;
+  ws.send(JSON.stringify({ op: 'adopt' }));
+  const r = await nextJson(ws, 'adopt', 3000);
+  if (!r.ok) return null;
+  log(`${String(r.name ?? b.name ?? '브릭')} 블루투스 연결을 이어받음 (도우미)`);
+  return helperTransport(ws);
+}
+
+/**
+ * 페이지를 열 때 — 도우미가 브릭 연결을 붙잡고 기다리는 중이면 저절로 이어받음.
+ * 도우미가 꺼져 있거나 · 붙잡은 브릭이 없거나 · 다른 탭이 쓰는 중이면 null(아무것도 바꾸지 않음).
+ */
+export async function resumeHelper(): Promise<Transport | null> {
+  if (!isMac() || typeof WebSocket === 'undefined') return null;
+  const ws = await openSocket(800);
+  if (!ws) return null;
+  try {
+    const hello = await nextJson(ws, 'hello', 1500);
+    if (!hello.brick || hello.busy) {
+      ws.close();
+      return null;
+    }
+    const t = await adopt(ws, hello);
+    if (!t) ws.close();
+    return t;
+  } catch {
+    ws.close();
+    return null;
   }
 }
 
