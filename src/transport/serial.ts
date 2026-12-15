@@ -72,7 +72,13 @@ export async function openWithRetry(port: SerialPort, tries = 3, gapMs = 1500): 
 export function serialTransport(port: SerialPort): Transport {
   const waiter = new Waiter();
   const framer = new Framer();
-  waiter.ontimeout = () => framer.reset();
+  let got = 0;
+  let sent = 0;
+  waiter.ontimeout = () => {
+    // 끊김 원인 찾기 — 보낸 것 · 받은 것 · 버린 것
+    log(`블루투스 기록: 보낸 메시지 ${sent}개 · 받은 바이트 ${got} · 맞추느라 버린 바이트 ${framer.dropped}`, got === 0);
+    framer.reset();
+  };
   let closed = false;
   let released = false;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -119,6 +125,7 @@ export function serialTransport(port: SerialPort): Transport {
     if (!w) throw new TransportError('포트에 쓸 수 없어요.');
     try {
       await w.write(msg);
+      sent++;
     } finally {
       w.releaseLock();
     }
@@ -134,7 +141,11 @@ export function serialTransport(port: SerialPort): Transport {
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
-          if (value) for (const m of framer.push(value)) waiter.deliver(m);
+          if (value) {
+            if (!got) log(`블루투스 첫 바이트 받음 (${value.length}바이트)`);
+            got += value.length;
+            for (const m of framer.push(value)) waiter.deliver(m);
+          }
         }
       } catch (e) {
         const err = e as Error;
