@@ -21,6 +21,13 @@ export async function connectBluetooth(): Promise<Transport> {
   const info = port.getInfo?.() ?? {};
   log(info.bluetoothServiceClassId ? `고른 포트: 블루투스 기기 (${String(info.bluetoothServiceClassId)})` : '고른 포트: 시리얼 포트(cu.…)');
   await openWithRetry(port);
+  // 맥의 cu.… 블루투스 포트는 '준비됨' 신호(DTR · RTS)가 켜져야 데이터가 흐르기도 함
+  try {
+    await port.setSignals?.({ dataTerminalReady: true, requestToSend: true });
+    log('준비 신호(DTR · RTS) 켬');
+  } catch (e) {
+    log(`준비 신호를 켜지 못함: ${(e as Error).message}`, true);
+  }
   log('블루투스 포트 열림 — 브릭에게 물어봄');
   return serialTransport(port);
 }

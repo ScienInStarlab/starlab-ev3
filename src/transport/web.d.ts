@@ -35,6 +35,7 @@ interface SerialPort extends EventTarget {
   open(o: { baudRate: number }): Promise<void>;
   close(): Promise<void>;
   getInfo(): SerialPortInfo;
+  setSignals?(s: { dataTerminalReady?: boolean; requestToSend?: boolean; break?: boolean }): Promise<void>;
 }
 interface Serial extends EventTarget {
   requestPort(o?: { filters?: SerialPortInfo[]; allowedBluetoothServiceClassIds?: (number | string)[] }): Promise<SerialPort>;
