@@ -264,3 +264,44 @@ export function registerMyBlock(proj: Ev3Project, file: string, ev3p: string, mb
   proj.programs = re.programs;
   proj.dirty = true;
 }
+
+/**
+ * 그림(.rgf) · 소리(.rsf) 파일을 프로젝트에 넣음 — EV3 Lab 처럼 Project.lvprojx 에도 적음.
+ * 같은 이름(대소문자 무시)이 이미 있으면 그대로 두고 그 이름을 돌려줌.
+ */
+export function addMediaFile(proj: Ev3Project, fileName: string, bytes: Uint8Array): string {
+  if (!/^[^\\/:*?"<>|]+\.(rgf|rsf)$/i.test(fileName)) throw new Error(L('그림(.rgf) · 소리(.rsf) 파일만 넣을 수 있어요', 'Only image (.rgf) and sound (.rsf) files can be added'));
+  const had = [...proj.files.keys()].find((k) => k.toLowerCase() === fileName.toLowerCase());
+  if (had) return had;
+  const lv = proj.files.get('Project.lvprojx');
+  if (lv) {
+    let t = dec.decode(lv);
+    const nl = t.includes('\r\n') ? '\r\n' : '\n';
+    const extLine = `<DefinitionReference DocumentTypeIdentifier="NationalInstruments.ExternalFileSupport.Modeling.ExternalFileType" Name="${escAttr(escapeName(fileName))}" Bindings="Envoy,DefinitionReference,EmbeddedReference,ProjectItemDragDropDefaultService" />`;
+    const refs = [...t.matchAll(/^([ \t]*)<(?:SourceFileReference|DefinitionReference) [^>]*\/>/gm)];
+    if (refs.length) {
+      const last = refs[refs.length - 1];
+      const at = last.index! + last[0].length;
+      t = t.slice(0, at) + nl + last[1] + extLine + t.slice(at);
+    } else {
+      const at = t.indexOf('</Target>');
+      if (at >= 0) {
+        let s0 = at;
+        while (s0 > 0 && /[ \t]/.test(t[s0 - 1])) s0--;
+        const ind = t.slice(s0, at) + '    ';
+        t = t.slice(0, s0) + ind + extLine + nl + t.slice(s0);
+      }
+    }
+    const end = t.lastIndexOf('</SourceFile>');
+    if (end >= 0) {
+      const ns = `    <Namespace Name="${escAttr(escapeName(fileName))}">${nl}        <ExternalFile xmlns="http://www.ni.com/ExternalFile.xsd">${nl}            <RelativeStoragePath>${escAttr(fileName)}</RelativeStoragePath>${nl}            <StoragePath />${nl}        </ExternalFile>${nl}    </Namespace>${nl}`;
+      t = t.slice(0, end) + ns + t.slice(end);
+    }
+    proj.files.set('Project.lvprojx', enc.encode(t));
+  }
+  proj.files.set(fileName, bytes);
+  if (/\.rsf$/i.test(fileName)) proj.sounds.push(fileName);
+  else proj.images.push(fileName);
+  proj.dirty = true;
+  return fileName;
+}

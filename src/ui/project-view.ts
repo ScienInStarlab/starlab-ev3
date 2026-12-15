@@ -5,7 +5,7 @@ import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type Su
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
 import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, insertLoose, lastInChain, moveNode, myBlockParams, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
-import { addProgram, addVariable, ev3NameOk, renameProgram, renameProject, varNamesOf, varTypeOfVix } from '../ev3file/template';
+import { addMediaFile, addProgram, addVariable, ev3NameOk, renameProgram, renameProject, varNamesOf, varTypeOfVix } from '../ev3file/template';
 import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
 import type { Support } from '../support';
@@ -13,7 +13,10 @@ import { diagramView, showCase, type DiagramView, FAMILY_COLOR, type SlotHit } f
 import { add, h, put } from './dom';
 import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
-import { modePopover, portPopover, valuePopover, varPopover } from './popover';
+import { modePopover, popover, portPopover, valuePopover, varPopover } from './popover';
+import { importButton, importGuide, mediaKindFor, mediaPicker } from './media-picker';
+import { mediaFind, mediaList, type MediaKind } from '../media/library';
+import { rgfCanvas } from '../media/preview';
 import { myBlockDialog } from './myblock-dialog';
 import { PARAM_TYPES, addMyBlockParam, makeMyBlock, moveMyBlockParam, planMyBlock, removeMyBlockParam } from '../ev3file/myblock';
 import { paramTypeLabel } from './myblock-dialog';
@@ -476,6 +479,25 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       h('ul', { class: 'list plain' }, ...proj.variables.map((v) => h('li', {}, h('span', {}, v.name), h('span', { class: 'muted' }, VAR_TYPE[v.type] ?? v.type))))));
   }
   refreshVars();
+  // 그림 · 소리 — 이 프로젝트 파일 + 보관함(EV3 Lab 에서 가져온 것) 수
+  const mediaBox = h('div', { class: 'media-box' });
+  function refreshMedia() {
+    void mediaList().then((lib) => {
+      const nI = lib.filter((x) => x.kind === 'rgf').length;
+      const nS = lib.filter((x) => x.kind === 'rsf').length;
+      put(mediaBox,
+        section(L('소리 파일', 'Sound files'), proj.sounds.length, h('ul', { class: 'list plain' }, ...proj.sounds.map((n) => h('li', {}, n))), false),
+        section(L('그림 파일', 'Image files'), proj.images.length, h('ul', { class: 'list plain' }, ...proj.images.map((n) => h('li', {}, n))), false),
+        h('div', { class: 'media-lib' },
+          h('p', { class: 'muted small' }, lib.length
+            ? L(`EV3 Lab 보관함: 그림 ${nI} · 소리 ${nS} — 화면 표시 · 소리 블록의 파일 칸을 누르면 골라요`, `EV3 Lab library: ${nI} images · ${nS} sounds — click the file slot of a Display or Sound block to pick`)
+            : L('EV3 Lab 그림 · 소리를 가져오면 화면 표시 · 소리 블록에서 골라 쓸 수 있어요', 'Import EV3 Lab images and sounds to pick them in Display and Sound blocks')),
+          importButton(refreshMedia, 'btn btn-sm btn-ghost'),
+          lib.length ? null : importGuide()),
+      );
+    });
+  }
+  refreshMedia();
   add(side, 
     h('div', { class: 'proj-head' },
       h('div', { class: 'proj-btns' },
@@ -514,8 +536,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     } }, L('＋ 새 프로그램', '＋ New program')),
     section(L('내 블록', 'My Blocks'), blocks.length, listOf(blocks)),
     varsBox,
-    section(L('소리 파일', 'Sound files'), proj.sounds.length, h('ul', { class: 'list plain' }, ...proj.sounds.map((n) => h('li', {}, n))), false),
-    section(L('그림 파일', 'Image files'), proj.images.length, h('ul', { class: 'list plain' }, ...proj.images.map((n) => h('li', {}, n))), false),
+    mediaBox,
     section(L('그 밖의 파일 (그대로 둠)', 'Other files (kept as is)'), proj.others.length, h('ul', { class: 'list plain' }, ...proj.others.map((n) => h('li', { class: 'muted' }, n))), false),
   );
 
@@ -529,6 +550,36 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       statBox(st, L('이 프로그램 지원률', 'Program support')),
       h('p', { class: 'hint' }, L('블록 옮기기: 위쪽 진한 색 띠를 끌기(반복은 왼쪽 횟수 블록의 띠나 위 테두리) · 여러 개 고르기: 빈 곳을 끌기(Delete 로 지우기) · 화면 움직이기: Ctrl + 끌기 또는 스크롤 · 확대: ⌘/Ctrl + 스크롤 · 한눈에: 맞춤', 'Move a block: drag its dark top strip (for loops, the strip of the left count block or the top border) · Select several: drag on empty space (Delete removes them) · Pan: Ctrl + drag or scroll · Zoom: ⌘/Ctrl + scroll · Fit: Fit')),
     );
+  }
+
+  /** 그림 · 소리 고르기 창 — 보관함에서 고르면 그 파일을 프로젝트에 넣고 칸에 이름 */
+  function openMedia(at: DOMRect, t: Term, kind: MediaKind, done: () => void) {
+    let close = () => {};
+    const body = mediaPicker(kind, t.value ?? '', {
+      projectFiles: (k) => (k === 'rgf' ? proj.images : proj.sounds).map((f) => ({ file: f, bytes: proj.files.get(f)! })).filter((x) => !!x.bytes),
+      pick: (name, item) => {
+        close();
+        edit(() => {
+          if (item) addMediaFile(proj, item.file, item.bytes);
+          setParam(proj, current!, t, name);
+        }, () => {
+          done();
+          refreshMedia();
+        });
+      },
+    });
+    close = popover(at, body, 'pop-media');
+  }
+  /** 오른쪽 칸의 그림 · 소리 칸 — 지금 것(그림 미리보기) + 고르기 */
+  function mediaField(b: BlockNode, t: Term, kind: MediaKind): HTMLElement {
+    const name = t.value ?? '';
+    const f = (kind === 'rgf' ? proj.images : proj.sounds).find((x) => x.replace(/\.(rgf|rsf)$/i, '').toLowerCase() === name.toLowerCase());
+    const bytes = f ? proj.files.get(f) : mediaFind(kind, name)?.bytes;
+    const btn = h('button', { type: 'button', class: 'btn btn-sm media-field', title: kind === 'rgf' ? L('그림 고르기', 'Pick an image') : L('소리 고르기', 'Pick a sound') },
+      kind === 'rgf' && bytes ? rgfCanvas(bytes, 0.35) : null, h('span', {}, name || '—'), h('span', { class: 'muted' }, ' ▾'));
+    btn.addEventListener('click', () => openMedia(btn.getBoundingClientRect(), t, kind, () => { redraw(b.id); }));
+    const warn = !f && name ? h('div', { class: 'hint' }, bytes ? L('고르면 프로젝트에 넣어요', 'Picking it adds it to the project') : L('이 프로젝트에 없는 파일이에요 — 브릭에서 나오지 않아요', 'This file is not in the project — it will not play on the brick')) : null;
+    return h('div', {}, btn, warn);
   }
 
   /** 내 블록 칸(입력 · 출력) 목록 · 넣기 · 빼기 */
@@ -614,7 +665,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       ins.length ? h('table', { class: 'ptable' }, ...ins.map((p) => {
         const t = b.terms.find((x) => x.param && x.id === p.id);
         const vty = info.def?.group === 'Variable' && t && t.id === 'name' ? varTypeOfVix(b.target) : null;
-        const ed = vty && t && current && !p.wired ? varSelect(b, t, vty) : t && current ? paramEditor(p, t, (v) => {
+        const mk = t && current ? mediaKindFor(b, t) : null;
+        const ed = mk && t ? mediaField(b, t, mk) : vty && t && current && !p.wired ? varSelect(b, t, vty) : t && current ? paramEditor(p, t, (v) => {
           setParam(proj, current!, t, v);
           dv?.refresh();
           showDirty();
@@ -822,6 +874,11 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     }
     if (what.kind === 'port') {
       if (!portPopover(at, t.value ?? '', set)) say(pv.wired ? L('와이어로 정하는 포트예요', 'This port is set by a wire') : L('이 포트는 바꿀 수 없어요', 'This port cannot be changed'));
+      return;
+    }
+    const mk = mediaKindFor(b, t);
+    if (mk) {
+      openMedia(at, t, mk, () => redraw(keep));
       return;
     }
     if (!valuePopover(at, pv, t, set)) say(pv.wired ? L('와이어로 받는 값이에요 — 오른쪽 칸에서 끊을 수 있어요', 'This value comes from a wire — you can cut it in the right panel') : L('이 값은 바꿀 수 없어요', 'This value cannot be changed'));
