@@ -6,7 +6,7 @@ import { compileProgram } from '../compiler/compile';
 import { layoutProgram } from '../model/layout';
 import type { BlockNode, LoopNode, Node } from '../model/types';
 import { connect, insertAfter, insertAt, lastInChain } from './edit';
-import { addMyBlockParam, makeMyBlock, planMyBlock, removeMyBlockParam } from './myblock';
+import { addMyBlockParam, makeMyBlock, moveMyBlockParam, planMyBlock, removeMyBlockParam } from './myblock';
 import { buildProject, readProject, type Ev3Project, type ProgramEntry } from './project';
 import { packBytes, setParam } from './save';
 import { Vm } from '../compiler/vm';
@@ -162,6 +162,23 @@ describe('마이 블록 만들기', () => {
     connect(proj, P(), call(), term(call(), 'Out2'), blk(P(), c2), term(blk(P(), c2), 'SentMessage'));
     expect(run()).toEqual([35, 35]);
     check(proj, file);
+    // 순서 바꾸기 — K 를 X 앞으로, Out2 를 Result 앞으로: 값 · 와이어 그대로
+    const order = () => call().terms.filter((t) => t.param && !t.canon.startsWith('Interrupts')).map((t) => t.canon);
+    expect(order()).toEqual(['X', 'K', 'Result', 'Out2']);
+    moveMyBlockParam(proj, file, 'K', -1);
+    moveMyBlockParam(proj, file, 'Out2', -1);
+    moveMyBlockParam(proj, file, 'K', -1); // 맨 앞이면 그대로
+    expect(order()).toEqual(['K', 'X', 'Out2', 'Result']);
+    expect(term(call(), 'K').value).toBe('7');
+    const mbx = new TextDecoder().decode(proj.files.get(file + '.mbxml')!);
+    expect(mbx.indexOf('Name="K"')).toBeLessThan(mbx.indexOf('Name="X"'));
+    const ev = new TextDecoder().decode(proj.files.get(file)!);
+    expect(ev).toMatch(/Name="K"[^>]*CallIndex="2"/);
+    expect(ev).toMatch(/Name="X"[^>]*CallIndex="3"/);
+    expect(ev).toMatch(/Name="Out2"[^>]*CallIndex="1"/);
+    expect(run()).toEqual([35, 35]);
+    check(proj, file);
+    check(proj, 'Program.ev3p');
     // K 빼기 → 곱하기 Y 는 원래 값 10
     removeMyBlockParam(proj, file, 'K');
     expect(call().terms.some((t) => t.canon === 'K')).toBe(false);

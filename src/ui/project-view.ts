@@ -15,7 +15,7 @@ import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
 import { modePopover, portPopover, valuePopover, varPopover } from './popover';
 import { myBlockDialog } from './myblock-dialog';
-import { PARAM_TYPES, addMyBlockParam, makeMyBlock, planMyBlock, removeMyBlockParam } from '../ev3file/myblock';
+import { PARAM_TYPES, addMyBlockParam, makeMyBlock, moveMyBlockParam, planMyBlock, removeMyBlockParam } from '../ev3file/myblock';
 import { paramTypeLabel } from './myblock-dialog';
 import { portPanel } from './port-panel';
 import { saveProject, setParam } from '../ev3file/save';
@@ -561,6 +561,22 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
             h('th', {}, q.dir === 'Input' ? L('입력', 'Input') : L('출력', 'Output')),
             h('td', {}, q.name),
             h('td', { class: 'muted' }, paramTypeLabel(q.type || 'Single')),
+            h('td', { class: 'mb-ord' }, ...([-1, 1] as const).map((dl) => {
+              const same = ps.filter((x) => x.dir === q.dir);
+              const k = same.indexOf(q);
+              return h('button', {
+                type: 'button', class: 'btn btn-sm btn-ghost', disabled: dl < 0 ? k === 0 : k === same.length - 1,
+                title: dl < 0 ? L('앞으로', 'Move up') : L('뒤로', 'Move down'),
+                onclick: () => {
+                  try {
+                    moveMyBlockParam(proj, e.file, q.name, dl);
+                    after(L(`'${q.name}' 칸 순서를 바꿨어요`, `Moved '${q.name}'`));
+                  } catch (err) {
+                    say((err as Error).message);
+                  }
+                },
+              }, dl < 0 ? '▲' : '▼');
+            })),
             h('td', {}, h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('이 칸 삭제', 'Delete this parameter'), onclick: () => {
               if (!confirm(L(`'${q.name}' 칸을 삭제할까요? 이 마이 블록을 쓰는 블록에서도 그 칸과 이어진 와이어가 끊겨요.`, `Delete the parameter '${q.name}'? Wires connected to it in blocks that use this My Block will be cut.`))) return;
               try {
@@ -574,7 +590,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         : h('p', { class: 'muted small' }, L('아직 칸이 없어요.', 'No parameters yet.')),
       h('div', { class: 'mb-padd' }, dirSel, typeSel, nameInp,
         h('button', { type: 'button', class: 'btn btn-sm', onclick: add }, L('＋ 칸 추가', '＋ Add'))),
-      h('p', { class: 'hint' }, L('칸을 넣으면 마이 블록 안에 칸 블록이 생겨요 — 입력 칸은 값을 내보내고, 출력 칸은 값을 받아요. 이 마이 블록을 쓰는 블록에도 칸이 생겨요.', 'Adding a parameter creates a parameter block inside the My Block — an input sends its value out, an output takes a value in. Blocks that use this My Block get the new parameter too.')),
+      h('p', { class: 'hint' }, L('▲▼ 로 칸 순서를 바꿔요(입력끼리 · 출력끼리). ', 'Use ▲▼ to reorder (inputs among inputs, outputs among outputs). ') + L('칸을 넣으면 마이 블록 안에 칸 블록이 생겨요 — 입력 칸은 값을 내보내고, 출력 칸은 값을 받아요. 이 마이 블록을 쓰는 블록에도 칸이 생겨요.', 'Adding a parameter creates a parameter block inside the My Block — an input sends its value out, an output takes a value in. Blocks that use this My Block get the new parameter too.')),
     );
   }
 
