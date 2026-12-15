@@ -13,7 +13,7 @@ export const HELPER_URL = `ws://127.0.0.1:${HELPER_PORT}`;
 /** 도우미가 꺼져 있으면 이 주소로 켜 봄(도우미 Info.plist 의 CFBundleURLSchemes) */
 export const HELPER_SCHEME = 'starlab-ev3://start';
 /** 내려받기 — GitHub Releases */
-export const HELPER_VERSION = '1.0.1';
+export const HELPER_VERSION = '1.0.2';
 export const HELPER_DOWNLOAD = `https://github.com/ScienInStarlab/starlab-ev3/releases/download/helper-mac-${HELPER_VERSION}/STARLAB-EV3-Bridge-mac.zip`;
 
 export interface HelperDevice {
@@ -45,7 +45,7 @@ export function isMac(ua = typeof navigator !== 'undefined' ? navigator.userAgen
 type Json = Record<string, unknown>;
 
 /** WebSocket 열기 — 안 열리면 null */
-function openSocket(ms: number): Promise<WebSocket | null> {
+export function openSocket(ms: number): Promise<WebSocket | null> {
   return new Promise((ok) => {
     let ws: WebSocket;
     try {

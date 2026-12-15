@@ -82,14 +82,17 @@ export async function mediaImport(files: Iterable<File>): Promise<{ rgf: number;
     const cat = path.length > 1 ? path[path.length - 2] : '';
     items.push({ kind, cat: cat === 'files' ? '' : cat, file: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
   }
-  if (items.length) {
-    await tx('readwrite', (s) => {
-      for (const it of items) s.put(it, key(it));
-    });
-    cache = null;
-    await mediaList();
-  }
+  if (items.length) await mediaPut(items);
   return { rgf: items.filter((x) => x.kind === 'rgf').length, rsf: items.filter((x) => x.kind === 'rsf').length };
+}
+
+/** 보관함에 넣기(같은 이름은 바꿈) */
+export async function mediaPut(items: MediaItem[]): Promise<void> {
+  await tx('readwrite', (s) => {
+    for (const it of items) s.put(it, key(it));
+  });
+  cache = null;
+  await mediaList();
 }
 
 /** 보관함 비우기 */
