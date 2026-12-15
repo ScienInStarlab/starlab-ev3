@@ -1027,7 +1027,7 @@ export function deleteNode(proj: Ev3Project, entry: ProgramEntry, n: Node): void
   pe.commit();
 }
 
-function safeWire(pe: ProgramEdit, d: Diagram, e: { node: string; term: string }, wire: string | null) {
+export function safeWire(pe: ProgramEdit, d: Diagram, e: { node: string; term: string }, wire: string | null) {
   if (wire === null && tunnelSide(pe, e.node, e.term)) return;
   try {
     pe.setWireAttr(e.node, e.term, d, wire);
@@ -1520,6 +1520,66 @@ export function changeMode(proj: Ev3Project, entry: ProgramEntry, b: BlockNode, 
   }
   straighten(pe, d, moved);
   pe.commit();
+}
+
+/**
+ * 내 블록 칸이 바뀐 뒤 — 이 프로그램에서 그 내 블록을 부르는 블록들을 새 칸으로 다시 만듦.
+ * 남은 칸의 값 · 와이어는 그대로, 없어진 칸의 와이어는 끊음. 바꾼 블록 수를 돌려줌.
+ */
+export function syncMyBlockCalls(proj: Ev3Project, entry: ProgramEntry, file: string): number {
+  if (!entry.program) return 0;
+  const params = myBlockParams(proj, file);
+  const def: StdBlockDef = {
+    vix: file, group: 'MyBlock', family: 'MyBlock' as StdBlockDef['family'], mode: 'MyBlock',
+    params: [{ name: INTR, type: 'Int32', dir: 'Input', default: '0' }, ...params],
+  };
+  let n = 0;
+  const done = new Set<string>();
+  for (;;) {
+    const pe = new ProgramEdit(proj, entry);
+    // 아직 칸이 맞지 않는 첫 블록
+    const want = def.params.map((q) => `${q.dir}:${q.name}:${q.type}`).join('|');
+    const b = [...pe.map.places.keys()].find((x): x is BlockNode => x.kind === 'block' && x.target === file && !done.has(x.id)
+      && x.terms.filter((t) => t.param).map((t) => `${t.dir === 'in' ? 'Input' : 'Output'}:${t.canon}:${t.type}`).join('|') !== want);
+    if (!b) return n;
+    done.add(b.id);
+    const d = pe.map.places.get(b)!.diagram;
+    const values: Record<string, string> = {};
+    const wires: Record<string, string> = {};
+    const dropped: { w: Wire; term: string }[] = [];
+    for (const t of b.terms) {
+      if (!t.param) continue;
+      const pd = def.params.find((x) => x.name === t.canon && (x.dir === 'Input') === (t.dir === 'in') && (x.type || 'Single') === t.type);
+      if (pd && t.value !== undefined && t.dir === 'in') values[pd.name] = t.value;
+      if (t.wire) {
+        const w = wireAt(d, b.id, t.id);
+        if (pd && w) wires[pd.name] = t.wire;
+        else if (w) dropped.push({ w, term: t.id });
+      }
+    }
+    const sIn = b.terms.find((t) => t.id === 'SequenceIn');
+    const sOut = b.terms.find((t) => t.id === 'SequenceOut');
+    const r = blockXml(def, { id: b.id, x: b.rect.x, y: b.rect.y, tag: b.tag, seqIn: sIn?.wire, seqOut: sOut?.wire, values, wires });
+    for (const { w, term } of dropped) {
+      const rest = endpoints(w).filter((e) => !(e.node === b.id && e.term === term));
+      if (rest.length <= 1) {
+        pe.ed.remove(pe.el(w));
+        for (const e of rest) safeWire(pe, d, e, null);
+      } else pe.ed.setAttr(pe.el(w), 'Joints', rawJoints(pe, d, rest));
+    }
+    pe.ed.replace(pe.el(b), r.lines);
+    const dw = r.w - b.rect.w;
+    const moved = new Set<string>([b.id]);
+    if (dw) {
+      const o = seqOutOf(b);
+      const w = o && wireAt(d, o.node, o.term);
+      const nx = w && endpoints(w).find((e) => !(e.node === o!.node && e.term === o!.term));
+      if (nx) shiftChain(pe, d, nx.node, dw, moved);
+    }
+    straighten(pe, d, moved);
+    pe.commit();
+    n++;
+  }
 }
 
 // ───────────────────────── 실행 순서 바꾸기(블록을 다른 자리로) ─────────────────────────

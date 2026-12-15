@@ -6,7 +6,7 @@ import { compileProgram } from '../compiler/compile';
 import { layoutProgram } from '../model/layout';
 import type { BlockNode, LoopNode, Node } from '../model/types';
 import { connect, insertAfter, insertAt, lastInChain } from './edit';
-import { makeMyBlock, planMyBlock } from './myblock';
+import { addMyBlockParam, makeMyBlock, planMyBlock, removeMyBlockParam } from './myblock';
 import { buildProject, readProject, type Ev3Project, type ProgramEntry } from './project';
 import { packBytes, setParam } from './save';
 import { Vm } from '../compiler/vm';
@@ -121,6 +121,54 @@ describe('마이 블록 만들기', () => {
     expect(run()).toEqual([{ brick: '', name: 'r', v: 50 }]);
     makeMyBlock(proj, e, [blk(e, b)], 'TimesTen');
     expect(run()).toEqual([{ brick: '', name: 'r', v: 50 }]);
+  });
+
+  it('칸 넣기 · 빼기 — 입력 · 출력 모두, 부르는 블록도 따라감', () => {
+    const proj = newProject();
+    const e = proj.programs[0];
+    const a = insertAfter(proj, e, lastInChain(e.program!)!, { kind: 'block', vix: 'Arithmetic_Add.vix' });
+    const b = insertAfter(proj, e, blk(e, a), { kind: 'block', vix: 'Arithmetic_Multiply.vix' });
+    const c = insertAfter(proj, e, blk(e, b), { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    const c2 = insertAfter(proj, e, blk(e, c), { kind: 'block', vix: 'SendMessageNumeric.vix' });
+    const val = (en: ProgramEntry, id: string, t: string, v: string) => setParam(proj, en, term(blk(en, id), t), v);
+    val(e, a, 'X', '2'); val(e, a, 'Y', '3'); val(e, b, 'Y', '10'); val(e, c, 'Message Title', 'r'); val(e, c2, 'Message Title', 'r2');
+    connect(proj, e, blk(e, a), term(blk(e, a), 'Result'), blk(e, b), term(blk(e, b), 'X'));
+    connect(proj, e, blk(e, b), term(blk(e, b), 'Result'), blk(e, c), term(blk(e, c), 'SentMessage'));
+    const run = () => {
+      const r = compileProgram(proj, 'Program.ev3p');
+      expect(r.errors.map((x) => x.text)).toEqual([]);
+      const vm = new Vm(r.rbf!);
+      vm.run(20000);
+      return vm.sent.map((m) => m.v);
+    };
+    // 만들 때 입력 칸 K 를 더 넣음
+    const file = makeMyBlock(proj, e, [blk(e, b)], 'Scale', undefined, [{ name: 'K', dir: 'in', type: 'Single' }]);
+    const P = () => proj.programs.find((x) => x.file === 'Program.ev3p')!;
+    const M = () => proj.programs.find((x) => x.file === file)!;
+    const call = () => mbCalls(P(), file)[0];
+    expect(call().terms.filter((t) => t.param).map((t) => t.canon)).toContain('K');
+    check(proj, file);
+    // 안에서 K → 곱하기 Y, 밖에서 K = 7 → 5 × 7
+    const acc = () => nodes(M()).find((n) => n.kind === 'block' && n.accessor === 'Input' && n.terms.some((t) => t.canon === 'K')) as BlockNode;
+    connect(proj, M(), acc(), term(acc(), 'K'), blk(M(), b), term(blk(M(), b), 'Y'));
+    setParam(proj, P(), term(call(), 'K'), '7');
+    expect(run()).toEqual([35, 0]);
+    // 출력 칸 Out2 — 안에서 곱하기 결과를 내보내고 밖에서 두 번째 메시지로
+    addMyBlockParam(proj, file, { name: 'Out2', dir: 'out', type: 'Single' });
+    expect(() => addMyBlockParam(proj, file, { name: 'k', dir: 'out', type: 'Single' })).toThrow('이미');
+    const oacc = () => nodes(M()).find((n) => n.kind === 'block' && n.accessor === 'Output' && n.terms.some((t) => t.canon === 'Out2')) as BlockNode;
+    connect(proj, M(), blk(M(), b), term(blk(M(), b), 'Result'), oacc(), term(oacc(), 'Out2'));
+    expect(term(call(), 'K').value).toBe('7');
+    connect(proj, P(), call(), term(call(), 'Out2'), blk(P(), c2), term(blk(P(), c2), 'SentMessage'));
+    expect(run()).toEqual([35, 35]);
+    check(proj, file);
+    // K 빼기 → 곱하기 Y 는 원래 값 10
+    removeMyBlockParam(proj, file, 'K');
+    expect(call().terms.some((t) => t.canon === 'K')).toBe(false);
+    expect(new TextDecoder().decode(proj.files.get(file + '.mbxml')!)).not.toContain('Name="K"');
+    check(proj, file);
+    check(proj, 'Program.ev3p');
+    expect(run()).toEqual([50, 50]);
   });
 
   it('묶을 수 없는 것', () => {

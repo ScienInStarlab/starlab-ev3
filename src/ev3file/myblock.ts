@@ -6,9 +6,9 @@ import type { Diagram, Node } from '../model/types';
 import type { StdBlockDef, StdParamDef } from '../blocks/registry';
 import {
   EditError, INTR, ProgramEdit, ProgramMap, SEQ_T, TextEdit, blockXml, elemEnd, endpoints, escapeName, isStart,
-  rawJoints, seqInOf, seqInY, seqOutOf, shiftChain, straighten, wireAt,
+  myBlockParams, rawJoints, safeWire, seqInOf, seqInY, seqOutOf, shiftChain, straighten, syncMyBlockCalls, wireAt,
 } from './edit';
-import type { Ev3Project, ProgramEntry } from './project';
+import { buildProject, type Ev3Project, type ProgramEntry } from './project';
 import { escAttr } from './save';
 import { ev3NameCheck, registerMyBlock } from './template';
 import { parseXml } from './xml';
@@ -175,10 +175,14 @@ function checkNames(proj: Ev3Project, name: string, params: MbParam[]): string {
  * 고른 블록을 새 마이 블록으로 — names = 칸 이름(planMyBlock 의 params 차례, 비우면 처음 이름).
  * 새 마이 블록의 파일 이름을 돌려줌.
  */
-export function makeMyBlock(proj: Ev3Project, entry: ProgramEntry, picked: Node[], name: string, names?: string[]): string {
+export function makeMyBlock(proj: Ev3Project, entry: ProgramEntry, picked: Node[], name: string, names?: string[], extra: NewParam[] = []): string {
   const plan = planMyBlock(entry, picked);
   const params = plan.params.map((q, i) => ({ ...q, name: names?.[i] ?? q.name }));
   const file = checkNames(proj, name, params);
+  {
+    const taken = params.map((q) => q.name);
+    for (const q of extra) taken.push(checkParamName(q.name, taken));
+  }
   const pe = new ProgramEdit(proj, entry);
   const d = pe.map.places.get(plan.chain[0])?.diagram;
   if (!d) throw new EditError(L('고칠 자리를 찾지 못했어요', "Couldn't find the place to edit"));
@@ -347,6 +351,132 @@ ${inner.map((l) => '                ' + l).join('\n')}
 
   // 파일 넣기 — 마이 블록을 먼저 등록하고 원래 프로그램을 저장
   const outer = pe.ed.result();
-  registerMyBlock(proj, file, '﻿' + body, mbxml(params), entry.file, outer);
+  registerMyBlock(proj, file, '\ufeff' + body, mbxml(params), entry.file, outer);
+  for (const q of extra) addMyBlockParam(proj, file, q);
   return file;
+}
+
+// ───────────────────────── 칸 넣기 · 빼기(이미 있는 마이 블록) ─────────────────────────
+
+export interface NewParam {
+  name: string;
+  dir: 'in' | 'out';
+  /** Single · Boolean · String · Single[] · Boolean[] */
+  type: string;
+}
+
+export const PARAM_TYPES = ['Single', 'Boolean', 'String', 'Single[]', 'Boolean[]'];
+
+const txt = (proj: Ev3Project, f: string) => new TextDecoder().decode(proj.files.get(f)!).replace(/^\ufeff/, '');
+const put = (proj: Ev3Project, f: string, s: string) => proj.files.set(f, new TextEncoder().encode('\ufeff' + s));
+
+function checkParamName(n: string, taken: string[]): string {
+  const name = n.trim();
+  if (!name) throw new EditError(L('칸 이름을 넣어 주세요', 'Please enter a name for the parameter'));
+  if (/["<>&\\]/.test(name) || name.length > 30) throw new EditError(L(`칸 이름 '${name}' 에 쓸 수 없는 글자가 있어요 (" < > & \\ 빼고, 30자까지)`, `The parameter name '${name}' has characters that are not allowed (no " < > & \\, up to 30 characters)`));
+  if (/^(SequenceIn|SequenceOut)$/i.test(name) || name.startsWith('InterruptsToListenFor')) throw new EditError(L(`'${name}' 은 칸 이름으로 쓸 수 없어요`, `'${name}' can't be used as a parameter name`));
+  if (taken.some((t) => t.toLowerCase() === name.toLowerCase())) throw new EditError(L(`'${name}' 칸이 이미 있어요`, `There is already a parameter named '${name}'`));
+  return name;
+}
+
+/** 다시 읽고, 이 마이 블록을 부르는 모든 프로그램 · 마이 블록의 블록을 새 칸으로 */
+function afterParamChange(proj: Ev3Project, file: string): void {
+  const re = buildProject(proj.files, proj.fileName);
+  proj.programs = re.programs;
+  for (const e of proj.programs) {
+    if (e.file === file || !e.program) continue;
+    if (!txt(proj, e.file).includes(`Target="${escapeName(file)}"`)) continue;
+    syncMyBlockCalls(proj, e, file);
+  }
+  proj.dirty = true;
+}
+
+/** 마이 블록에 입력 · 출력 칸 하나 더 — 안에는 칸 블록(입력이면 값을 내놓는 칸, 출력이면 값을 받는 칸)이 생김 */
+export function addMyBlockParam(proj: Ev3Project, file: string, p: NewParam): void {
+  const entry = proj.programs.find((e) => e.file === file);
+  if (!entry?.program || !proj.files.has(file + '.mbxml')) throw new EditError(L('마이 블록을 찾지 못했어요', "Couldn't find the My Block"));
+  if (!PARAM_TYPES.includes(p.type)) throw new EditError(L('모르는 칸 종류예요', 'Unknown parameter type'));
+  const name = checkParamName(p.name, myBlockParams(proj, file).map((x) => x.name));
+  const isIn = p.dir === 'in';
+  const dv = DEF[p.type];
+  // .mbxml — 입력은 출력 칸들 앞에
+  let mb = txt(proj, file + '.mbxml');
+  const line = `<ParamInfo Name="${escAttr(name)}" DisplayName="${escAttr(name)}" Direction="${isIn ? 'Input' : 'Output'}" Identification="${ICON[p.type] ?? ICON.Single}" DataType="${escAttr(p.type)}"${isIn && dv !== undefined ? ` DefaultValue="${escAttr(dv)}"` : ''} />`;
+  const firstOut = isIn ? mb.search(/[ \t]*<ParamInfo\b[^>]*Direction="Output"/) : -1;
+  const at = firstOut >= 0 ? firstOut : mb.search(/[ \t]*<\/Block>/);
+  if (at < 0) throw new EditError(L('마이 블록 정의를 고칠 수 없어요', "Can't update the My Block definition"));
+  mb = mb.slice(0, at) + '        ' + line + '\n' + mb.slice(at);
+  put(proj, file + '.mbxml', mb);
+  // .ev3p — DataItem + 칸 블록
+  let x = txt(proj, file);
+  const dir = isIn ? 'Input' : 'Output';
+  let idx = isIn ? 1 : 0;
+  for (const m of x.matchAll(/<(?:\w*DataItem)\b[^>]*\bCallDirection="(\w+)"[^>]*\bCallIndex="(\d+)"/g)) if (m[1] === dir) idx = Math.max(idx, +m[2]);
+  const item = `<DataItem Name="${escAttr(escapeName(name))}" DataType="${escAttr(p.type)}" DefaultTerminalDirection="${isIn ? 'Output' : 'Input'}" CallUsage="None" CallDirection="${dir}" CallIndex="${idx + 1}" IsSelfSustaining="true"${dv !== undefined ? ` DefaultValue="${escAttr(dv)}"` : ''} />`;
+  const fp = x.search(/[ \t]*<FrontPanel\b/);
+  if (fp < 0) throw new EditError(L('마이 블록 파일을 고칠 수 없어요', "Can't update the My Block file"));
+  x = x.slice(0, fp) + '            ' + item + '\n' + x.slice(fp);
+  let nid = 0;
+  for (const m of x.matchAll(/\bId="n(\d+)"/g)) nid = Math.max(nid, +m[1]);
+  const rs = entry.program.root.nodes.filter((n) => n.kind !== 'comment').map((n) => n.rect);
+  const ax = rs.length ? Math.min(...rs.map((r) => r.x)) : 0;
+  const ay = rs.length ? Math.max(...rs.map((r) => r.y + r.h)) + 30 : 0;
+  const acc = [
+    `<ConfigurableMegaAccessor Id="n${nid + 1}" Bounds="${Math.round(ax)} ${Math.round(ay)} 49 91" Target="X3\\.Lib:ConfigurableMegaAccessor" AccessorType="${dir}">`,
+    `    <ConfigurableMethodTerminal${isIn ? '' : ` ConfiguredValue="${escAttr(dv ?? '0')}"`}>`,
+    `        <Terminal Id="${escAttr(escapeName(name))}" Direction="${isIn ? 'Output' : 'Input'}" DataType="${escAttr(p.type)}" Hotspot="0.5 1" Bounds="10 56 30 27" />`,
+    '    </ConfigurableMethodTerminal>',
+    '</ConfigurableMegaAccessor>',
+  ];
+  const root = x.search(/<BlockDiagram\b[^>]*Name="__RootDiagram__"/);
+  if (root < 0) throw new EditError(L('마이 블록 파일을 고칠 수 없어요', "Can't update the My Block file"));
+  const end = elemEnd(x, root);
+  let close = x.lastIndexOf('</BlockDiagram>', end);
+  while (close > 0 && /[ \t]/.test(x[close - 1])) close--;
+  x = x.slice(0, close) + acc.map((l) => '                ' + l).join('\n') + '\n' + x.slice(close);
+  put(proj, file, x);
+  afterParamChange(proj, file);
+}
+
+/** 마이 블록 칸 빼기 — 안의 칸 블록과 이어진 와이어, 부르는 블록의 그 칸도 */
+export function removeMyBlockParam(proj: Ev3Project, file: string, name: string): void {
+  const entry = proj.programs.find((e) => e.file === file);
+  if (!entry?.program || !proj.files.has(file + '.mbxml')) throw new EditError(L('마이 블록을 찾지 못했어요', "Couldn't find the My Block"));
+  const q = myBlockParams(proj, file).find((x) => x.name === name);
+  if (!q) throw new EditError(L(`'${name}' 칸이 없어요`, `There is no parameter named '${name}'`));
+  // 안: 칸 블록의 그 칸(와이어째)
+  const pe = new ProgramEdit(proj, entry);
+  for (const [n, pl] of pe.map.places) {
+    if (n.kind !== 'block' || !n.accessor) continue;
+    const t = n.terms.find((x) => x.param && x.canon === name);
+    if (!t) continue;
+    const d = pl.diagram;
+    const w = wireAt(d, n.id, t.id);
+    if (w) {
+      const rest = endpoints(w).filter((e) => !(e.node === n.id && e.term === t.id));
+      pe.ed.remove(pe.el(w));
+      for (const e of rest) safeWire(pe, d, e, null);
+    }
+    const left = n.terms.filter((x) => x.param && x !== t);
+    if (!left.length) pe.ed.remove(pe.el(n));
+    else {
+      const te = pe.termEl(n.id, t.id, d);
+      pe.ed.remove(te.parentElement!);
+    }
+  }
+  pe.commit();
+  // DataItem 지우고 같은 방향 번호 당김
+  let x = txt(proj, file);
+  const dm = [...x.matchAll(/[ \t]*<DataItem\b[^>]*\/>\r?\n?/g)].find((m) => /\bName="([^"]*)"/.exec(m[0])?.[1] === escAttr(escapeName(name)));
+  if (dm) {
+    const dir = /CallDirection="(\w+)"/.exec(dm[0])?.[1];
+    const gone = +(/CallIndex="(\d+)"/.exec(dm[0])?.[1] ?? 0);
+    x = x.slice(0, dm.index!) + x.slice(dm.index! + dm[0].length);
+    x = x.replace(/(<\w*DataItem\b[^>]*\bCallDirection="(\w+)"[^>]*\bCallIndex=")(\d+)"/g, (all, a, d2, i) => (d2 === dir && +i > gone ? `${a}${+i - 1}"` : all));
+  }
+  put(proj, file, x);
+  let mb = txt(proj, file + '.mbxml');
+  mb = mb.replace(new RegExp(`[ \\t]*<ParamInfo\\b[^>]*\\bName="${escAttr(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>\\r?\\n?`), '');
+  put(proj, file + '.mbxml', mb);
+  afterParamChange(proj, file);
 }
