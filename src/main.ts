@@ -5,7 +5,7 @@ import { detectSupport } from './support';
 import { h } from './ui/dom';
 import { header } from './ui/header';
 import { brickView } from './ui/brick-view';
-import { connect } from './ui/connection';
+import { connect, resume } from './ui/connection';
 import { home } from './ui/home';
 import { dropZone, pickFile } from './ui/open';
 import { projectView } from './ui/project-view';
@@ -87,5 +87,12 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
         (reg.active ?? navigator.serviceWorker.controller)?.postMessage({ cache: [location.href.split('#')[0].split('?')[0], ...urls] });
       })
       .catch(() => {});
+  });
+}
+
+// 맥: 새로 고침 전 블루투스 연결을 연결 도우미가 붙잡고 있으면 저절로 이어받음
+if (support.ok) {
+  void resume().then((b) => {
+    if (b) toast('블루투스 연결을 이어받았어요');
   });
 }

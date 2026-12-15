@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connectHelper, HelperMissing, isMac, type HelperDevice } from './helper';
+import { connectHelper, HelperMissing, isMac, resumeHelper, type HelperDevice } from './helper';
 import { counterOf } from './types';
 
 /** 가짜 연결 도우미 — 실제 도우미의 글 메시지 약속 그대로, 브릭은 받은 메시지마다 '잘 받음'(02) 대답 */
-type Opts = { devices?: HelperDevice[]; openOk?: boolean; refuse?: boolean };
+type Opts = { devices?: HelperDevice[]; openOk?: boolean; refuse?: boolean; hello?: Record<string, unknown> };
 let opts: Opts = {};
 const sent: (string | Uint8Array)[] = [];
 let last: FakeWS | null = null;
@@ -23,7 +23,7 @@ class FakeWS extends EventTarget {
       if (opts.refuse) return this.onerror?.();
       this.readyState = 1;
       this.onopen?.();
-      this.emit(JSON.stringify({ op: 'hello', version: '1.0.0' }));
+      this.emit(JSON.stringify({ op: 'hello', version: '1.0.1', brick: null, busy: false, ...opts.hello }));
     }, 0);
   }
   emit(data: string | ArrayBuffer) {
@@ -36,6 +36,7 @@ class FakeWS extends EventTarget {
     if (typeof d === 'string') {
       const o = JSON.parse(d) as { op: string };
       setTimeout(() => {
+        if (o.op === 'adopt') this.emit(JSON.stringify({ op: 'adopt', ok: !!opts.hello?.brick, name: 'POP' }));
         if (o.op === 'list') this.emit(JSON.stringify({ op: 'list', devices: opts.devices ?? [] }));
         if (o.op === 'open') this.emit(JSON.stringify(opts.openOk === false ? { op: 'open', ok: false, error: '브릭과 연결하지 못했어요 (-536870195)' } : { op: 'open', ok: true, name: 'POP' }));
       }, 0);
@@ -123,5 +124,31 @@ describe('맥 연결 도우미', () => {
     await vi.advanceTimersByTimeAsync(15000);
     await r;
     vi.useRealTimers();
+  });
+
+  it('도우미가 브릭 연결을 붙잡고 있으면 고르지 않고 이어받음', async () => {
+    vi.stubGlobal('WebSocket', FakeWS);
+    opts = { devices: [POP], hello: { brick: { name: 'POP', address: POP.address } } };
+    const t = await connectHelper(vi.fn());
+    const ops = sent.filter((x): x is string => typeof x === 'string').map((x) => JSON.parse(x).op);
+    expect(ops).toEqual(['adopt']);
+    const r = await t.send(Uint8Array.from([0x06, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x01]), 1000);
+    expect(r[2]).toBe(7);
+    await t.close();
+  });
+
+  it('페이지를 열 때: 붙잡은 연결이 있고 다른 탭이 안 쓰면 저절로 이어받음', async () => {
+    vi.stubGlobal('WebSocket', FakeWS);
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/158' });
+    opts = { hello: { brick: { name: 'POP', address: 'x' } } };
+    const t = await resumeHelper();
+    expect(t).not.toBeNull();
+    await t!.close();
+    sent.length = 0;
+    opts = { hello: { brick: { name: 'POP', address: 'x' }, busy: true } };
+    expect(await resumeHelper()).toBeNull();
+    expect(sent).toEqual([]); // 다른 탭이 쓰는 중이면 아무 말도 안 함(빼앗지 않음)
+    opts = { hello: { brick: null } };
+    expect(await resumeHelper()).toBeNull();
   });
 });

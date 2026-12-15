@@ -11,7 +11,9 @@ import AppKit
 import IOBluetooth
 import Network
 
-let VERSION = "1.0.0"
+let VERSION = "1.0.1"
+/// 웹앱이 떠나도(새로 고침 · 탭 닫기) 브릭 연결을 붙잡아 두는 시간 — 그 안에 웹앱이 다시 오면 이어받음
+let GRACE: TimeInterval = 60
 let PORT: UInt16 = 48230
 let ALLOWED_ORIGINS = ["https://scieninstarlab.github.io", "http://localhost:5179", "http://127.0.0.1:5179"]
 
@@ -22,6 +24,7 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDel
   var dev: IOBluetoothDevice?
   var opening = false
   var openTimer: Timer?
+  var graceTimer: Timer?
   var item: NSStatusItem!
   let stateLine = NSMenuItem(title: "준비 중…", action: nil, keyEquivalent: "")
 
@@ -88,24 +91,25 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDel
     }
   }
 
+  /// 붙었지만 아직 아무 말도 안 한 웹앱(열 때 이어받을 수 있는지 살펴보는 탭) — 말을 하면 그 탭이 주인이 됨
+  var guests: [NWConnection] = []
+
   func accept(_ c: NWConnection) {
-    // 웹앱은 하나만 — 새 탭이 붙으면 앞 탭은 놓음(브릭도 끊음)
-    if let old = client {
-      closeChannel(why: "다른 웹앱 탭이 연결됨")
-      old.cancel()
-    }
-    client = c
+    guests.append(c)
     c.stateUpdateHandler = { [weak self] st in
       guard let self else { return }
       switch st {
       case .ready:
-        self.sendJSON(["op": "hello", "version": VERSION])
+        // hello: 지금 붙잡고 있는 브릭 · 다른 탭이 쓰는 중인지
+        var brick: Any = NSNull()
+        if self.chan != nil, let d = self.dev { brick = ["name": d.name ?? "브릭", "address": d.addressString ?? ""] }
+        self.send(c, json: ["op": "hello", "version": VERSION, "brick": brick, "busy": self.client != nil])
         self.receive(c)
       case .failed, .cancelled:
+        self.guests.removeAll { $0 === c }
         if self.client === c {
           self.client = nil
-          self.closeChannel(why: "웹앱 연결이 끊김")
-          self.setState("웹앱 기다리는 중")
+          self.left()
         }
       default: break
       }
@@ -113,14 +117,43 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDel
     c.start(queue: .main)
   }
 
+  /// 이 탭을 주인으로 — 앞 탭은 놓음(브릭 연결은 그대로 넘겨줌)
+  func promote(_ c: NWConnection) {
+    if client === c { return }
+    guests.removeAll { $0 === c }
+    if let old = client {
+      client = nil
+      old.cancel()
+    }
+    client = c
+    graceTimer?.invalidate()
+    graceTimer = nil
+  }
+
+  /// 주인 웹앱이 떠남 — 브릭 연결은 GRACE 초 붙잡아 둠
+  func left() {
+    if chan == nil && !opening {
+      closeChannel(why: nil)
+      setState("웹앱 기다리는 중")
+      return
+    }
+    setState("\(dev?.name ?? "브릭") 연결 유지 중 — 웹앱을 기다려요")
+    graceTimer?.invalidate()
+    graceTimer = Timer.scheduledTimer(withTimeInterval: GRACE, repeats: false) { [weak self] _ in
+      guard let self, self.client == nil else { return }
+      self.closeChannel(why: nil)
+      self.setState("웹앱 기다리는 중")
+    }
+  }
+
   func receive(_ c: NWConnection) {
     c.receiveMessage { [weak self] data, ctx, _, err in
-      guard let self, self.client === c else { return }
+      guard let self, self.client === c || self.guests.contains(where: { $0 === c }) else { return }
       if err != nil { c.cancel(); return }
       if let md = ctx?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata {
         switch md.opcode {
-        case .text: if let d = data { self.handle(d) }
-        case .binary: if let d = data { self.write(d) }
+        case .text: if let d = data { self.promote(c); self.handle(d) }
+        case .binary: if let d = data, self.client === c { self.write(d) }
         case .close: c.cancel(); return
         default: break
         }
@@ -130,7 +163,12 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDel
   }
 
   func sendJSON(_ o: [String: Any]) {
-    guard let c = client, let d = try? JSONSerialization.data(withJSONObject: o) else { return }
+    guard let c = client else { return }
+    send(c, json: o)
+  }
+
+  func send(_ c: NWConnection, json o: [String: Any]) {
+    guard let d = try? JSONSerialization.data(withJSONObject: o) else { return }
     let md = NWProtocolWebSocket.Metadata(opcode: .text)
     c.send(content: d, contentContext: .init(identifier: "t", metadata: [md]), isComplete: true, completion: .contentProcessed { _ in })
   }
@@ -152,6 +190,14 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDel
         return ["name": dv.name ?? "?", "address": dv.addressString ?? "", "ev3": ev3, "connected": dv.isConnected()]
       }
       sendJSON(["op": "list", "devices": devs])
+    case "adopt":
+      // 새로 고친 웹앱이 붙잡아 둔 브릭 연결을 이어받음
+      if chan != nil {
+        sendJSON(["op": "adopt", "ok": true, "name": dev?.name ?? "브릭"])
+        setState("\(dev?.name ?? "브릭") 연결됨")
+      } else {
+        sendJSON(["op": "adopt", "ok": false])
+      }
     case "open":
       open(address: o["address"] as? String ?? "")
     case "close":
@@ -198,6 +244,7 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDel
       let name = dev?.name ?? "브릭"
       sendJSON(["op": "open", "ok": true, "name": name])
       setState("\(name) 연결됨")
+      if client == nil { left() }
     } else {
       sendJSON(["op": "open", "ok": false, "error": "브릭과 연결하지 못했어요 (\(e)) — 브릭이 켜져 있고, 다른 프로그램과 연결돼 있지 않은지 확인하세요"])
       setState("웹앱 연결됨 · 브릭 연결 안 됨")
@@ -233,6 +280,8 @@ final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDel
   }
 
   func closeChannel(why: String?) {
+    graceTimer?.invalidate()
+    graceTimer = nil
     if opening { opening = false; openTimer?.invalidate() }
     if let ch = chan {
       chan = nil
