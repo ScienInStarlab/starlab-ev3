@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.github.scieninstarlab.ev3-bridge</string>
+<key>CFBundleName</key><string>STARLAB EV3 연결 도우미</string>
+<key>CFBundleDisplayName</key><string>STARLAB EV3 연결 도우미</string>
+<key>CFBundleExecutable</key><string>ev3-bridge</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>LSUIElement</key><true/>
+<key>CFBundleURLTypes</key><array><dict>
+  <key>CFBundleURLName</key><string>STARLAB EV3 연결 도우미</string>
+  <key>CFBundleURLSchemes</key><array><string>starlab-ev3</string></array>
+</dict></array>
+<key>NSBluetoothAlwaysUsageDescription</key><string>EV3 브릭과 블루투스로 프로그램을 주고받아요.</string>
+</dict></plist>

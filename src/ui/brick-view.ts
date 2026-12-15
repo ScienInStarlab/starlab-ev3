@@ -6,6 +6,8 @@ import type { TransportKind } from '../transport/types';
 import { brick, connect, disconnect, KIND_KO, onBrick } from './connection';
 import { add, h, put } from './dom';
 import { clock, lastDrop, logLines } from '../transport/log';
+import { isMac } from '../transport/helper';
+import { helperGuide } from './helper-ui';
 import { connFailBox } from './conn-fail';
 
 const PORT_LABEL = ['1', '2', '3', '4', 'A', 'B', 'C', 'D'];
@@ -38,6 +40,12 @@ export function brickView(o: BrickViewOptions): HTMLElement {
   });
   render();
   return root;
+}
+
+/** 블루투스 카드 안 '도우미 설치 안내' 펼치기 */
+function helperGuideLink(): HTMLElement {
+  const d = h('details', { class: 'helper-more' }, h('summary', {}, '도우미 설치 안내'), helperGuide());
+  return d;
 }
 
 // ── 연결 전: USB · 블루투스 안내
@@ -87,7 +95,12 @@ function connectPanel(o: BrickViewOptions): HTMLElement {
         '브릭 위쪽 PC 포트(미니 USB)와 컴퓨터를 케이블로 이어요.',
         '아래 단추를 누르고, 뜨는 창에서 ‘EV3’를 골라 ‘연결’을 눌러요.',
       ]),
-      card('bt', '블루투스', o.support.serial, '이 브라우저는 블루투스 연결(Web Serial)을 지원하지 않아요. 크롬이나 엣지를 쓰세요.', [
+      isMac() ? card('bt', '블루투스', true, '', [
+        h('span', {}, '브릭에서 ', h('b', {}, '설정(렌치) › Bluetooth'), ' 를 켜고 ', h('b', {}, 'Visibility'), ' 도 켜요.'),
+        h('span', {}, h('b', {}, '처음 한 번만:'), ' 맥의 블루투스 설정에서 브릭(이름 EV3 등)을 연결(페어링)해요. 브릭 화면에 확인이 뜨면 가운데 단추, 암호를 물으면 ', h('b', {}, '1234'), '.'),
+        h('span', {}, h('b', {}, '맥에서는 연결 도우미'), '가 블루투스를 맡아요(크롬만으로는 맥에서 EV3 블루투스가 안 돼요). ', helperGuideLink()),
+        '아래 단추를 눌러요. 브릭이 여럿이면 고르는 창이 떠요. 몇 초 걸릴 수 있어요.',
+      ]) : card('bt', '블루투스', o.support.serial, '이 브라우저는 블루투스 연결(Web Serial)을 지원하지 않아요. 크롬이나 엣지를 쓰세요.', [
         h('span', {}, '브릭에서 ', h('b', {}, '설정(렌치) › Bluetooth'), ' 를 켜고 ', h('b', {}, 'Visibility'), ' 도 켜요.'),
         h('span', {}, h('b', {}, '처음 한 번만:'), ' 컴퓨터의 블루투스 설정에서 브릭(이름 EV3 등)을 연결해요. 브릭 화면에 연결 확인이 뜨면 가운데 단추, 암호를 물으면 ', h('b', {}, '1234'), '.'),
         h('span', {}, '아래 단추를 누르고, 목록에서 브릭 이름이 든 항목(예: ', h('code', {}, 'EV3'), ' · ', h('code', {}, 'cu.EV3-SerialPort'), ')을 골라요. 컴퓨터 블루투스 설정에서 브릭이 \'연결됨\'이면 먼저 \'연결 끊기\' — 연결은 이 앱이 맺어요. 몇 초 걸릴 수 있어요.'),

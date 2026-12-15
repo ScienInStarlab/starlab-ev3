@@ -2,6 +2,8 @@
 import { Brick } from '../protocol/brick';
 import { connectUsb } from '../transport/hid';
 import { connectBluetooth } from '../transport/serial';
+import { chooseBrick } from './helper-ui';
+import { isMac } from '../transport/helper';
 import { simTransport } from '../transport/sim';
 import { log, setDrop } from '../transport/log';
 import { TransportError, type Transport, type TransportKind } from '../transport/types';
@@ -25,7 +27,7 @@ function set(b: Brick | null) {
 
 export async function connect(kind: TransportKind): Promise<Brick> {
   await disconnect();
-  const t: Transport = kind === 'usb' ? await connectUsb() : kind === 'bt' ? await connectBluetooth() : simTransport();
+  const t: Transport = kind === 'usb' ? await connectUsb() : kind === 'bt' ? await connectBluetooth(chooseBrick) : simTransport();
   const b = new Brick(t);
   t.onclose = () => {
     if (current !== b) return;
@@ -39,6 +41,7 @@ export async function connect(kind: TransportKind): Promise<Brick> {
     log(`${KIND_KO[kind]} 연결 실패: ${(e as Error).message}`, true);
     await t.close();
     if (kind === 'bt' && e instanceof TransportError && /시간 초과/.test(e.message)) {
+      if (isMac()) throw new TransportError('연결 도우미가 브릭과 블루투스 통로를 열었는데 브릭이 대답하지 않아요. 브릭을 껐다 켠 뒤 다시 해 보세요.');
       throw new TransportError(
         '블루투스 포트는 열렸는데 브릭이 대답하지 않아요. 브릭 화면 위쪽에 블루투스 표시(<>)가 있는지 보고, ' +
           '브릭을 껐다 켠 뒤 다시 해 보세요. 포트 목록에 브릭 이름이 든 항목이 둘이면(예: POP 과 cu.POP-SerialPort) 다른 쪽도 골라 보세요.',

@@ -9,6 +9,7 @@ import type { TransportKind } from '../transport/types';
 import { brick, connect, onBrick } from './connection';
 import { h } from './dom';
 import { connFailBox } from './conn-fail';
+import { isMac } from '../transport/helper';
 import { VirtualBrick } from '../sim/virtual-brick';
 
 export interface RunPanelOptions {
@@ -193,7 +194,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     usb.addEventListener('click', () => real('usb'));
     bt.addEventListener('click', () => real('bt'));
     const s = o.support;
-    return h('div', { class: 'conn-row' }, s?.hid !== false ? usb : null, s?.serial !== false ? bt : null);
+    return h('div', { class: 'conn-row' }, s?.hid !== false ? usb : null, s?.serial !== false || isMac() ? bt : null);
   }
 
   function runVirtual(e: ProgramEntry, rbf: Uint8Array, files: { path: string; bytes: Uint8Array }[], warns: string[]) {
