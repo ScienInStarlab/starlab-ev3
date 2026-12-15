@@ -1,0 +1,254 @@
+// STARLAB EV3 연결 도우미 (맥) — 크롬 웹 시리얼이 맥에서 EV3 블루투스를 못 여는 것을 대신함
+//
+// 왜: EV3 는 맥의 SDP 질문(어떤 통로가 있나)에 대답하지 않아, 크롬의 블루투스 연결은 시간 초과로 끝나고
+//     /dev/cu.* 포트는 열려도 데이터가 흐르지 않음. IOBluetooth 로 RFCOMM 1번 채널을 직접 열면 양방향으로 됨.
+// 어떻게: 이 컴퓨터 안(127.0.0.1)에서만 WebSocket 으로 웹앱과 이야기함. 허락한 웹앱 주소에서 온 연결만 받음.
+//   글 메시지(JSON):  웹앱 → {op:'list'} · {op:'open', address} · {op:'close'}
+//                    도우미 → {op:'hello', version} · {op:'list', devices:[{name, address, ev3, connected}]}
+//                             · {op:'open', ok, name?, error?} · {op:'closed', why}
+//   이진 메시지: EV3 바이트 그대로 (양쪽 모두)
+import AppKit
+import IOBluetooth
+import Network
+
+let VERSION = "1.0.0"
+let PORT: UInt16 = 48230
+let ALLOWED_ORIGINS = ["https://scieninstarlab.github.io", "http://localhost:5179", "http://127.0.0.1:5179"]
+
+final class Bridge: NSObject, IOBluetoothRFCOMMChannelDelegate, NSApplicationDelegate {
+  var listener: NWListener?
+  var client: NWConnection?
+  var chan: IOBluetoothRFCOMMChannel?
+  var dev: IOBluetoothDevice?
+  var opening = false
+  var openTimer: Timer?
+  var item: NSStatusItem!
+  let stateLine = NSMenuItem(title: "준비 중…", action: nil, keyEquivalent: "")
+
+  // starlab-ev3://start — 웹앱이 도우미를 켤 때(이미 켜져 있으면 할 일 없음)
+  func application(_ app: NSApplication, open urls: [URL]) {}
+
+  func applicationDidFinishLaunching(_ n: Notification) {
+    item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    item.button?.title = "EV3"
+    let m = NSMenu()
+    m.addItem(NSMenuItem(title: "STARLAB EV3 연결 도우미 \(VERSION)", action: nil, keyEquivalent: ""))
+    m.addItem(stateLine)
+    m.addItem(.separator())
+    m.addItem(withTitle: "브릭 연결 끊기", action: #selector(cut), keyEquivalent: "").target = self
+    m.addItem(withTitle: "웹앱 열기", action: #selector(openWeb), keyEquivalent: "").target = self
+    m.addItem(.separator())
+    m.addItem(withTitle: "도우미 끝내기", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    item.menu = m
+    startListener()
+    // 블루투스 권한을 처음에 물어 둠(처음 연결 때 묻느라 늦지 않게) — 웹앱 서버를 먼저 연 뒤
+    // (--no-prime: 시험용 — 권한 창 없이 웹앱 쪽만 시험)
+    if !CommandLine.arguments.contains("--no-prime") {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { _ = IOBluetoothDevice.pairedDevices() }
+    }
+  }
+
+  func setState(_ s: String) {
+    stateLine.title = s
+    item.button?.title = chan != nil ? "EV3 ●" : "EV3"
+  }
+
+  @objc func cut() { closeChannel(why: "도우미 메뉴에서 끊음") }
+  @objc func openWeb() { NSWorkspace.shared.open(URL(string: "https://scieninstarlab.github.io/starlab-ev3/")!) }
+
+  // ── WebSocket 서버
+  func startListener() {
+    let ws = NWProtocolWebSocket.Options()
+    ws.autoReplyPing = true
+    ws.maximumMessageSize = 1 << 20
+    ws.setClientRequestHandler(.main) { _, headers in
+      let origin = headers.first { $0.name.lowercased() == "origin" }?.value ?? ""
+      let ok = ALLOWED_ORIGINS.contains(origin)
+      if !ok { NSLog("거절한 연결: origin=\(origin)") }
+      return NWProtocolWebSocket.Response(status: ok ? .accept : .reject, subprotocol: nil)
+    }
+    let params = NWParameters.tcp
+    params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
+    params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: PORT)!)
+    params.allowLocalEndpointReuse = true
+    do {
+      let l = try NWListener(using: params)
+      l.newConnectionHandler = { [weak self] c in self?.accept(c) }
+      l.stateUpdateHandler = { [weak self] st in
+        switch st {
+        case .ready: self?.setState("웹앱 기다리는 중")
+        case .failed(let e): self?.setState("열지 못함: \(e) — 도우미가 이미 켜져 있나요?")
+        default: break
+        }
+      }
+      l.start(queue: .main)
+      listener = l
+    } catch {
+      setState("열지 못함: \(error)")
+    }
+  }
+
+  func accept(_ c: NWConnection) {
+    // 웹앱은 하나만 — 새 탭이 붙으면 앞 탭은 놓음(브릭도 끊음)
+    if let old = client {
+      closeChannel(why: "다른 웹앱 탭이 연결됨")
+      old.cancel()
+    }
+    client = c
+    c.stateUpdateHandler = { [weak self] st in
+      guard let self else { return }
+      switch st {
+      case .ready:
+        self.sendJSON(["op": "hello", "version": VERSION])
+        self.receive(c)
+      case .failed, .cancelled:
+        if self.client === c {
+          self.client = nil
+          self.closeChannel(why: "웹앱 연결이 끊김")
+          self.setState("웹앱 기다리는 중")
+        }
+      default: break
+      }
+    }
+    c.start(queue: .main)
+  }
+
+  func receive(_ c: NWConnection) {
+    c.receiveMessage { [weak self] data, ctx, _, err in
+      guard let self, self.client === c else { return }
+      if err != nil { c.cancel(); return }
+      if let md = ctx?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata {
+        switch md.opcode {
+        case .text: if let d = data { self.handle(d) }
+        case .binary: if let d = data { self.write(d) }
+        case .close: c.cancel(); return
+        default: break
+        }
+      }
+      self.receive(c)
+    }
+  }
+
+  func sendJSON(_ o: [String: Any]) {
+    guard let c = client, let d = try? JSONSerialization.data(withJSONObject: o) else { return }
+    let md = NWProtocolWebSocket.Metadata(opcode: .text)
+    c.send(content: d, contentContext: .init(identifier: "t", metadata: [md]), isComplete: true, completion: .contentProcessed { _ in })
+  }
+
+  func sendBytes(_ d: Data) {
+    guard let c = client else { return }
+    let md = NWProtocolWebSocket.Metadata(opcode: .binary)
+    c.send(content: d, contentContext: .init(identifier: "b", metadata: [md]), isComplete: true, completion: .contentProcessed { _ in })
+  }
+
+  func handle(_ d: Data) {
+    guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let op = o["op"] as? String else { return }
+    switch op {
+    case "list":
+      let all = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? []
+      let devs = all.map { dv -> [String: Any] in
+        // EV3 = 장치 종류 '장난감'(8) 또는 이름에 EV3
+        let ev3 = dv.deviceClassMajor == 0x08 || (dv.name ?? "").uppercased().contains("EV3")
+        return ["name": dv.name ?? "?", "address": dv.addressString ?? "", "ev3": ev3, "connected": dv.isConnected()]
+      }
+      sendJSON(["op": "list", "devices": devs])
+    case "open":
+      open(address: o["address"] as? String ?? "")
+    case "close":
+      closeChannel(why: "웹앱이 끊음")
+    default: break
+    }
+  }
+
+  // ── 블루투스
+  func open(address: String) {
+    if opening { sendJSON(["op": "open", "ok": false, "error": "이미 연결하는 중이에요"]); return }
+    closeChannel(why: nil)
+    guard let dv = IOBluetoothDevice(addressString: address) else {
+      sendJSON(["op": "open", "ok": false, "error": "브릭 주소가 잘못됐어요"]); return
+    }
+    dev = dv
+    opening = true
+    setState("\(dv.name ?? "브릭")에 연결하는 중…")
+    var ch: IOBluetoothRFCOMMChannel?
+    // EV3 는 SDP 질문에 대답하지 않아 채널 번호를 묻지 않고 1번으로 바로 엶
+    let r = dv.openRFCOMMChannelAsync(&ch, withChannelID: 1, delegate: self)
+    if r != kIOReturnSuccess {
+      opening = false
+      sendJSON(["op": "open", "ok": false, "error": "블루투스 채널을 열지 못했어요 (\(r))"])
+      setState("웹앱 연결됨 · 브릭 연결 안 됨")
+      return
+    }
+    openTimer?.invalidate()
+    openTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+      guard let self, self.opening else { return }
+      self.opening = false
+      ch?.close()
+      self.sendJSON(["op": "open", "ok": false, "error": "30초 안에 브릭과 연결하지 못했어요 — 브릭이 켜져 있고 가까이 있는지 확인하세요"])
+      self.setState("웹앱 연결됨 · 브릭 연결 안 됨")
+    }
+  }
+
+  func rfcommChannelOpenComplete(_ ch: IOBluetoothRFCOMMChannel!, status e: IOReturn) {
+    guard opening else { ch?.close(); return }
+    opening = false
+    openTimer?.invalidate()
+    if e == kIOReturnSuccess, let ch {
+      chan = ch
+      let name = dev?.name ?? "브릭"
+      sendJSON(["op": "open", "ok": true, "name": name])
+      setState("\(name) 연결됨")
+    } else {
+      sendJSON(["op": "open", "ok": false, "error": "브릭과 연결하지 못했어요 (\(e)) — 브릭이 켜져 있고, 다른 프로그램과 연결돼 있지 않은지 확인하세요"])
+      setState("웹앱 연결됨 · 브릭 연결 안 됨")
+    }
+  }
+
+  func rfcommChannelData(_ ch: IOBluetoothRFCOMMChannel!, data p: UnsafeMutableRawPointer!, length n: Int) {
+    guard ch === chan else { return }
+    sendBytes(Data(bytes: p, count: n))
+  }
+
+  func rfcommChannelClosed(_ ch: IOBluetoothRFCOMMChannel!) {
+    guard ch === chan else { return }
+    chan = nil
+    sendJSON(["op": "closed", "why": "브릭과의 블루투스 연결이 끊겼어요 (브릭이 꺼졌거나 멀어졌어요)"])
+    setState(client != nil ? "웹앱 연결됨 · 브릭 연결 안 됨" : "웹앱 기다리는 중")
+  }
+
+  func write(_ d: Data) {
+    guard let ch = chan else { sendJSON(["op": "closed", "why": "브릭이 연결돼 있지 않아요"]); return }
+    let mtu = max(Int(ch.getMTU()), 64)
+    var bytes = [UInt8](d)
+    var at = 0
+    while at < bytes.count {
+      let n = min(mtu, bytes.count - at)
+      let r = bytes.withUnsafeMutableBytes { buf in ch.writeSync(buf.baseAddress! + at, length: UInt16(n)) }
+      if r != kIOReturnSuccess {
+        closeChannel(why: "브릭에 보내지 못했어요 (\(r))")
+        return
+      }
+      at += n
+    }
+  }
+
+  func closeChannel(why: String?) {
+    if opening { opening = false; openTimer?.invalidate() }
+    if let ch = chan {
+      chan = nil
+      ch.close()
+      if let why { sendJSON(["op": "closed", "why": why]) }
+    }
+    dev?.closeConnection()
+    dev = nil
+    if item != nil { setState(client != nil ? "웹앱 연결됨 · 브릭 연결 안 됨" : "웹앱 기다리는 중") }
+  }
+
+  func applicationWillTerminate(_ n: Notification) { closeChannel(why: "도우미를 끝냄") }
+}
+
+let app = NSApplication.shared
+let bridge = Bridge()
+app.delegate = bridge
+app.setActivationPolicy(.accessory)
+app.run()

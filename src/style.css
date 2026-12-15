@@ -564,3 +564,13 @@ html.in-project #app { height: 100vh; }
 .toast-msg { flex: 1; min-width: 0; }
 .toast-ok { margin-left: 12px; flex: none; }
 .toast { max-width: min(900px, 92vw); }
+
+/* 맥 연결 도우미 */
+.helper-guide { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line, #d0d7de); border-radius: 8px; background: var(--panel, #f6f8fa); }
+.helper-guide .steps { margin: 6px 0; }
+.helper-more summary { cursor: pointer; color: var(--accent, #2563eb); display: inline; }
+.helper-more[open] summary { margin-bottom: 4px; }
+.pick-brick { border: 1px solid var(--line, #d0d7de); border-radius: 10px; padding: 16px 18px; min-width: 260px; }
+.pick-brick::backdrop { background: rgba(0, 0, 0, .3); }
+.pick-brick h2 { margin: 0 0 10px; font-size: 1.05rem; }
+.pick-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }

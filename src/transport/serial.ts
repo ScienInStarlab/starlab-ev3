@@ -3,11 +3,14 @@ import { Framer } from './framer';
 import { counterOf, TransportError, type Transport } from './types';
 import { log } from './log';
 import { Waiter } from './waiter';
+import { connectHelper, isMac, type HelperDevice } from './helper';
 
 /** 블루투스 시리얼 포트 프로필(SPP) */
 export const SPP_UUID = '00001101-0000-1000-8000-00805f9b34fb';
 
-export async function connectBluetooth(): Promise<Transport> {
+export async function connectBluetooth(choose?: (devs: HelperDevice[], last: string | null) => Promise<HelperDevice | null>): Promise<Transport> {
+  // 맥: 크롬 Web Serial 로는 EV3 와 데이터가 오가지 않아 연결 도우미로
+  if (isMac() && choose) return connectHelper(choose);
   const serial = navigator.serial;
   if (!serial) throw new TransportError('이 브라우저는 블루투스 연결(Web Serial)을 지원하지 않아요. 크롬이나 엣지를 쓰세요.');
   let port: SerialPort;
