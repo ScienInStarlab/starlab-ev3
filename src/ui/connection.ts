@@ -1,5 +1,5 @@
 // 지금 연결된 브릭 — 화면을 옮겨도(파일 보기 ↔ 브릭) 연결을 유지
-import { Brick } from '../protocol/brick';
+import { Brick, BrickError } from '../protocol/brick';
 import { connectUsb } from '../transport/hid';
 import { connectBluetooth } from '../transport/serial';
 import { chooseBrick } from './helper-ui';
@@ -64,6 +64,8 @@ async function hello(b: Brick, kind: TransportKind) {
   try {
     await b.beep();
     log('확인용 삐 소리를 보냄 — 브릭에서 소리가 났는지 들어 보세요');
+    // 브릭은 앞 다이렉트 명령(소리)이 끝나기 전에 온 명령에 '실행 못 함'으로 대답함 — 잠깐 기다림
+    await new Promise((r) => setTimeout(r, 400));
   } catch {
     /* 무시 */
   }
@@ -76,6 +78,12 @@ async function hello(b: Brick, kind: TransportKind) {
       return info;
     } catch (e) {
       last = e;
+      if (e instanceof BrickError) {
+        // 브릭이 바빠서 거절 — 조금 뒤 다시
+        log(`브릭이 아직 바빠요 — 다시 물어봄 ${i + 1}/${waits.length}`, true);
+        await new Promise((r) => setTimeout(r, 500));
+        continue;
+      }
       if (!(e instanceof TransportError) || !/시간 초과/.test(e.message)) throw e;
       log(`블루투스 응답 기다림 ${i + 1}/${waits.length}`, true);
     }
