@@ -57,6 +57,13 @@ export async function connect(kind: TransportKind): Promise<Brick> {
 async function hello(b: Brick, kind: TransportKind) {
   if (kind !== 'bt') return b.info();
   await new Promise((r) => setTimeout(r, 800));
+  // 브릭까지 말이 가는지 — 대답이 없어도 '삐' 소리가 나면 보내기는 되는 것
+  try {
+    await b.beep();
+    log('확인용 삐 소리를 보냄 — 브릭에서 소리가 났는지 들어 보세요');
+  } catch {
+    /* 무시 */
+  }
   const waits = [3000, 4000, 6000, 8000];
   let last: unknown;
   for (let i = 0; i < waits.length; i++) {

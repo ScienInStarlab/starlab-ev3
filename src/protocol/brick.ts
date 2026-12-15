@@ -84,6 +84,11 @@ export class Brick {
     });
   }
 
+  /** 짧은 삐 소리 — 응답을 받지 않는 명령(연결 점검: 브릭까지 말이 가는지 귀로 확인) */
+  beep(freq = 880, ms = 150): Promise<void> {
+    return this.t.post(direct(this.next(), [op.SOUND, ...lc0(1), ...lc(30), ...lc(freq), ...lc(ms)], 0, 0, false));
+  }
+
   /** 다이렉트 명령 + 지역 변수(locals 바이트) */
   private runLocal(code: number[], locals: number): Promise<Uint8Array> {
     return this.queue(async () => {
