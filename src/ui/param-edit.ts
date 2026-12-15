@@ -14,21 +14,21 @@ const LISTS: Record<string, Opt[]> = {
 const CMP: Opt[] = ['=', '≠', '>', '≥', '<', '≤'].map((s, i) => [String(i), s]);
 const LED: Opt[] = [['0', '초록'], ['1', '주황'], ['2', '빨강']];
 
-/** 포트 값 '1.B+C' · '1.A' · '1.3' → 고를 수 있는 값들 */
+/** 포트 값 '1.B+C' · '1.A' · '1.3' → 고를 수 있는 값들 — 데이지체인 브릭 1~4 모두(1번 = 연결한 브릭) */
 export function portOptions(v: string): Opt[] | null {
   const m = v.match(/^(\d+)\.(.+)$/);
   if (!m) return null;
-  const layer = m[1];
   const p = m[2];
-  const pre = layer === '1' ? '' : `브릭${layer} `;
-  if (/^[1-4]$/.test(p)) return ['1', '2', '3', '4'].map((x) => [`${layer}.${x}`, `${pre}${x}`]);
-  if (/^[A-D]$/.test(p)) return ['A', 'B', 'C', 'D'].map((x) => [`${layer}.${x}`, `${pre}${x}`]);
-  if (/^[A-D]\+[A-D]$/.test(p)) {
-    const out: Opt[] = [];
-    for (const a of 'ABCD') for (const b of 'ABCD') if (a !== b) out.push([`${layer}.${a}+${b}`, `${pre}${a}+${b}`]);
-    return out;
+  const out: Opt[] = [];
+  for (const layer of ['1', '2', '3', '4']) {
+    const pre = layer === '1' ? '' : `브릭${layer} `;
+    if (/^[1-4]$/.test(p)) for (const x of '1234') out.push([`${layer}.${x}`, `${pre}${x}`]);
+    else if (/^[A-D]$/.test(p)) for (const x of 'ABCD') out.push([`${layer}.${x}`, `${pre}${x}`]);
+    else if (/^[A-D]\+[A-D]$/.test(p)) {
+      for (const a of 'ABCD') for (const b of 'ABCD') if (a !== b) out.push([`${layer}.${a}+${b}`, `${pre}${a}+${b}`]);
+    } else return null;
   }
-  return null;
+  return out;
 }
 
 function isPort(name: string, directive?: string): boolean {

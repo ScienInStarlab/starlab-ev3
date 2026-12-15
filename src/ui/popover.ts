@@ -2,9 +2,9 @@
 import type { ParamView } from '../blocks/format';
 import { groupKo, modeKo, type StdBlockDef } from '../blocks/registry';
 import type { Term } from '../model/types';
-import { h } from './dom';
+import { h, put } from './dom';
 import { iconSvg } from './icons';
-import { editKind, portOptions, type Opt } from './param-edit';
+import { editKind, portOptions } from './param-edit';
 
 export const SWATCH: Record<string, string> = {
   없음: 'transparent', 검정: '#111827', 파랑: '#1d4ed8', 초록: '#16a34a', 노랑: '#facc15', 빨강: '#dc2626', 흰색: '#ffffff', 갈색: '#8b5a2b',
@@ -162,35 +162,61 @@ export function valuePopover(anchor: DOMRect, pv: ParamView, term: Term, onChang
 
 /** 포트 — A B C D / 1 2 3 4 / 두 모터(왼쪽 · 오른쪽) */
 export function portPopover(anchor: DOMRect, raw: string, onChange: (v: string) => void): boolean {
-  const opts = portOptions(raw);
-  if (!opts) return false;
+  if (!portOptions(raw)) return false;
+  const mm = raw.match(/^(\d+)\.(.+)$/)!;
+  let layer = mm[1];
+  let port = mm[2];
   let close = () => {};
-  const m = raw.match(/^(\d+)\.([A-D])\+([A-D])$/);
-  if (m) {
-    // 두 모터 — 왼쪽 · 오른쪽 따로 고름
-    let a = m[2], b = m[3];
-    const row = (which: 'a' | 'b') => h('div', { class: 'pop-ports' }, h('span', { class: 'pop-side' }, which === 'a' ? '왼쪽' : '오른쪽'), ...'ABCD'.split('').map((p) =>
+  const body = h('div', {});
+  const draw = () => {
+    const pair = port.match(/^([A-D])\+([A-D])$/);
+    const bricks = h('div', { class: 'pop-ports pop-bricks', title: '데이지체인 — 1번 = 연결한 브릭, 2~4번 = USB 케이블로 이은 브릭' },
+      h('span', { class: 'pop-side' }, '브릭'),
+      ...'1234'.split('').map((l) => h('button', {
+        type: 'button',
+        class: 'pop-port' + (l === layer ? ' on' : ''),
+        onclick: () => {
+          if (l === layer) return;
+          if (tryChange(onChange, `${l}.${port}`)) {
+            layer = l;
+            draw();
+          }
+        },
+      }, l)));
+    const pick = (v: string) => tryChange(onChange, `${layer}.${v}`);
+    if (pair) {
+      // 두 모터 — 왼쪽 · 오른쪽 따로 고름
+      let a = pair[1], b = pair[2];
+      const row = (which: 'a' | 'b') => h('div', { class: 'pop-ports' }, h('span', { class: 'pop-side' }, which === 'a' ? '왼쪽' : '오른쪽'), ...'ABCD'.split('').map((p) =>
+        h('button', {
+          type: 'button',
+          class: 'pop-port' + ((which === 'a' ? a : b) === p ? ' on' : ''),
+          disabled: (which === 'a' ? b : a) === p,
+          onclick: () => {
+            const na = which === 'a' ? p : a, nb = which === 'b' ? p : b;
+            if (pick(`${na}+${nb}`)) {
+              a = na;
+              b = nb;
+              port = `${a}+${b}`;
+              close();
+            }
+          },
+        }, p)));
+      put(body, h('div', { class: 'pop-title' }, '모터 포트'), bricks, row('a'), row('b'));
+      return;
+    }
+    const list = /^[1-4]$/.test(port) ? '1234' : 'ABCD';
+    put(body, h('div', { class: 'pop-title' }, '포트'), bricks, h('div', { class: 'pop-ports' }, h('span', { class: 'pop-side' }, '포트'), ...list.split('').map((p) =>
       h('button', {
         type: 'button',
-        class: 'pop-port' + ((which === 'a' ? a : b) === p ? ' on' : ''),
-        disabled: (which === 'a' ? b : a) === p,
+        class: 'pop-port' + (p === port ? ' on' : ''),
         onclick: () => {
-          if (which === 'a') a = p;
-          else b = p;
-          if (tryChange(onChange, `${m[1]}.${a}+${b}`)) close();
+          if (p === port || pick(p)) close();
         },
-      }, p)));
-    close = popover(anchor, h('div', {}, h('div', { class: 'pop-title' }, '모터 포트'), row('a'), row('b')), 'pop-portbox');
-    return true;
-  }
-  close = popover(anchor, h('div', {}, h('div', { class: 'pop-title' }, '포트'), h('div', { class: 'pop-ports' }, ...opts.map(([v, l]: Opt) =>
-    h('button', {
-      type: 'button',
-      class: 'pop-port' + (v === raw ? ' on' : ''),
-      onclick: () => {
-        if (v === raw || tryChange(onChange, v)) close();
-      },
-    }, l)))), 'pop-portbox');
+      }, p))));
+  };
+  draw();
+  close = popover(anchor, body, 'pop-portbox');
   return true;
 }
 

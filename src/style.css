@@ -586,3 +586,5 @@ html.in-project #app { height: 100vh; }
 .carry-hint { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); z-index: 20; padding: 5px 12px; border-radius: 999px; background: rgba(17, 24, 39, .85); color: #fff; font-size: 13px; pointer-events: none; white-space: nowrap; }
 .carry-hint[hidden] { display: none; }
 .stage { position: relative; }
+.layer-seg { margin: 0 12px; }
+.pp-layer { width: auto; height: 26px; padding: 0 6px; font-size: 12px; }

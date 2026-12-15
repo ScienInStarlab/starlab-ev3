@@ -483,3 +483,30 @@ describe('팔레트 블록을 캔버스에 꺼내 두기(잇지 않음)', () => 
     expect(vm.sent.map((x) => x.name)).toEqual(['a']);
   });
 });
+
+describe('데이지체인 — 포트의 브릭 번호가 모터 명령의 층으로', () => {
+  it("'2.B' 는 층 1, '4.A+D' 는 층 3, '1.C' 는 층 0", () => {
+    const proj = newProject('시험');
+    const e = proj.programs[0];
+    let at = lastInChain(e.program!)!;
+    const put = (vix: string, port: string) => {
+      const id = insertAfter(proj, e, at, { kind: 'block', vix });
+      const b = blk(e, id);
+      const t = b.terms.find((x) => /^(Port|Ports|MotorPort)$/.test(x.id))!;
+      setParam(proj, e, t, port);
+      at = blk(e, id);
+    };
+    put('MotorTime.vix', '2.B');
+    put('MoveTime.vix', '4.A+D');
+    put('MotorTime.vix', '1.C');
+    const res = compileProgram(proj, e.file);
+    expect(res.errors).toEqual([]);
+    const vm = new Vm(res.rbf!);
+    vm.run(200000);
+    const firsts = vm.outputs.filter((o) => o.name !== 'OUTPUT_READY');
+    const layers = (nos: number) => [...new Set(firsts.filter((o) => o.nos === nos).map((o) => o.layer))];
+    expect(layers(2)).toEqual([1]); // B
+    expect(layers(9)).toEqual([3]); // A+D
+    expect(layers(4)).toEqual([0]); // C
+  });
+});
