@@ -102,7 +102,8 @@ export async function resume(): Promise<Brick | null> {
   }
   try {
     return await connect('bt', t);
-  } catch {
+  } catch (e) {
+    log(`이어받은 연결로 브릭에 묻지 못함: ${(e as Error).message}`, true);
     return null;
   }
 }
