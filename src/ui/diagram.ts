@@ -1,7 +1,7 @@
 // 프로그램 그림 — EV3 Lab 처럼 가로로 흐르는 블록 화면(원본 Bounds 그대로), 끌어서 옮기기 · 확대 · 축소
 import { lookupBlock, type Family } from '../blocks/registry';
 import { paramViews } from '../blocks/format';
-import { layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
+import { indexSlotX, layoutProgram, type Layout, type PlacedBlock, type PlacedSwitch } from '../model/layout';
 import type { BlockNode, LoopNode, Node, Program, SwitchNode, Term } from '../model/types';
 import type { ParamView } from '../blocks/format';
 import { casePatternLabel, prevOf, reachable, switchKind, typesFit, type Spot, type Where } from '../ev3file/edit';
@@ -501,7 +501,7 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
     // 띠 왼쪽 — 작은 블록 그림
     const band = s('g', { class: 'blk-icon', transform: `translate(4 1.5) scale(${12 / 32})` });
     for (const p0 of iconPaths(group)) band.append(p0.fill ? s('path', { d: p0.d, fill: '#fff' }) : s('path', { d: p0.d, fill: 'none', stroke: '#fff', 'stroke-width': 3.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-    if (w >= 40) g.append(band);
+    if (w >= 40 && pb.role !== 'index') g.append(band);
     // 포트(띠 오른쪽)
     const portPv = pvs.find((pv) => pv.dir === 'in' && isPortName(pv.def?.name ?? pv.id, pv.def?.directive));
     const portTerm = portPv && b.terms.find((t) => t.param && t.id === portPv.id);
@@ -553,16 +553,18 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       hit(mg, b, { kind: 'mode' });
       g.append(mg);
     } else {
-      // 모드가 없는 블록(시작 · 반복 횟수 등) — 그림만 가운데
-      const sz = Math.min(40, w - 14, hh - top - 14);
-      g.append(drawIcon((w - sz) / 2, top + (hh - top - sz) / 2, sz));
+      // 모드가 없는 블록(시작 등) — 그림만 가운데. 반복 횟수 블록은 그림 없이 출력 칸만
+      if (pb.role !== 'index') {
+        const sz = Math.min(40, w - 14, hh - top - 14);
+        g.append(drawIcon((w - sz) / 2, top + (hh - top - sz) / 2, sz));
+      }
     }
     // 값 칸(파일의 터미널 자리 그대로)
     for (const t of b.terms) {
       if (!t.param || t.rect.w <= 0 || t.dir === 'in' && /^InterruptsToListenFor/.test(t.id)) continue;
       const pv = pvs.find((x) => x.id === t.id);
       if (!pv) continue;
-      const r = t.rect;
+      const r = pb.role === 'index' && t.dir === 'out' ? { ...t.rect, x: indexSlotX(w, t.rect.w) } : t.rect;
       const cx = r.x + r.w / 2;
       // 입력 칸은 위에 자료형 볼록이 있어 이름을 조금 위로
       const bumpOn = t.dir === 'in' && t.type !== 'seq';

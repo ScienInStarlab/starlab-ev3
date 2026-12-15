@@ -148,7 +148,8 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
         // 끝 조건 블록은 오른쪽 괄호에 붙여 그림(EV3 Lab 처럼 — 파일 위치는 그대로)
         if (role === 'stop') babs.x = abs.x + abs.w - babs.w - 9;
         L.blocks.push({ node: b, abs: babs, depth: depth + 1, role });
-        inner.set(b.id, { abs: babs, terms: b.terms });
+        // 횟수 블록의 출력(반복 횟수)은 블록 가운데에 — 와이어도 그 자리에서 나감
+        inner.set(b.id, { abs: babs, terms: role === 'index' ? b.terms.map((t) => (t.param && t.dir === 'out' && t.rect.w > 0 ? { ...t, rect: { ...t.rect, x: indexSlotX(babs.w, t.rect.w) } } : t)) : b.terms });
       }
       diagram(n.body, abs.x, abs.y + dy, depth + 1, inner, n);
     } else if (n.kind === 'switch') {
@@ -300,4 +301,9 @@ export function layoutProgram(p: Program, opt: LayoutOptions = {}): Layout {
   if (minX === Infinity) L.bbox = { x: 0, y: 0, w: 400, h: 200 };
   else L.bbox = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   return L;
+}
+
+/** 반복 횟수 블록의 출력 칸 x — 블록 가운데 */
+export function indexSlotX(blockW: number, slotW: number): number {
+  return Math.round((blockW - slotW) / 2);
 }
