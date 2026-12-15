@@ -622,6 +622,11 @@ export function diagramView(p: Program, opt: DiagramOptions): DiagramView {
       e.stopPropagation();
       select(b);
       opt.onSelect(b);
+      // 시작 블록은 고를 것이 없음 — 어디를 눌러도 그 줄을 실행
+      if (b.tag === 'StartBlock' && opt.onRunStart) {
+        if (!e.shiftKey && !e.metaKey && !e.ctrlKey) opt.onRunStart(b);
+        return;
+      }
       opt.onSlot!(b, what, (el.firstChild as SVGGraphicsElement).getBoundingClientRect());
     });
   }
