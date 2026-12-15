@@ -97,7 +97,7 @@ describe('블루투스 포트 열기', () => {
       async close() {},
     } as unknown as SerialPort;
     const { openWithRetry } = await import('./serial');
-    await expect(openWithRetry(port, 2, 1)).rejects.toThrow(/맥의 블루투스를 껐다 켠/);
+    await expect(openWithRetry(port, 2, 1)).rejects.toThrow(/한 번에 하나만/);
   });
 
   it('끊긴 뒤 포트를 닫아 줌', async () => {
