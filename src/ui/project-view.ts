@@ -621,6 +621,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
           problemsStale();
         }) : null;
         const wp = t ? wirePick(b, t) : null;
+        // 색 모음(체크 여러 개)은 넓게 — 이름 아래 한 줄 전체
+        if (ed?.classList.contains('cset')) return h('tr', {}, h('td', { colspan: '2', class: 'cset-row' }, h('div', { class: 'cset-lab' }, p.label, h('span', { class: 'muted small' }, L(' (여러 개 체크)', ' (check several)'))), ed, wp));
         return h('tr', {}, h('th', {}, p.label), h('td', { class: p.wired ? 'wired' : '' }, ed ?? (p.text || '—'), wp));
       })) : null,
       outs.length ? h('h3', {}, L('내보내는 값', 'Outputs')) : null,
