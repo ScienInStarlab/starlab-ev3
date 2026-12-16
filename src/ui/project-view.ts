@@ -17,6 +17,7 @@ import { modePopover, popover, portPopover, valuePopover, varPopover } from './p
 import { importButton, importGuide, mediaKindFor, mediaPicker } from './media-picker';
 import { mediaFind, mediaList, type MediaKind } from '../media/library';
 import { rgfCanvas } from '../media/preview';
+import { filesForSave } from '../ev3file/prune';
 import { mediaFromHelper } from '../media/from-helper';
 import { myBlockDialog } from './myblock-dialog';
 import { PARAM_TYPES, addMyBlockParam, makeMyBlock, moveMyBlockParam, planMyBlock, removeMyBlockParam } from '../ev3file/myblock';
@@ -225,8 +226,10 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   };
   const doSave = async () => {
     try {
+      const drop = filesForSave(proj).dropped;
       const n = await saveProject(proj);
-      if (n) (opts.toast ?? alert)(L(`저장했어요: ${n}`, `Saved: ${n}`));
+      const more = drop.length ? L(` — 안 쓰는 그림 · 소리 ${drop.length}개는 뺐어요`, ` — left out ${drop.length} unused image/sound file(s)`) : '';
+      if (n) (opts.toast ?? alert)(L(`저장했어요: ${n}`, `Saved: ${n}`) + more);
     } catch (e) {
       (opts.toast ?? alert)((e as Error).message || L('저장하지 못했어요.', 'Could not save.'));
     }

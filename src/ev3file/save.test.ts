@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { readProject, buildProject } from './project';
 import { escAttr, packBytes, setAttrInText, setParam, startTags } from './save';
 import { walkBlocks } from './program';
+import { filesForSave } from './prune';
 import { parseXml } from './xml';
 
 const XML = `﻿<?xml version="1.0" encoding="utf-8"?>
@@ -53,9 +54,13 @@ describe.skipIf(!DIR)('EV3_FIXTURES — 모든 값 바꿔 저장하고 다시 �
     let n = 0;
     for (const f of walk(DIR!)) {
       const p = await readProject(readFileSync(f), f);
-      // 아무것도 안 바꾸고 저장 → 파일 내용이 바이트까지 같음
+      // 아무것도 안 바꾸고 저장 → 안 쓰는 그림 · 소리만 빠지고(그 줄을 지운 lvprojx 빼고) 나머지는 바이트까지 같음
       const same = await readProject(await packBytes(p), f);
-      for (const [k, v] of p.files) expect(Buffer.compare(Buffer.from(same.files.get(k)!), Buffer.from(v)), `${f} ${k}`).toBe(0);
+      const drop = new Set(filesForSave(p).dropped);
+      for (const [k, v] of p.files) {
+        if (drop.has(k)) expect(same.files.has(k), `${f} ${k}`).toBe(false);
+        else if (!(drop.size && k === 'Project.lvprojx')) expect(Buffer.compare(Buffer.from(same.files.get(k)!), Buffer.from(v)), `${f} ${k}`).toBe(0);
+      }
       for (const e of p.programs) {
         if (!e.program) continue;
         const before = new Map<string, string | undefined>();

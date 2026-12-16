@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 import type { Term } from '../model/types';
 import type { Ev3Project, ProgramEntry } from './project';
 import { xmlOf } from './program';
+import { filesForSave } from './prune';
 
 /** 속성 값 이스케이프 — EV3 Lab 파일처럼 &lt; &gt; 도 바꿈 */
 export function escAttr(v: string): string {
@@ -110,13 +111,15 @@ export function setParam(proj: Ev3Project, entry: ProgramEntry, term: Term, valu
 /** 다시 .ev3(ZIP) 으로 — 파일 순서 · 이름 그대로 */
 export async function packProject(proj: Ev3Project): Promise<Blob> {
   const z = new JSZip();
-  for (const [name, bytes] of proj.files) z.file(name, bytes, { date: proj.dates?.get(name) });
+  // 안 쓰는 그림 · 소리는 빼고(프로젝트 안에는 남음 — 다시 고르면 그대로 씀)
+  for (const [name, bytes] of filesForSave(proj).files) z.file(name, bytes, { date: proj.dates?.get(name) });
   return z.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 }, mimeType: 'application/octet-stream' });
 }
 
 export async function packBytes(proj: Ev3Project): Promise<Uint8Array> {
   const z = new JSZip();
-  for (const [name, bytes] of proj.files) z.file(name, bytes, { date: proj.dates?.get(name) });
+  // 안 쓰는 그림 · 소리는 빼고(프로젝트 안에는 남음 — 다시 고르면 그대로 씀)
+  for (const [name, bytes] of filesForSave(proj).files) z.file(name, bytes, { date: proj.dates?.get(name) });
   return z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
