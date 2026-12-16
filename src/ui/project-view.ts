@@ -1,7 +1,7 @@
 // 프로젝트 화면 — 왼쪽 목록(프로그램 · 내 블록 · 변수 · 소리 · 그림) / 가운데 프로그램 그림 / 오른쪽 블록 설명
 import { familyKo, lookupBlock } from '../blocks/registry';
 import { paramViews, summary } from '../blocks/format';
-import { myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
+import { buildProject, myBlockNames, supportStats, type Ev3Project, type ProgramEntry, type SupportStats } from '../ev3file/project';
 import type { Problem } from '../compiler/compile';
 import type { BlockNode, LoopNode, Node, SwitchNode, Term } from '../model/types';
 import { addStart, connectSeq, renameLoop, connectTunnel, cutTunnel, resizeStruct, setSwitchView, newShape, addCase, caseValues, removeCase, setCasePattern, setDefaultCase, switchKind, changeMode, modeChoices, connect as wireConnect, cutWire, deleteNode, disconnect, EditError, insertAfter, insertAt, insertLoose, lastInChain, moveNode, myBlockParams, myBlockThing, relocate, snapNext, snapPrev, outputsFor, restore, type NewThing, type Where } from '../ev3file/edit';
@@ -55,6 +55,18 @@ export interface ProjectViewOptions {
   start?: string;
   /** 같은 프로젝트로 화면을 다시 만듦(프로그램 목록이 바뀌었을 때) */
   reopen?(start: string): void;
+}
+
+/**
+ * 되돌리기 — 고치기 전 프로젝트 파일 전체(이름 → 바이트, 바이트는 고칠 때마다 새로 만들어지므로 목록만 복사)
+ * 프로젝트마다 하나 — 마이 블록 칸 넣기처럼 화면을 새로 여는 고치기 뒤에도 이어짐
+ */
+interface UndoItem { files: Map<string, Uint8Array>; at: string }
+const UNDO = new WeakMap<Ev3Project, UndoItem[]>();
+export function undoStackOf(proj: Ev3Project): UndoItem[] {
+  let u = UNDO.get(proj);
+  if (!u) UNDO.set(proj, (u = []));
+  return u;
 }
 
 export function projectView(proj: Ev3Project, onClose: () => void, opts: ProjectViewOptions = {}): HTMLElement {
@@ -307,11 +319,11 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   // ── 고치기(블록 넣기 · 삭제 · 되돌리기)
   /** 고른 것 — 블록 · 루프 · 스위치 */
   let picked: Node | null = null;
-  const undo: { entry: ProgramEntry; bytes: Uint8Array }[] = [];
+  const undo = undoStackOf(proj);
   const say = opts.toast ?? ((m: string) => alert(m));
   const addBtn = h('button', { type: 'button', class: 'btn btn-sm', title: L('고른 블록 뒤에 넣어요 (안 고르면 맨 끝)', 'Insert after the selected block (or at the end if none)') }, L('🔍 찾아 넣기', '🔍 Add block')) as HTMLButtonElement;
   const delBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('고른 블록 삭제 (Delete)', 'Delete selected blocks (Delete)'), disabled: true }, L('🗑 삭제', '🗑 Delete')) as HTMLButtonElement;
-  const undoBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('되돌리기 (⌘/Ctrl + Z)', 'Undo (⌘/Ctrl + Z)'), disabled: true }, L('↶ 되돌리기', '↶ Undo')) as HTMLButtonElement;
+  const undoBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('되돌리기 (⌘/Ctrl + Z)', 'Undo (⌘/Ctrl + Z)'), disabled: !undo.length }, L('↶ 되돌리기', '↶ Undo')) as HTMLButtonElement;
   title.append(h('div', { class: 'editbar' }, addBtn, delBtn, undoBtn));
   const setPicked = (n: Node | null) => {
     picked = n;
@@ -320,11 +332,10 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   /** 고치기 하나 — 실패하면 아무것도 바뀌지 않음 */
   function edit(f: () => string | void, after?: (id: string | void) => void) {
     if (!current?.program) return;
-    const before = proj.files.get(current.file)!;
+    const snap = new Map(proj.files);
     try {
       const r = f();
-      undo.push({ entry: current, bytes: before });
-      if (undo.length > 100) undo.shift();
+      remember(snap, current.file);
       undoBtn.disabled = false;
       problemsStale();
       showDirty();
@@ -334,6 +345,18 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       if (!(e instanceof EditError && !e.message)) say(e instanceof EditError ? e.message : L(`고치지 못했어요: ${(e as Error).message}`, `Could not edit: ${(e as Error).message}`));
       if (!(e instanceof EditError)) console.error(e);
     }
+  }
+  /** 되돌리기에 넣기 — 고치기 전 파일 목록 */
+  function remember(snap: Map<string, Uint8Array>, at: string) {
+    undo.push({ files: snap, at });
+    if (undo.length > 100) undo.shift();
+    undoBtn.disabled = false;
+  }
+  /** 화면을 새로 여는 고치기(마이 블록 만들기 · 칸 넣기 · 빼기 · 순서) — 되돌릴 수 있게 */
+  function wholeEdit(at: string, f: () => void) {
+    const snap = new Map(proj.files);
+    f();
+    remember(snap, at);
   }
   /** 여러 개에 같은 일을 — 하나라도 안 되면 처음으로 되돌림(되돌리기 한 번) */
   function many(ids: string[], f: (n: Node) => void) {
@@ -419,13 +442,33 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   const doUndo = () => {
     const u = undo.pop();
     if (!u) return;
-    restore(proj, u.entry, u.bytes);
     undoBtn.disabled = !undo.length;
-    problemsStale();
-    showDirty();
-    setPicked(null);
-    if (u.entry === current) redraw();
-    else open(u.entry);
+    // 바뀐 파일 — 프로그램 파일 하나면 그것만 되돌리고, 여럿(마이 블록 · 그림 · 소리 · 변수 …)이면 프로젝트를 다시 짬
+    const keys = new Set([...u.files.keys(), ...proj.files.keys()]);
+    const changed = [...keys].filter((k) => u.files.get(k) !== proj.files.get(k));
+    const one = changed.length === 1 ? proj.programs.find((e) => e.file === changed[0] && e.program) : undefined;
+    if (one && u.files.has(one.file)) {
+      restore(proj, one, u.files.get(one.file)!);
+      problemsStale();
+      showDirty();
+      setPicked(null);
+      if (one === current) redraw();
+      else open(one);
+      return;
+    }
+    if (!changed.length) return;
+    const re = buildProject(new Map(u.files), proj.fileName);
+    proj.files = re.files;
+    proj.programs = re.programs;
+    proj.variables = re.variables;
+    proj.sounds = re.sounds;
+    proj.images = re.images;
+    proj.others = re.others;
+    proj.dirty = true;
+    if (opts.reopen) {
+      window.removeEventListener('beforeunload', guard);
+      opts.reopen(proj.programs.some((e) => e.file === u.at) ? u.at : current?.file ?? u.at);
+    }
   };
   undoBtn.addEventListener('click', doUndo);
   const editKeys = (e: KeyboardEvent) => {
@@ -601,7 +644,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       ...PARAM_TYPES.map((t) => h('option', { value: t }, paramTypeLabel(t)))) as HTMLSelectElement;
     const add = () => {
       try {
-        addMyBlockParam(proj, e.file, { name: nameInp.value, dir: dirSel.value as 'in' | 'out', type: typeSel.value });
+        wholeEdit(e.file, () => addMyBlockParam(proj, e.file, { name: nameInp.value, dir: dirSel.value as 'in' | 'out', type: typeSel.value }));
         after(L(`'${nameInp.value.trim()}' 칸을 넣었어요 — 안에 생긴 칸 블록을 와이어로 이어 쓰세요`, `Added '${nameInp.value.trim()}' — wire up the new parameter block inside`));
       } catch (err) {
         say((err as Error).message);
@@ -623,7 +666,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
                 title: dl < 0 ? L('앞으로', 'Move up') : L('뒤로', 'Move down'),
                 onclick: () => {
                   try {
-                    moveMyBlockParam(proj, e.file, q.name, dl);
+                    wholeEdit(e.file, () => moveMyBlockParam(proj, e.file, q.name, dl));
                     after(L(`'${q.name}' 칸 순서를 바꿨어요`, `Moved '${q.name}'`));
                   } catch (err) {
                     say((err as Error).message);
@@ -634,7 +677,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
             h('td', {}, h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('이 칸 삭제', 'Delete this parameter'), onclick: () => {
               if (!confirm(L(`'${q.name}' 칸을 삭제할까요? 이 마이 블록을 쓰는 블록에서도 그 칸과 이어진 와이어가 끊겨요.`, `Delete the parameter '${q.name}'? Wires connected to it in blocks that use this My Block will be cut.`))) return;
               try {
-                removeMyBlockParam(proj, e.file, q.name);
+                wholeEdit(e.file, () => removeMyBlockParam(proj, e.file, q.name));
                 after(L(`'${q.name}' 칸을 삭제했어요`, `Deleted '${q.name}'`));
               } catch (err) {
                 say((err as Error).message);
@@ -833,7 +876,8 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     }
     const count = plan.chain.length;
     myBlockDialog(count, plan.params, proj.programs.map((x) => x.name), (name, names, extra) => {
-      const file = makeMyBlock(proj, e, ns, name, names, extra);
+      let file = '';
+      wholeEdit(e.file, () => { file = makeMyBlock(proj, e, ns, name, names, extra); });
       window.removeEventListener('beforeunload', guard);
       say(L(`마이 블록 '${file.replace(/\.ev3p$/, '')}' 을 만들었어요 — 팔레트 '내 블록' 탭에도 있어요`, `Created My Block '${file.replace(/\.ev3p$/, '')}' — it's also in the My Blocks palette tab`));
       if (opts.reopen) opts.reopen(e.file);
