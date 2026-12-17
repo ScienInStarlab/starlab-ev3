@@ -32,6 +32,9 @@ main { flex: 1; width: 100%; max-width: 1100px; margin: 0 auto; padding: 32px 20
 .brand { display: flex; align-items: center; font-weight: 700; }
 .brand > * + * { margin-left: 8px; }
 .logo { display: block; height: 32px; width: 32px; } /* 앱 로고 — 직접 그린 브릭 모양(정사각) */
+.report-link { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.report-link:hover { color: var(--brand); }
+footer a { color: inherit; }
 .brand-name { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; color: #0f172a; }
 
 /* 첫 화면 큰 단추 세 개 */

@@ -1,5 +1,6 @@
 import { L, lang, setLang, type Lang } from '../i18n';
 import { h } from './dom';
+import { reportLink } from './report';
 
 /** 화면 말 고르기 — English / 한국어 (고르면 기억하고 페이지를 다시 엶) */
 export function langPicker(): HTMLElement {
@@ -23,6 +24,7 @@ export function header(): HTMLElement {
       h('span', { class: 'brand-name' }, L('EV3 웹앱', 'EV3 Web App')),
     ),
     h('div', { class: 'top-right' },
+      reportLink(L('버그 보고', 'Report a bug'), 'report-link'),
       langPicker(),
     ),
   );

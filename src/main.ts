@@ -1,3 +1,4 @@
+import { REPORT_MAIL, reportLink } from './ui/report';
 import './style.css';
 import { readProject, type Ev3Project } from './ev3file/project';
 import { newProject } from './ev3file/template';
@@ -27,6 +28,7 @@ foot.textContent = L(
   `버전 ${__APP_VERSION__} · STARLAB · 만든 사람 Sungho, Hong in KOREA · LEGO, MINDSTORMS 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요.`,
   `Version ${__APP_VERSION__} · STARLAB · Made by Sungho, Hong in KOREA · LEGO and MINDSTORMS are trademarks of the LEGO Group, and this app is not affiliated with the LEGO Group.`,
 );
+foot.append(L(' · 버그 보고: ', ' · Report a bug: '), reportLink(REPORT_MAIL));
 app.textContent = '';
 app.append(header(), main, foot); // replaceChildren 은 사파리 13 에 없음
 
