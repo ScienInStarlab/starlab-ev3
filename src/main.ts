@@ -24,8 +24,8 @@ document.documentElement.dataset.support = support.ok ? 'ok' : 'no';
 const main = document.createElement('main');
 const foot = document.createElement('footer');
 foot.textContent = L(
-  `버전 ${__APP_VERSION__} · 만든 사람 Sungho, Hong in KOREA · LEGO, MINDSTORMS 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요.`,
-  `Version ${__APP_VERSION__} · Made by Sungho, Hong in KOREA · LEGO and MINDSTORMS are trademarks of the LEGO Group, and this app is not affiliated with the LEGO Group.`,
+  `버전 ${__APP_VERSION__} · STARLAB · 만든 사람 Sungho, Hong in KOREA · LEGO, MINDSTORMS 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요.`,
+  `Version ${__APP_VERSION__} · STARLAB · Made by Sungho, Hong in KOREA · LEGO and MINDSTORMS are trademarks of the LEGO Group, and this app is not affiliated with the LEGO Group.`,
 );
 app.textContent = '';
 app.append(header(), main, foot); // replaceChildren 은 사파리 13 에 없음

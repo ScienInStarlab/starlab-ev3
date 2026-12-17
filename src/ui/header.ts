@@ -19,11 +19,10 @@ export function header(): HTMLElement {
     'header',
     { class: 'top' },
     h('div', { class: 'brand' },
-      h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}starlab-logo.png`, alt: 'STARLAB', width: '64', height: '32' }),
-      h('span', { class: 'brand-ko' }, L('스타랩 용인센터', 'STARLAB Yongin')),
+      h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}app-logo.svg`, alt: '', width: '32', height: '32' }),
+      h('span', { class: 'brand-name' }, L('EV3 웹앱', 'EV3 Web App')),
     ),
     h('div', { class: 'top-right' },
-      h('div', { class: 'app-name' }, L('EV3 웹앱', 'EV3 Web App')),
       langPicker(),
     ),
   );
