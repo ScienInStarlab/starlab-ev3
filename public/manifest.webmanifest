@@ -1,6 +1,6 @@
 {
-  "name": "STARLAB EV3",
-  "short_name": "STARLAB EV3",
+  "name": "EV3 Web App",
+  "short_name": "EV3 Web App",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
