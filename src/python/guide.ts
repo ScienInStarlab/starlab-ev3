@@ -249,7 +249,7 @@ export const GUIDE: GuideGroup[] = [
     name: L('화면 · 소리 · 버튼', 'Screen, sound, buttons'),
     items: [
       {
-        sig: 'print(값, …)',
+        sig: L('print(값, …)', 'print(value, …)'),
         keys: ['builtin.print', 'Screen.print'],
         text: L('EV3 화면에 한 줄씩 찍어요(한 줄에 22글자쯤, 12줄). ev3.screen.print 도 같아요. 영어 · 숫자만 보여요.', 'Writes a line on the EV3 screen (about 22 characters, 12 lines). ev3.screen.print does the same. English letters, numbers and symbols only.'),
         code: 'print("Hello", 123)',
@@ -354,7 +354,7 @@ export const GUIDE: GuideGroup[] = [
         tags: '조건 만약 스위치',
       },
       {
-        sig: 'while 조건:',
+        sig: L('while 조건:', 'while condition:'),
         keys: [],
         text: L('조건이 참인 동안 되풀이해요. while True: 는 끝없이 — break 로 빠져나오고, continue 는 처음으로 돌아가요.', 'Repeats while the condition is true. while True: repeats forever; break leaves the loop and continue jumps back to the top.'),
         code: 'n = 0\nwhile True:\n    n += 1\n    if n == 5:\n        break\nprint(n)',
@@ -368,14 +368,14 @@ export const GUIDE: GuideGroup[] = [
         tags: '반복 횟수 루프',
       },
       {
-        sig: 'def 이름(값):',
+        sig: L('def 이름(값):', 'def name(value):'),
         keys: [],
         text: L('자주 쓰는 일을 묶어 이름을 붙여요(내 블록과 같음). return 으로 값 하나를 돌려줘요. 자기 자신을 다시 부르는 함수는 EV3 에서 안 돼요.', 'Gives a name to steps you use often, like a My Block. return gives back one value. A function cannot call itself on the EV3.'),
         code: 'def double(x):\n    return x * 2\n\nprint(double(21))',
         tags: '함수 내블록 마이블록',
       },
       {
-        sig: 'global 변수',
+        sig: L('global 변수', 'global variable'),
         keys: [],
         text: L('함수 안에서 바깥 변수를 바꾸려면 global 로 적어 줘요.', 'Write global to change an outside variable from inside a function.'),
         code: 'score = 0\n\ndef add():\n    global score\n    score += 1\n\nadd()\nprint(score)',
@@ -395,7 +395,7 @@ export const GUIDE: GuideGroup[] = [
         tags: '계산 연산 비교 나머지',
       },
       {
-        sig: "f'…{값}…'",
+        sig: L("f'…{값}…'", "f'…{value}…'"),
         keys: ['builtin.str'],
         text: L('글자 안에 값을 끼워 넣어요. {x:.1f} 는 소수 첫째 자리까지. str(값)은 값을 글자로 바꿔요.', 'Puts values inside text. {x:.1f} shows one decimal. str(value) turns a value into text.'),
         code: 'speed = 12.345\nprint(f"speed {speed:.1f}")',

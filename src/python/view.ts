@@ -469,7 +469,10 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   }
   const off = onBrick((b) => {
     if (!el.isConnected) return dispose();
-    if (!b) stopPoll();
+    if (!b) {
+      stopPoll();
+      if (!vb?.isRunning && /ok|busy/.test(status.className)) say(L('브릭 연결이 끊겼어요', 'Brick disconnected'), 'err');
+    }
     refresh();
   });
   function dispose() {
