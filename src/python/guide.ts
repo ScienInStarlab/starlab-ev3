@@ -1,0 +1,595 @@
+// API 안내서 — 블록 팔레트를 대신함. 설명은 모두 우리가 쓴 글이고, 예시는 시험에서 전부 컴파일해 본다.
+import { L } from '../i18n';
+import { API, MODULES } from './api';
+
+export interface GuideItem {
+  /** 화면에 보이는 꼴 */
+  sig: string;
+  /** api.ts 의 이름(시험에서 빠진 것이 없는지 봄) */
+  keys: string[];
+  text: string;
+  /** 커서 자리에 넣을 코드 */
+  code: string;
+  /** code 가 쓰는 준비 줄(모터 · 센서 만들기) — 없는 것만 위에 넣음 */
+  needs?: string[];
+  /** 찾기에만 쓰는 말 */
+  tags?: string;
+}
+export interface GuideGroup {
+  id: string;
+  name: string;
+  items: GuideItem[];
+}
+
+const EV3 = 'ev3 = EV3Brick()';
+const M = 'motor = Motor(Port.A)';
+const ROBOT = ['left = Motor(Port.B)', 'right = Motor(Port.C)', 'robot = DriveBase(left, right, wheel_diameter=56, axle_track=120)'];
+const T = 'touch = TouchSensor(Port.S1)';
+const G = 'gyro = GyroSensor(Port.S2)';
+const C = 'color = ColorSensor(Port.S3)';
+const U = 'ultra = UltrasonicSensor(Port.S4)';
+const I = 'infra = InfraredSensor(Port.S4)';
+const W = 'watch = StopWatch()';
+
+export const GUIDE: GuideGroup[] = [
+  {
+    id: 'start',
+    name: L('시작', 'Start'),
+    items: [
+      {
+        sig: 'from … import …',
+        keys: [],
+        text: L('맨 위에 두는 준비 줄이에요. 모터 · 센서 · 포트 이름을 쓰려면 먼저 가져와야 해요. 안내서에서 코드를 넣으면 빠진 줄이 저절로 들어가요.', 'Setup lines at the very top. Motors, sensors and port names must be imported before use. Inserting code from this guide adds any missing line for you.'),
+        code: 'from pybricks.hubs import EV3Brick\nfrom pybricks.ev3devices import Motor\nfrom pybricks.parameters import Port',
+        tags: '가져오기 준비 import',
+      },
+      {
+        sig: 'ev3 = EV3Brick()',
+        keys: ['EV3Brick'],
+        text: L('EV3 브릭이에요. 화면(ev3.screen) · 소리(ev3.speaker) · 불빛(ev3.light) · 버튼(ev3.buttons)을 쓸 때 필요해요.', 'The EV3 brick itself. You need it for the screen (ev3.screen), sound (ev3.speaker), light (ev3.light) and buttons (ev3.buttons).'),
+        code: EV3,
+        tags: '브릭 본체',
+      },
+    ],
+  },
+  {
+    id: 'motor',
+    name: L('모터', 'Motors'),
+    items: [
+      {
+        sig: 'Motor(port, positive_direction)',
+        keys: ['Motor'],
+        text: L('모터를 준비해요. 큰 모터 · 중간 모터는 저절로 알아봐요. 반대로 달린 모터는 Direction.COUNTERCLOCKWISE 를 넣으면 방향이 뒤집혀요.', 'Sets up a motor. Large and medium motors are detected automatically. Add Direction.COUNTERCLOCKWISE if the motor is mounted the other way round.'),
+        code: M,
+        tags: '포트 라지 미디엄 만들기',
+      },
+      {
+        sig: 'motor.run(speed)',
+        keys: ['Motor.run'],
+        text: L('멈추라고 할 때까지 돌아요. 속도는 1초에 도는 각도(도)예요 — 360 이면 1초에 한 바퀴. 큰 모터는 1050, 중간 모터는 1560 쯤이 가장 빨라요.', 'Turns until told to stop. Speed is in degrees per second, so 360 is one turn a second. The top speed is about 1050 for the large motor and 1560 for the medium one.'),
+        code: 'motor.run(360)\nwait(1000)\nmotor.stop()',
+        needs: [M],
+        tags: '켜기 돌리기 계속',
+      },
+      {
+        sig: 'motor.run_time(speed, time, then, wait)',
+        keys: ['Motor.run_time'],
+        text: L('정한 시간(밀리초, 1000 = 1초) 동안 돌아요.', 'Turns for a set time in milliseconds (1000 = 1 second).'),
+        code: 'motor.run_time(500, 2000)',
+        needs: [M],
+        tags: '초 시간',
+      },
+      {
+        sig: 'motor.run_angle(speed, rotation_angle, then, wait)',
+        keys: ['Motor.run_angle'],
+        text: L('정한 각도만큼 돌아요. 360 이면 한 바퀴, 음수면 반대쪽. wait=False 를 넣으면 다 돌 때까지 기다리지 않고 다음 줄로 가요.', 'Turns by an angle. 360 is one full turn; a negative angle goes the other way. With wait=False the program moves on without waiting.'),
+        code: 'motor.run_angle(500, 360)',
+        needs: [M],
+        tags: '바퀴 회전 도',
+      },
+      {
+        sig: 'motor.run_target(speed, target_angle, then, wait)',
+        keys: ['Motor.run_target'],
+        text: L('angle() 값이 정한 각도가 될 때까지 돌아요. 팔을 늘 같은 자리로 보낼 때 좋아요.', 'Turns until angle() reaches the target. Good for sending an arm back to the same position.'),
+        code: 'motor.run_target(300, 90)\nmotor.run_target(300, 0)',
+        needs: [M],
+        tags: '목표 위치 팔',
+      },
+      {
+        sig: 'motor.run_until_stalled(speed, then)',
+        keys: ['Motor.run_until_stalled'],
+        text: L('무언가에 막혀 거의 못 돌 때까지 돌고, 그때 각도를 알려 줘요. 집게를 닫을 때 써요.', 'Turns until something blocks it, then gives the angle. Useful for closing a gripper.'),
+        code: 'motor.run_until_stalled(200)',
+        needs: [M],
+        tags: '막힘 집게',
+      },
+      {
+        sig: 'motor.dc(duty)',
+        keys: ['Motor.dc'],
+        text: L('힘(−100 ~ 100)을 바로 정해 돌려요. 속도를 맞춰 주지 않아서 무거우면 느려져요.', 'Drives the motor with raw power from -100 to 100. The speed is not regulated, so it slows down under load.'),
+        code: 'motor.dc(50)\nwait(1000)\nmotor.stop()',
+        needs: [M],
+        tags: '파워 힘',
+      },
+      {
+        sig: 'motor.stop() · brake() · hold()',
+        keys: ['Motor.stop', 'Motor.brake', 'Motor.hold'],
+        text: L('stop 은 힘을 풀어 스르르 멈추고, brake · hold 는 바로 잡아 멈춰요. then= 에는 Stop.COAST · Stop.BRAKE · Stop.HOLD 를 넣어요.', 'stop lets the motor roll to a stop; brake and hold stop it right away. For then= use Stop.COAST, Stop.BRAKE or Stop.HOLD.'),
+        code: 'motor.hold()',
+        needs: [M],
+        tags: '멈춤 정지 브레이크',
+      },
+      {
+        sig: 'motor.angle() · speed() · reset_angle(angle)',
+        keys: ['Motor.angle', 'Motor.speed', 'Motor.reset_angle'],
+        text: L('지금까지 돈 각도 · 지금 속도를 읽어요. reset_angle(0) 은 지금 자리를 0 으로 정해요.', 'Reads how far the motor has turned and how fast it is going. reset_angle(0) makes the current position 0.'),
+        code: 'motor.reset_angle(0)\nmotor.run_angle(300, 90)\nprint(motor.angle())',
+        needs: [M],
+        tags: '읽기 회전 센서 초기화',
+      },
+    ],
+  },
+  {
+    id: 'drive',
+    name: L('주행', 'Driving'),
+    items: [
+      {
+        sig: 'DriveBase(left_motor, right_motor, wheel_diameter, axle_track)',
+        keys: ['DriveBase'],
+        text: L('바퀴 두 개로 달리는 로봇이에요. 바퀴 지름과 두 바퀴 사이 거리를 밀리미터로 재서 넣으면 거리 · 각도로 움직일 수 있어요. 덜 돌거나 더 돌면 axle_track 을 조금씩 바꿔 맞춰요.', 'A robot that drives on two wheels. Measure the wheel diameter and the distance between the wheels in millimetres. If turns come out too small or too large, adjust axle_track a little.'),
+        code: ROBOT.join('\n'),
+        tags: '로봇 바퀴 탱크',
+      },
+      {
+        sig: 'robot.straight(distance, then, wait)',
+        keys: ['DriveBase.straight'],
+        text: L('정한 거리(밀리미터)만큼 똑바로 가요. 100 이면 10cm, 음수면 뒤로.', 'Drives straight by a distance in millimetres. 100 is 10 cm; a negative value goes backwards.'),
+        code: 'robot.straight(200)',
+        needs: ROBOT,
+        tags: '앞으로 직진 뒤로 전진 후진',
+      },
+      {
+        sig: 'robot.turn(angle, then, wait)',
+        keys: ['DriveBase.turn'],
+        text: L('제자리에서 돌아요. 90 은 오른쪽 직각, −90 은 왼쪽 직각.', 'Turns on the spot. 90 is a right-angle turn to the right, -90 to the left.'),
+        code: 'robot.turn(90)',
+        needs: ROBOT,
+        tags: '회전 오른쪽 왼쪽 제자리',
+      },
+      {
+        sig: 'robot.drive(speed, turn_rate)',
+        keys: ['DriveBase.drive'],
+        text: L('멈추라고 할 때까지 달려요. 속도는 1초에 가는 거리(mm), 둘째 값은 1초에 도는 각도예요. 선 따라가기에 좋아요.', 'Keeps driving until told to stop. The first value is millimetres per second, the second is degrees of turn per second. Good for line following.'),
+        code: 'robot.drive(150, 0)\nwait(1000)\nrobot.stop()',
+        needs: ROBOT,
+        tags: '계속 달리기 조향 라인',
+      },
+      {
+        sig: 'robot.stop() · brake()',
+        keys: ['DriveBase.stop', 'DriveBase.brake'],
+        text: L('stop 은 스르르, brake 는 바로 멈춰요.', 'stop rolls to a halt; brake stops right away.'),
+        code: 'robot.brake()',
+        needs: ROBOT,
+        tags: '멈춤 정지',
+      },
+      {
+        sig: 'robot.settings(straight_speed, turn_rate)',
+        keys: ['DriveBase.settings'],
+        text: L('straight · turn 의 빠르기를 정해요 — 1초에 가는 거리(mm), 1초에 도는 각도.', 'Sets how fast straight and turn move: millimetres per second and degrees per second.'),
+        code: 'robot.settings(200, 90)',
+        needs: ROBOT,
+        tags: '속도 설정',
+      },
+      {
+        sig: 'robot.distance() · angle() · reset()',
+        keys: ['DriveBase.distance', 'DriveBase.angle', 'DriveBase.reset'],
+        text: L('지금까지 간 거리(mm) · 돈 각도를 읽어요. reset() 은 0 부터 다시 재요.', 'Reads the distance driven (mm) and the angle turned. reset() starts again from 0.'),
+        code: 'robot.reset()\nrobot.drive(150, 0)\nwhile robot.distance() < 300:\n    wait(10)\nrobot.stop()',
+        needs: ROBOT,
+        tags: '거리 읽기',
+      },
+    ],
+  },
+  {
+    id: 'sensor',
+    name: L('센서', 'Sensors'),
+    items: [
+      {
+        sig: 'touch.pressed()',
+        keys: ['TouchSensor', 'TouchSensor.pressed'],
+        text: L('터치 센서가 눌려 있으면 True 예요.', 'True while the touch sensor is pressed.'),
+        code: 'while not touch.pressed():\n    wait(10)\nprint("pressed")',
+        needs: [T],
+        tags: '터치 누름 버튼',
+      },
+      {
+        sig: 'color.color()',
+        keys: ['ColorSensor', 'ColorSensor.color'],
+        text: L('보이는 색을 알려 줘요 — Color.BLACK · BLUE · GREEN · YELLOW · RED · WHITE · BROWN, 없으면 None.', 'Tells which color it sees: Color.BLACK, BLUE, GREEN, YELLOW, RED, WHITE or BROWN, or None.'),
+        code: 'if color.color() == Color.RED:\n    print("red")',
+        needs: [C],
+        tags: '컬러 색깔 빨강',
+      },
+      {
+        sig: 'color.reflection() · ambient()',
+        keys: ['ColorSensor.reflection', 'ColorSensor.ambient'],
+        text: L('reflection 은 바닥에서 되돌아온 빛(0 어두움 ~ 100 밝음) — 검은 선 찾기에 써요. ambient 는 주변 밝기예요.', 'reflection is the light bounced back from the floor (0 dark to 100 bright), handy for finding a black line. ambient is the brightness of the room.'),
+        code: 'if color.reflection() < 30:\n    print("line")',
+        needs: [C],
+        tags: '반사광 라인 빛 밝기',
+      },
+      {
+        sig: 'ultra.distance() · presence()',
+        keys: ['UltrasonicSensor', 'UltrasonicSensor.distance', 'UltrasonicSensor.presence'],
+        text: L('앞에 있는 물체까지의 거리(밀리미터)예요. 100 = 10cm. presence 는 다른 초음파 센서가 근처에 있으면 True.', 'Distance to the object in front, in millimetres (100 = 10 cm). presence is True when another ultrasonic sensor is nearby.'),
+        code: 'while ultra.distance() > 100:\n    wait(10)\nprint("close")',
+        needs: [U],
+        tags: '초음파 거리 장애물',
+      },
+      {
+        sig: 'gyro.angle() · speed() · reset_angle(angle)',
+        keys: ['GyroSensor', 'GyroSensor.angle', 'GyroSensor.speed', 'GyroSensor.reset_angle'],
+        text: L('로봇이 돈 각도(도) · 도는 빠르기(도/초)예요. 준비할 때 방향이 0 이에요. 켤 때는 로봇을 움직이지 마세요.', 'How far the robot has turned (degrees) and how fast (degrees per second). The direction at setup counts as 0. Keep the robot still while it starts.'),
+        code: 'gyro.reset_angle(0)\nwhile gyro.angle() < 90:\n    wait(10)\nprint(gyro.angle())',
+        needs: [G],
+        tags: '자이로 각도 방향',
+      },
+      {
+        sig: 'infra.distance()',
+        keys: ['InfraredSensor', 'InfraredSensor.distance'],
+        text: L('적외선 센서로 본 가까운 정도예요 — 0 가까움 ~ 100 멂(cm 가 아님).', 'How close something is to the infrared sensor: 0 is near, 100 is far (not centimetres).'),
+        code: 'if infra.distance() < 30:\n    print("near")',
+        needs: [I],
+        tags: '적외선 근접',
+      },
+    ],
+  },
+  {
+    id: 'brick',
+    name: L('화면 · 소리 · 버튼', 'Screen, sound, buttons'),
+    items: [
+      {
+        sig: 'print(값, …)',
+        keys: ['builtin.print', 'Screen.print'],
+        text: L('EV3 화면에 한 줄씩 찍어요(한 줄에 22글자쯤, 12줄). ev3.screen.print 도 같아요. 영어 · 숫자만 보여요.', 'Writes a line on the EV3 screen (about 22 characters, 12 lines). ev3.screen.print does the same. English letters, numbers and symbols only.'),
+        code: 'print("Hello", 123)',
+        tags: '출력 글자 디스플레이',
+      },
+      {
+        sig: 'ev3.screen.draw_text(x, y, text)',
+        keys: ['Screen.draw_text'],
+        text: L('화면의 정한 자리에 글을 써요. 화면은 가로 178 · 세로 128 점이고 왼쪽 위가 (0, 0).', 'Writes text at a position. The screen is 178 by 128 pixels and the top left is (0, 0).'),
+        code: 'ev3.screen.draw_text(40, 50, "EV3")',
+        needs: [EV3],
+        tags: '글자 좌표',
+      },
+      {
+        sig: 'ev3.screen.draw_line · draw_box · draw_circle · draw_pixel',
+        keys: ['Screen.draw_line', 'Screen.draw_box', 'Screen.draw_circle', 'Screen.draw_pixel'],
+        text: L('선(두 끝) · 네모(왼쪽 위, 오른쪽 아래) · 동그라미(가운데, 반지름) · 점을 그려요. fill=True 면 안을 채우고, color=Color.WHITE 면 지워요.', 'Draws a line (two ends), a box (top left, bottom right), a circle (center, radius) or a dot. fill=True fills the shape; color=Color.WHITE erases.'),
+        code: 'ev3.screen.draw_line(0, 0, 177, 127)\nev3.screen.draw_box(20, 20, 60, 50)\nev3.screen.draw_circle(100, 60, 20, fill=True)\nev3.screen.draw_pixel(5, 5)',
+        needs: [EV3],
+        tags: '그림 그리기 선 사각형 원 점',
+      },
+      {
+        sig: 'ev3.screen.clear()',
+        keys: ['Screen.clear'],
+        text: L('화면을 지우고 print 를 첫 줄부터 다시 시작해요.', 'Clears the screen; print starts again from the first line.'),
+        code: 'ev3.screen.clear()',
+        needs: [EV3],
+        tags: '지우기',
+      },
+      {
+        sig: 'ev3.speaker.beep(frequency, duration)',
+        keys: ['Speaker.beep'],
+        text: L('삐 소리를 내요. 높이(Hz)와 길이(밀리초)를 정할 수 있어요 — 440 이 "라".', 'Beeps. You can set the pitch (Hz) and length (milliseconds); 440 is the note A.'),
+        code: 'ev3.speaker.beep()\nev3.speaker.beep(440, 500)',
+        needs: [EV3],
+        tags: '소리 음 삐',
+      },
+      {
+        sig: 'ev3.speaker.play_notes(notes, tempo)',
+        keys: ['Speaker.play_notes'],
+        text: L("악보를 연주해요. 'C4/4' 는 4옥타브 도 · 4분음표, 'F#4/8' 은 파# · 8분음표, 'R/4' 는 쉼표예요.", "Plays a tune. 'C4/4' is C in octave 4 as a quarter note, 'F#4/8' is an eighth note, and 'R/4' is a rest."),
+        code: 'ev3.speaker.play_notes(["C4/4", "E4/4", "G4/2"], tempo=120)',
+        needs: [EV3],
+        tags: '음악 노래 멜로디',
+      },
+      {
+        sig: 'ev3.speaker.set_volume(volume)',
+        keys: ['Speaker.set_volume'],
+        text: L('소리 크기를 0 ~ 100 으로 정해요.', 'Sets the volume from 0 to 100.'),
+        code: 'ev3.speaker.set_volume(80)',
+        needs: [EV3],
+        tags: '볼륨',
+      },
+      {
+        sig: 'ev3.light.on(color) · off()',
+        keys: ['Light.on', 'Light.off'],
+        text: L('버튼 둘레 불빛이에요. 초록 · 빨강 · 주황만 돼요.', 'The light around the buttons. Only green, red and orange are available.'),
+        code: 'ev3.light.on(Color.RED)\nwait(500)\nev3.light.off()',
+        needs: [EV3],
+        tags: '표시등 led 불',
+      },
+      {
+        sig: 'ev3.buttons.pressed()',
+        keys: ['Buttons.pressed'],
+        text: L('지금 눌린 브릭 버튼들이에요 — Button.UP · DOWN · LEFT · RIGHT · CENTER 가 들었는지 in 으로 봐요.', 'The brick buttons being pressed now. Use in to check for Button.UP, DOWN, LEFT, RIGHT or CENTER.'),
+        code: 'while Button.CENTER not in ev3.buttons.pressed():\n    wait(10)',
+        needs: [EV3],
+        tags: '브릭 버튼 가운데',
+      },
+    ],
+  },
+  {
+    id: 'time',
+    name: L('시간', 'Time'),
+    items: [
+      {
+        sig: 'wait(time)',
+        keys: ['tools.wait', 'time.sleep'],
+        text: L('밀리초만큼 기다려요(1000 = 1초). 초로 쓰려면 import time 뒤에 time.sleep(1.5).', 'Waits in milliseconds (1000 = 1 second). For seconds, use import time and time.sleep(1.5).'),
+        code: 'wait(1000)',
+        tags: '기다리기 대기 초 sleep',
+      },
+      {
+        sig: 'StopWatch() — time() · reset() · pause() · resume()',
+        keys: ['StopWatch', 'StopWatch.time', 'StopWatch.reset', 'StopWatch.pause', 'StopWatch.resume', 'time.time'],
+        text: L('스톱워치예요. time() 은 지난 시간(밀리초). 잠깐 멈추고(pause) 이어 갈(resume) 수 있어요.', 'A stopwatch. time() gives the elapsed milliseconds. You can pause and resume it.'),
+        code: 'watch.reset()\nwhile watch.time() < 3000:\n    wait(10)\nprint(watch.time())',
+        needs: [W],
+        tags: '타이머 시간 재기',
+      },
+    ],
+  },
+  {
+    id: 'flow',
+    name: L('흐름 · 함수', 'Flow and functions'),
+    items: [
+      {
+        sig: 'if … elif … else',
+        keys: [],
+        text: L('조건에 따라 다른 일을 해요. 조건 끝에 : 를 붙이고 안쪽 줄은 빈칸 4개로 들여써요.', 'Does different things depending on a condition. End the condition with : and indent the inside by 4 spaces.'),
+        code: 'n = 5\nif n > 10:\n    print("big")\nelif n > 3:\n    print("middle")\nelse:\n    print("small")',
+        tags: '조건 만약 스위치',
+      },
+      {
+        sig: 'while 조건:',
+        keys: [],
+        text: L('조건이 참인 동안 되풀이해요. while True: 는 끝없이 — break 로 빠져나오고, continue 는 처음으로 돌아가요.', 'Repeats while the condition is true. while True: repeats forever; break leaves the loop and continue jumps back to the top.'),
+        code: 'n = 0\nwhile True:\n    n += 1\n    if n == 5:\n        break\nprint(n)',
+        tags: '반복 루프 무한',
+      },
+      {
+        sig: 'for i in range(n):',
+        keys: ['builtin.range'],
+        text: L('정한 횟수만큼 되풀이해요. i 는 0 부터 n−1 까지. range(시작, 끝, 간격)도 돼요.', 'Repeats a set number of times. i goes from 0 to n-1. range(start, stop, step) works too.'),
+        code: 'for i in range(3):\n    print(i)',
+        tags: '반복 횟수 루프',
+      },
+      {
+        sig: 'def 이름(값):',
+        keys: [],
+        text: L('자주 쓰는 일을 묶어 이름을 붙여요(내 블록과 같음). return 으로 값 하나를 돌려줘요. 자기 자신을 다시 부르는 함수는 EV3 에서 안 돼요.', 'Gives a name to steps you use often, like a My Block. return gives back one value. A function cannot call itself on the EV3.'),
+        code: 'def double(x):\n    return x * 2\n\nprint(double(21))',
+        tags: '함수 내블록 마이블록',
+      },
+      {
+        sig: 'global 변수',
+        keys: [],
+        text: L('함수 안에서 바깥 변수를 바꾸려면 global 로 적어 줘요.', 'Write global to change an outside variable from inside a function.'),
+        code: 'score = 0\n\ndef add():\n    global score\n    score += 1\n\nadd()\nprint(score)',
+        tags: '전역 변수',
+      },
+    ],
+  },
+  {
+    id: 'data',
+    name: L('숫자 · 글자 · 목록', 'Numbers, text, lists'),
+    items: [
+      {
+        sig: '+  −  *  /  //  %  **',
+        keys: [],
+        text: L('/ 는 나누기(소수), // 는 몫, % 는 나머지, ** 는 거듭제곱이에요. 비교는 ==  !=  <  >  <=  >= , 묶을 때는 and · or · not.', '/ divides (with decimals), // gives the whole part, % the remainder and ** a power. Compare with == != < > <= >= and combine with and, or, not.'),
+        code: 'print(7 / 2, 7 // 2, 7 % 2, 2 ** 3)',
+        tags: '계산 연산 비교 나머지',
+      },
+      {
+        sig: "f'…{값}…'",
+        keys: ['builtin.str'],
+        text: L('글자 안에 값을 끼워 넣어요. {x:.1f} 는 소수 첫째 자리까지. str(값)은 값을 글자로 바꿔요.', 'Puts values inside text. {x:.1f} shows one decimal. str(value) turns a value into text.'),
+        code: 'speed = 12.345\nprint(f"speed {speed:.1f}")',
+        tags: '문자열 포맷 글자',
+      },
+      {
+        sig: 'abs · min · max · sum · round · int · float',
+        keys: ['builtin.abs', 'builtin.min', 'builtin.max', 'builtin.sum', 'builtin.round', 'builtin.int', 'builtin.float', 'builtin.bool'],
+        text: L('절댓값 · 가장 작은/큰 값 · 합 · 반올림 · 정수로 · 소수로 바꾸기예요.', 'Absolute value, smallest, largest, total, rounding, and turning into whole or decimal numbers.'),
+        code: 'print(abs(-5), min(3, 1), max(3, 1), round(2.6), int(3.9))',
+        tags: '절댓값 최소 최대 합계 반올림 정수 변환',
+      },
+      {
+        sig: '[a, b, …]',
+        keys: ['builtin.len', 'list.append', 'list.pop', 'list.clear', 'builtin.any'],
+        text: L('숫자 여러 개를 담는 목록이에요. 첫째가 0번, 마지막은 −1번. append 로 뒤에 더하고 pop() 으로 마지막을 꺼내요. len 은 개수.', 'A list that holds several numbers. The first is item 0 and the last is -1. append adds to the end, pop() takes the last one out, and len counts them.'),
+        code: 'values = [3, 1, 2]\nvalues.append(10)\nvalues[0] = 7\nfor v in values:\n    print(v)\nprint(len(values), values[-1])',
+        tags: '리스트 배열',
+      },
+      {
+        sig: 'random.randint(a, b)',
+        keys: ['random.randint', 'random.random', 'random.choice'],
+        text: L('a 부터 b 까지 정수 하나를 아무렇게나 골라요(둘 다 −32768 ~ 32767). random() 은 0 ~ 1 사이 소수, choice(목록)은 목록에서 하나.', 'Picks a random whole number from a to b (both within -32768 to 32767). random() gives a decimal from 0 to 1 and choice(list) picks an item.'),
+        code: 'print(random.randint(1, 6))',
+        needs: ['import random'],
+        tags: '무작위 랜덤 주사위',
+      },
+      {
+        sig: 'math.sqrt · sin · cos · floor · pi …',
+        keys: Object.keys(API).filter((k) => k.startsWith('math.')),
+        text: L('제곱근 · 삼각함수 · 내림(floor) · 올림(ceil) 등이에요. sin · cos 는 라디안이라 math.radians(각도)로 바꿔 넣어요.', 'Square root, trigonometry, rounding down (floor) and up (ceil) and more. sin and cos use radians, so convert with math.radians(degrees).'),
+        code: 'print(math.sqrt(16), math.sin(math.radians(30)))',
+        needs: ['import math'],
+        tags: '수학 제곱근 사인 코사인 파이',
+      },
+    ],
+  },
+  {
+    id: 'recipe',
+    name: L('예제', 'Examples'),
+    items: [
+      {
+        sig: L('벽 앞에서 멈추기', 'Stop before a wall'),
+        keys: [],
+        text: L('앞으로 가다가 10cm 안에 무언가 있으면 멈춰요.', 'Drives forward and stops when something is within 10 cm.'),
+        code: 'robot.drive(150, 0)\nwhile ultra.distance() > 100:\n    wait(10)\nrobot.brake()\nev3.speaker.beep()',
+        needs: [EV3, ...ROBOT, U],
+        tags: '장애물 초음파',
+      },
+      {
+        sig: L('선 따라가기', 'Line following'),
+        keys: [],
+        text: L('검은 선의 가장자리를 따라가요. target 은 선과 바닥 밝기의 가운데 값, gain 은 꺾는 세기예요.', 'Follows the edge of a black line. target is halfway between the line and the floor brightness, and gain is how hard it steers.'),
+        code: 'target = 40\ngain = 1.5\nwhile Button.CENTER not in ev3.buttons.pressed():\n    error = color.reflection() - target\n    robot.drive(100, error * gain)\n    wait(10)\nrobot.stop()',
+        needs: [EV3, ...ROBOT, C],
+        tags: '라인트레이서 비례 제어 p제어',
+      },
+      {
+        sig: L('네모 그리며 달리기', 'Drive in a square'),
+        keys: [],
+        text: L('직진과 직각 돌기를 네 번 되풀이해요.', 'Repeats a straight drive and a right-angle turn four times.'),
+        code: 'for i in range(4):\n    robot.straight(200)\n    robot.turn(90)',
+        needs: ROBOT,
+        tags: '사각형',
+      },
+      {
+        sig: L('버튼으로 조종', 'Button control'),
+        keys: [],
+        text: L('브릭 위 · 아래 버튼으로 모터를 돌리고, 가운데 버튼으로 끝내요.', 'The up and down buttons turn the motor and the center button ends the program.'),
+        code: 'while True:\n    pressed = ev3.buttons.pressed()\n    if Button.CENTER in pressed:\n        break\n    elif Button.UP in pressed:\n        motor.run(300)\n    elif Button.DOWN in pressed:\n        motor.run(-300)\n    else:\n        motor.brake()\n    wait(10)',
+        needs: [EV3, M],
+        tags: '리모컨 조작',
+      },
+    ],
+  },
+];
+
+/** 찾기 — 띄어 쓴 말이 모두 든 것 */
+export function searchGuide(q: string): GuideGroup[] {
+  const ws = q.toLowerCase().normalize('NFC').split(/\s+/).filter(Boolean);
+  if (!ws.length) return GUIDE;
+  return GUIDE.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => {
+      const t = [g.name, i.sig, i.text, i.code, i.tags ?? ''].join(' ').toLowerCase();
+      return ws.every((w) => t.includes(w));
+    }),
+  })).filter((g) => g.items.length);
+}
+
+/** 코드에 나오는 이름들(따옴표 · 주석 안, 점 뒤는 빼고) */
+function namesIn(code: string): Set<string> {
+  const bare = code.replace(/#.*$/gm, '').replace(/"[^"\n]*"|'[^'\n]*'/g, '""');
+  return new Set([...bare.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].map((m) => m[0]));
+}
+
+/** 지금 글에 없는 준비 줄(import · 만들기)만 골라 알맞은 자리에 넣을 것 */
+export function missingSetup(src: string, item: Pick<GuideItem, 'code' | 'needs'>): { imports: string[]; setup: string[] } {
+  const has = (re: RegExp) => re.test(src);
+  const setup: string[] = [];
+  const imports: string[] = [];
+  for (const n of item.needs ?? []) {
+    if (n.startsWith('import ')) {
+      if (!has(new RegExp(`^${n}\\s*(#.*)?$`, 'm'))) imports.push(n);
+      continue;
+    }
+    const v = n.split(' = ')[0];
+    if (!has(new RegExp(`^${v}\\s*=`, 'm'))) setup.push(n);
+  }
+  const used = namesIn([item.code, ...setup].join('\n'));
+  const got = new Set<string>();
+  for (const m of src.matchAll(/^\s*from\s+([\w.]+)\s+import\s+(\([^)]*\)|[^\n#]*)/gm)) {
+    if (m[2].includes('*')) Object.keys(MODULES[m[1]] ?? {}).forEach((k) => got.add(k));
+    for (const x of m[2].replace(/[()]/g, '').split(',')) got.add((x.trim().split(/\s+as\s+/).pop() ?? '').trim());
+  }
+  if (!/^(from|import) /.test(item.code))
+    for (const mod of Object.keys(MODULES).filter((m) => m.startsWith('pybricks'))) {
+      const need = Object.keys(MODULES[mod]).filter((k) => used.has(k) && !got.has(k));
+      if (need.length) imports.push(`from ${mod} import ${need.join(', ')}`);
+    }
+  return { imports, setup };
+}
+
+/** 안내서의 코드를 글에 넣기 — 빠진 import · 준비 줄은 위에, 코드는 커서 줄의 들여쓰기에 맞춰. 넣은 뒤 글과 커서 자리 */
+export function insertItem(src: string, pos: number, item: Pick<GuideItem, 'code' | 'needs'>): { src: string; pos: number } {
+  const lines = src.split('\n');
+  let at = src.slice(0, pos).split('\n').length - 1;
+  const { imports, setup: want } = missingSetup(src, item);
+  // 그 센서 포트를 이미 쓰고 있으면 빈 포트로
+  const used = new Set([...src.matchAll(/Sensor\(\s*Port\.(S[1-4])/g)].map((m) => m[1]));
+  const setup = want.map((s) =>
+    s.replace(/(Sensor\(Port\.)(S[1-4])/, (_, a: string, p: string) => {
+      const q = used.has(p) ? (['S1', 'S2', 'S3', 'S4'].find((x) => !used.has(x)) ?? p) : p;
+      used.add(q);
+      return a + q;
+    }),
+  );
+  const isImport = (s: string) => /^(from|import)\s/.test(s);
+  const isSetup = (s: string) => /^\w+\s*=\s*(EV3Brick|Motor|DriveBase|StopWatch|\w+Sensor)\(/.test(s);
+  const add = (i: number, ls: string[]) => {
+    lines.splice(i, 0, ...ls);
+    if (at >= i) at += ls.length;
+  };
+  // 같은 모듈 줄이 있으면 이름만 더함
+  const rest = imports.filter((im) => {
+    const m = /^from (\S+) import (.*)$/.exec(im);
+    const i = m ? lines.findIndex((s) => new RegExp(`^from ${m[1].replace(/\./g, '\\.')} import [\\w, ]+$`).test(s)) : -1;
+    if (i >= 0) lines[i] = lines[i].trimEnd() + ', ' + m![2];
+    return i < 0;
+  });
+  const lastOf = (f: (s: string) => boolean) => lines.reduce((r, s, i) => (f(s) ? i : r), -1);
+  if (rest.length) {
+    let i = lastOf(isImport) + 1;
+    // import 가 없으면 맨 위 주석 다음
+    if (!i) while (i < lines.length && lines[i].startsWith('#')) i++;
+    add(i, rest);
+  }
+  if (setup.length) {
+    const s = lastOf(isSetup);
+    const i = s >= 0 ? s + 1 : lastOf(isImport) + 1;
+    add(i, s < 0 && i ? ['', ...setup] : setup);
+  }
+  // 준비 줄보다 위에 커서가 있으면 그 아래로
+  const low = Math.max(lastOf(isImport), lastOf(isSetup));
+  if (isImport(item.code) || isSetup(item.code)) {
+    const code = item.code.split('\n').filter((c) => !lines.some((s) => s.trim() === c.trim()));
+    const i = (isImport(item.code) ? lastOf(isImport) : low) + 1;
+    add(i, code);
+    at = i + code.length - 1;
+  } else {
+    if (at <= low) at = lines.length - 1;
+    const cur = lines[at] ?? '';
+    const pad = /^\s*/.exec(cur)![0] + (/:\s*(#.*)?$/.test(cur) ? '    ' : '');
+    const code = item.code.split('\n').map((s) => (s ? pad + s : s));
+    if (!cur.trim() && at > low) {
+      lines.splice(at, 1, ...code);
+      at += code.length - 1;
+    } else {
+      lines.splice(at + 1, 0, ...(at === low ? ['', ...code] : code));
+      at += code.length + (at === low ? 1 : 0);
+    }
+  }
+  at = Math.max(0, at);
+  if (lines[lines.length - 1].trim()) lines.push('');
+  return { src: lines.join('\n'), pos: lines.slice(0, at + 1).join('\n').length };
+}
+
+/** 낱말(점 앞뒤)로 안내서 항목 찾기 — 편집 화면의 F1 · 말풍선 */
+export function itemFor(word: string): GuideItem | undefined {
+  const all = GUIDE.flatMap((g) => g.items);
+  const last = word.split('.').pop()!;
+  if (!last) return undefined;
+  const hit = (k: string) => k.split('.').pop() === last;
+  const want = all.filter((i) => i.keys.some(hit));
+  if (want.length < 2) return want[0];
+  return want.find((i) => i.sig.startsWith(word)) ?? want[0];
+}

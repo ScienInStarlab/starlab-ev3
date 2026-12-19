@@ -84,7 +84,9 @@ export interface VirtualBrickOptions {
   rbf: Uint8Array;
   /** 소리(.rsf) · 그림(.rgf) — 블록에 적힌 이름(확장자 포함) → 내용 */
   files: Map<string, Uint8Array>;
-  proj: Ev3Project;
+  proj?: Ev3Project;
+  /** 프로젝트 없이(파이썬) 돌릴 때 꽂아 둘 센서 */
+  sensors?: SensorKind[];
   /** 끝남 · 멈춤 · 오류 */
   onEnd(why: 'done' | 'stop' | 'error', msg?: string): void;
 }
@@ -114,7 +116,7 @@ export class VirtualBrick {
 
   constructor(private o: VirtualBrickOptions) {
     this.vm = new Vm(o.rbf);
-    const g = guessPorts(o.proj);
+    const g = o.proj ? guessPorts(o.proj) : { sensors: o.sensors ?? ['none', 'none', 'none', 'none'], medium: [false, false, false, false] };
     this.motors = [0, 1, 2, 3].map((i) => ({ large: !g.medium[i], deg: 0, speed: 0, set: 0, job: null }));
     this.sensors = g.sensors.map((kind) => ({ kind, v: kind === 'color' ? 50 : kind === 'ultra' ? 30 : 0, color: 0, bumps: 0 }));
     this.back.width = W;
@@ -142,6 +144,7 @@ export class VirtualBrick {
         return any ? self.pressed.size > 0 : self.pressed.has(id);
       },
       bumps: (p) => self.sensors[p & 3]?.bumps ?? 0,
+      type: (p) => (p >= 16 ? (self.motors[(p - 16) & 3].large ? 7 : 8) : 0),
     };
     this.vm.io = io;
     this.vm.sensor = (port, mode) => this.sensorValue(port, mode);
@@ -247,6 +250,13 @@ export class VirtualBrick {
         const y0 = N(1), y1 = N(2);
         this.bx.fillStyle = N(0) ? '#000' : '#fff';
         this.bx.fillRect(0, y0, W, y1 ? y1 : H - y0);
+        return;
+      }
+      case 'UI_DRAW.SCROLL': {
+        const y = N(0);
+        const part = this.bx.getImageData(0, y, W, H - y);
+        this.clearAll();
+        this.bx.putImageData(part, 0, 0);
         return;
       }
       case 'UI_DRAW.SELECT_FONT':

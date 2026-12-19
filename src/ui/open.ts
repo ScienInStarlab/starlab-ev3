@@ -2,7 +2,7 @@
 export function pickFile(onFile: (f: File) => void): void {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.ev3';
+  input.accept = '.ev3,.py';
   input.addEventListener('change', () => {
     const f = input.files?.[0];
     if (f) onFile(f);

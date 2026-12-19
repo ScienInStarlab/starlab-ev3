@@ -1,0 +1,56 @@
+/* 파이썬 화면 — flex gap 대신 margin, 단추 · 칸 34px */
+.py { flex: 1; display: flex; flex-direction: column; min-width: 0; height: calc(100vh - 57px); height: calc(100dvh - 57px); background: var(--bg); }
+.py-bar { display: flex; flex-wrap: wrap; align-items: center; padding: 4px 8px 8px; background: #fff; border-bottom: 1px solid var(--line); }
+.py-file, .py-bar .runbar { display: flex; flex-wrap: wrap; align-items: center; margin: 4px 16px 0 4px; }
+.py-file > * + *, .py-bar .runbar > * + * { margin-left: 6px; }
+.py-file > .py-ext { margin-left: 3px; color: var(--muted); font-size: 14px; }
+.py-name { width: 130px; }
+.py-body { flex: 1; display: flex; min-height: 0; }
+.py-left { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.py-edit { flex: 1; min-height: 0; background: #fff; }
+.py-edit .cm-editor { height: 100%; font-size: 15px; }
+.py-edit .cm-editor.cm-focused { outline: none; }
+.py-edit .cm-scroller { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'D2Coding', monospace; line-height: 1.6; }
+.py-edit .cm-tooltip { max-width: 360px; }
+.py-tip { padding: 8px 10px; font-size: 13px; }
+.py-tip p { margin: 4px 0; line-height: 1.5; }
+.py-errs { max-height: 34%; overflow-y: auto; padding: 8px 12px; background: #fff; border-top: 1px solid var(--line); }
+.py-errs h3 { margin: 0; font-size: 14px; color: #991b1b; }
+
+.py-side { width: 380px; flex: none; display: flex; flex-direction: column; min-height: 0; background: #fff; border-left: 1px solid var(--line); }
+.py-tabs { display: flex; flex: none; border-bottom: 1px solid var(--line); }
+.py-tab { flex: 1; height: 40px; border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.py-tab[aria-pressed='true'] { color: var(--brand); border-bottom-color: var(--brand); }
+.py-fold { flex: none; width: 40px; }
+.py-guide, .py-run { flex: 1; min-height: 0; }
+.py-side[data-tab='guide'] .py-run, .py-side[data-tab='run'] .py-guide { display: none; }
+.py-guide { display: flex; flex-direction: column; }
+.py-q { margin: 10px 12px 6px; flex: none; }
+.py-chips { flex: none; display: flex; flex-wrap: wrap; padding: 0 12px 6px; }
+.py-chip { height: 28px; margin: 0 5px 5px 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 99px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.py-chip[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.py-list { flex: 1; overflow-y: auto; padding: 0 12px 16px; border-top: 1px solid var(--line); }
+.py-list h3 { margin: 14px 0 6px; font-size: 14px; color: var(--muted); }
+.py-item { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.py-item + .py-item { margin-top: 8px; }
+.py-item h4 { margin: 0; font: 600 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #0f766e; overflow-wrap: anywhere; }
+.py-item p { margin: 4px 0 8px; font-size: 14px; line-height: 1.6; }
+.py-item pre { margin: 0 0 8px; padding: 8px 10px; background: #f3f4f6; border-radius: 8px; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-x: auto; }
+.py-run { overflow-y: auto; padding: 12px 14px; }
+.py-run h3 { margin: 0 0 6px; font-size: 16px; }
+.py-run .muted { font-size: 14px; line-height: 1.6; margin: 0 0 8px; }
+.py-side.folded { width: 44px; }
+.py-side.folded > *:not(.py-tabs), .py-side.folded .py-tab:not(.py-fold) { display: none; }
+.py-side.folded .py-fold { transform: rotate(180deg); border: 0; }
+
+/* 좁은 화면 — 오른쪽 칸이 아래로 */
+@media (max-width: 800px) {
+  .py-body { flex-direction: column; }
+  .py-side { width: 100%; height: 55%; border-left: 0; border-top: 1px solid var(--line); }
+  .py-side.folded { width: 100%; height: 41px; }
+  .py-side.folded .py-tab:not(.py-fold) { display: block; }
+  .py-fold { transform: rotate(90deg); border: 0; }
+  .py-side.folded .py-fold { transform: rotate(-90deg); }
+  .py-file, .py-bar .runbar { margin-right: 0; }
+  .py-name { width: 96px; }
+}

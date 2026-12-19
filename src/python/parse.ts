@@ -1,0 +1,657 @@
+// 파이썬 글 → 문장 나무(AST). 파이썬 문법 가운데 EV3 기본 펌웨어로 옮길 수 있는 부분만 읽고,
+// 못 읽는 문법은 '무엇이 안 되는지'를 그 줄에 알려 준다.
+import { L } from '../i18n';
+
+export class PyError extends Error {
+  constructor(
+    readonly line: number,
+    readonly col: number,
+    msg: string,
+    readonly end = col + 1,
+  ) {
+    super(msg);
+  }
+}
+
+export interface Pos {
+  line: number;
+  col: number;
+  end: number;
+}
+export type Expr = Pos &
+  (
+    | { t: 'num'; v: number; int: boolean }
+    | { t: 'str'; v: string }
+    | { t: 'fstr'; parts: (string | { e: Expr; spec: string })[] }
+    | { t: 'bool'; v: boolean }
+    | { t: 'none' }
+    | { t: 'name'; n: string }
+    | { t: 'list'; items: Expr[]; tuple: boolean }
+    | { t: 'neg'; e: Expr }
+    | { t: 'not'; e: Expr }
+    | { t: 'bin'; op: string; l: Expr; r: Expr }
+    | { t: 'logic'; op: 'and' | 'or'; l: Expr; r: Expr }
+    | { t: 'cmp'; l: Expr; rest: { op: string; e: Expr }[] }
+    | { t: 'call'; f: Expr; args: Expr[]; kw: { n: string; e: Expr }[] }
+    | { t: 'attr'; o: Expr; n: string }
+    | { t: 'idx'; o: Expr; i: Expr }
+    | { t: 'cond'; c: Expr; a: Expr; b: Expr }
+  );
+export type ExprOf<T extends Expr['t']> = Extract<Expr, { t: T }>;
+
+export interface Param {
+  n: string;
+  def?: Expr;
+}
+export type Stmt = Pos &
+  (
+    | { t: 'expr'; e: Expr }
+    | { t: 'assign'; to: Expr[]; e: Expr }
+    | { t: 'aug'; to: Expr; op: string; e: Expr }
+    | { t: 'if'; c: Expr; a: Stmt[]; b: Stmt[] }
+    | { t: 'while'; c: Expr; body: Stmt[] }
+    | { t: 'for'; to: Expr; it: Expr; body: Stmt[] }
+    | { t: 'def'; n: string; ps: Param[]; body: Stmt[] }
+    | { t: 'return'; e?: Expr }
+    | { t: 'global'; ns: string[] }
+    | { t: 'import'; mod: string; as?: string }
+    | { t: 'from'; mod: string; names: { n: string; as?: string }[] }
+    | { t: 'break' | 'continue' | 'pass' }
+  );
+export type FnDef = Extract<Stmt, { t: 'def' }>;
+
+interface Tok extends Pos {
+  k: 'name' | 'num' | 'str' | 'fstr' | 'op' | 'nl' | 'in' | 'out' | 'eof';
+  v: string;
+}
+
+const KEYWORDS = new Set(
+  'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' '),
+);
+const OPS = ['**=', '//=', '>>=', '<<=', '...', '!=', '>=', '<=', '==', '->', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '**', '//', '<<', '>>', ':='];
+
+function tokenize(src: string): Tok[] {
+  const out: Tok[] = [];
+  const lines = src.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  const indents = [0];
+  let depth = 0;
+  let joined = false;
+  let last: Tok | undefined;
+  const push = (k: Tok['k'], v: string, line: number, col: number, end: number) => out.push((last = { k, v, line, col, end }));
+  for (let ln = 0; ln < lines.length; ln++) {
+    const s = lines[ln];
+    const line = ln + 1;
+    let i = 0;
+    if (!depth && !joined) {
+      let w = 0;
+      while (s[i] === ' ' || s[i] === '\t') {
+        w = s[i] === '\t' ? (Math.floor(w / 8) + 1) * 8 : w + 1;
+        i++;
+      }
+      if (i >= s.length || s[i] === '#') continue;
+      if (w > indents[indents.length - 1]) {
+        indents.push(w);
+        push('in', '', line, 0, i);
+      } else {
+        while (w < indents[indents.length - 1]) {
+          indents.pop();
+          push('out', '', line, 0, i);
+        }
+        if (w !== indents[indents.length - 1]) throw new PyError(line, 0, L('들여쓰기 칸 수가 위 줄들과 맞지 않아요', 'Indentation does not match any line above'), Math.max(1, i));
+      }
+    }
+    joined = false;
+    while (i < s.length) {
+      const c = s[i];
+      if (c === ' ' || c === '\t' || c === '\f') {
+        i++;
+        continue;
+      }
+      if (c === '#') break;
+      if (c === '\\' && i === s.length - 1) {
+        joined = true;
+        break;
+      }
+      const at = i;
+      // 글(따옴표)
+      const sm = /^([rRbBuUfF]{0,2})('''|"""|'|")/.exec(s.slice(i));
+      if (sm) {
+        const pre = sm[1].toLowerCase();
+        if (pre.includes('b')) throw new PyError(line, at, L("b'…' (바이트)는 지원하지 않아요", "b'…' (bytes) is not supported"));
+        const q = sm[2];
+        i += sm[0].length;
+        let v = '';
+        const startLine = line;
+        let cur = s;
+        for (;;) {
+          if (i >= cur.length) {
+            if (q.length === 3 && ln + 1 < lines.length) {
+              v += '\n';
+              cur = lines[++ln];
+              i = 0;
+              continue;
+            }
+            throw new PyError(startLine, at, L('따옴표가 닫히지 않았어요', 'The string is not closed'), s.length);
+          }
+          if (cur.startsWith(q, i)) {
+            i += q.length;
+            break;
+          }
+          if (cur[i] === '\\' && !pre.includes('r') && i + 1 < cur.length) {
+            const n = cur[i + 1];
+            v += n === 'n' ? '\n' : n === 't' ? '\t' : n === 'r' ? '\r' : n === '0' ? '\0' : /[\\'"]/.test(n) ? n : '\\' + n;
+            i += 2;
+            continue;
+          }
+          v += cur[i++];
+        }
+        push(pre.includes('f') ? 'fstr' : 'str', v, startLine, at, ln + 1 === startLine ? i : s.length);
+        if (ln + 1 !== startLine) {
+          // 여러 줄 글이 끝난 줄의 나머지를 이어 읽음
+          lines[ln] = ' '.repeat(i) + cur.slice(i);
+          if (cur.slice(i).trim() === '' || cur.slice(i).trim().startsWith('#')) break;
+          throw new PyError(ln + 1, i, L('여러 줄 글 뒤에는 줄을 바꿔 주세요', 'Start a new line after a multi-line string'));
+        }
+        continue;
+      }
+      const nm = /^[\p{L}_][\p{L}\p{N}_]*/u.exec(s.slice(i));
+      if (nm) {
+        i += nm[0].length;
+        push('name', nm[0].normalize('NFC'), line, at, i);
+        continue;
+      }
+      const num = /^(0[xX][0-9a-fA-F_]+|0[bB][01_]+|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d+)?)/.exec(s.slice(i));
+      if (num) {
+        i += num[0].length;
+        if (/[\p{L}_]/u.test(s[i] ?? '')) throw new PyError(line, at, L('이름은 숫자로 시작할 수 없어요', 'A name cannot start with a digit'), i + 1);
+        push('num', num[0].replace(/_/g, ''), line, at, i);
+        continue;
+      }
+      const op = OPS.find((o) => s.startsWith(o, i)) ?? c;
+      if (!/^[-+*/%@&|^~<>()[\]{},:;.=!]/.test(op) || op === '!') throw new PyError(line, at, L(`'${c}' 는 쓸 수 없는 글자예요`, `'${c}' is not allowed here`));
+      i += op.length;
+      if ('([{'.includes(op)) depth++;
+      if (')]}'.includes(op)) depth = Math.max(0, depth - 1);
+      push('op', op, line, at, i);
+    }
+    if (!depth && !joined && last && last.k !== 'nl' && last.k !== 'in' && last.k !== 'out') push('nl', '', line, s.length, s.length + 1);
+  }
+  const eof = lines.length;
+  if (last && last.k !== 'nl') push('nl', '', eof, 0, 1);
+  while (indents.length > 1) {
+    indents.pop();
+    push('out', '', eof, 0, 1);
+  }
+  push('eof', '', eof, 0, 1);
+  return out;
+}
+
+const NOT_YET: Record<string, [string, string]> = {
+  class: ['클래스(class)는 EV3 기본 펌웨어로 옮길 수 없어요 — 함수(def)로 나눠 주세요', 'Classes are not supported on the stock firmware — use functions (def) instead'],
+  try: ['try / except 는 지원하지 않아요', 'try / except is not supported'],
+  raise: ['raise 는 지원하지 않아요', 'raise is not supported'],
+  with: ['with 는 지원하지 않아요', 'with is not supported'],
+  lambda: ['lambda 는 지원하지 않아요 — def 로 함수를 만들어 주세요', 'lambda is not supported — define a function with def'],
+  del: ['del 은 지원하지 않아요', 'del is not supported'],
+  assert: ['assert 는 지원하지 않아요', 'assert is not supported'],
+  yield: ['yield 는 지원하지 않아요', 'yield is not supported'],
+  async: ['async 는 지원하지 않아요', 'async is not supported'],
+  await: ['await 는 지원하지 않아요', 'await is not supported'],
+  nonlocal: ['nonlocal 은 지원하지 않아요', 'nonlocal is not supported'],
+};
+
+const PREC: Record<string, number> = { '|': 1, '^': 2, '&': 3, '<<': 4, '>>': 4, '+': 5, '-': 5, '*': 6, '/': 6, '//': 6, '%': 6, '@': 6 };
+
+class Parser {
+  i = 0;
+  constructor(readonly toks: Tok[]) {}
+  get p(): Tok {
+    return this.toks[this.i];
+  }
+  fail(msg: string, t: Tok = this.p): never {
+    throw new PyError(t.line, t.col, msg, Math.max(t.end, t.col + 1));
+  }
+  is(v: string): boolean {
+    const t = this.p;
+    return (t.k === 'op' || (t.k === 'name' && KEYWORDS.has(t.v))) && t.v === v;
+  }
+  eat(v: string): boolean {
+    if (!this.is(v)) return false;
+    this.i++;
+    return true;
+  }
+  need(v: string): void {
+    if (this.eat(v)) return;
+    if (v === ':') {
+      // 빠진 콜론은 앞 줄 끝에 표시
+      const b = this.toks[this.i - 1] ?? this.p;
+      if (this.is('=')) this.fail(L("조건에서 같은지 볼 때는 = 이 아니라 == 예요", 'Use == (not =) to compare values'));
+      throw new PyError(b.line, b.end, L("줄 끝에 ':' 이 빠졌어요", "Missing ':' at the end of the line"));
+    }
+    const got = this.p.k === 'nl' || this.p.k === 'eof' ? L('줄이 끝났어요', 'the line ended') : L(`'${this.p.v}' 이(가) 있어요`, `found '${this.p.v}'`);
+    this.fail(L(`여기에 '${v}' 이(가) 있어야 하는데 ${got}`, `Expected '${v}' but ${got}`));
+  }
+  ident(): Tok {
+    const t = this.p;
+    if (t.k !== 'name') this.fail(L('여기에 이름이 있어야 해요', 'Expected a name here'));
+    if (KEYWORDS.has(t.v)) this.fail(L(`'${t.v}' 은(는) 파이썬이 쓰는 말이라 이름으로 쓸 수 없어요`, `'${t.v}' is a Python keyword and cannot be used as a name`));
+    this.i++;
+    return t;
+  }
+  pos(a: Pos, b: Pos = this.toks[this.i - 1]): Pos {
+    return { line: a.line, col: a.col, end: b && b.line === a.line ? b.end : a.end };
+  }
+
+  file(): Stmt[] {
+    const out: Stmt[] = [];
+    while (this.p.k !== 'eof') {
+      if (this.p.k === 'in') this.fail(L('이 줄은 들여쓰지 않아야 해요', 'Unexpected indent'));
+      this.stmt(out);
+    }
+    return out;
+  }
+  block(): Stmt[] {
+    this.need(':');
+    const out: Stmt[] = [];
+    if (this.p.k !== 'nl') {
+      this.simpleLine(out);
+      return out;
+    }
+    this.i++;
+    if ((this.p.k as string) !== 'in') this.fail(L("':' 다음 줄은 안쪽으로 들여써야 해요 (빈칸 4개)", "The line after ':' must be indented (4 spaces)"));
+    this.i++;
+    while (!['out', 'eof'].includes(this.p.k)) {
+      if ((this.p.k as string) === 'in') this.fail(L('이 줄은 위 줄과 들여쓰기가 달라요', 'Unexpected indent'));
+      this.stmt(out);
+    }
+    if ((this.p.k as string) === 'out') this.i++;
+    return out;
+  }
+  stmt(out: Stmt[]): void {
+    const s = this.p;
+    if (s.k === 'name') {
+      const bad = NOT_YET[s.v];
+      if (bad) this.fail(L(bad[0], bad[1]));
+      if (s.v === 'else' || s.v === 'elif') this.fail(L(`짝이 되는 if 가 없어요 — ${s.v} 의 들여쓰기를 if 와 맞춰 주세요`, `No matching if — line up '${s.v}' with its 'if'`));
+    }
+    if (this.is('@')) this.fail(L('데코레이터(@)는 지원하지 않아요', 'Decorators (@) are not supported'));
+    if (this.is('if')) {
+      out.push(this.ifStmt());
+      return;
+    }
+    if (this.eat('while')) {
+      const c = this.expr();
+      const p = this.pos(s);
+      const body = this.block();
+      this.noElse('while');
+      out.push({ t: 'while', c, body, ...p });
+      return;
+    }
+    if (this.eat('for')) {
+      const to = this.target();
+      this.need('in');
+      const it = this.exprList();
+      const p = this.pos(s);
+      const body = this.block();
+      this.noElse('for');
+      out.push({ t: 'for', to, it, body, ...p });
+      return;
+    }
+    if (this.eat('def')) {
+      const n = this.ident().v;
+      this.need('(');
+      const ps: Param[] = [];
+      while (!this.is(')')) {
+        if (this.is('*') || this.is('**')) this.fail(L('*args · **kwargs 는 지원하지 않아요', '*args / **kwargs are not supported'));
+        const t = this.ident();
+        if (ps.some((x) => x.n === t.v)) this.fail(L(`'${t.v}' 이(가) 두 번 있어요`, `'${t.v}' appears twice`), t);
+        if (this.eat(':')) this.expr();
+        const def = this.eat('=') ? this.expr() : undefined;
+        if (!def && ps.some((x) => x.def)) this.fail(L('기본값이 있는 칸 뒤에는 기본값이 없는 칸을 둘 수 없어요', 'A parameter without a default cannot follow one with a default'), t);
+        ps.push({ n: t.v, def });
+        if (!this.eat(',')) break;
+      }
+      this.need(')');
+      if (this.eat('->')) this.expr();
+      const p = this.pos(s);
+      out.push({ t: 'def', n, ps, body: this.block(), ...p });
+      return;
+    }
+    this.simpleLine(out);
+  }
+  private noElse(k: string): void {
+    if (this.is('else')) this.fail(L(`${k} 뒤의 else 는 지원하지 않아요`, `else after ${k} is not supported`));
+  }
+  ifStmt(): Stmt {
+    const s = this.p;
+    this.i++;
+    const c = this.expr();
+    const p = this.pos(s);
+    const a = this.block();
+    let b: Stmt[] = [];
+    if (this.is('elif')) b = [this.ifStmt()];
+    else if (this.eat('else')) b = this.block();
+    return { t: 'if', c, a, b, ...p };
+  }
+  simpleLine(out: Stmt[]): void {
+    for (;;) {
+      out.push(this.simple());
+      if (!this.eat(';')) break;
+      if (this.p.k === 'nl') break;
+    }
+    if (this.p.k !== 'nl') {
+      if (this.is(':')) this.fail(L("여기에 ':' 은 올 수 없어요", "Unexpected ':'"));
+      this.fail(L(`'${this.p.v}' 앞에서 문장이 끊겼어요 — 빠진 기호나 오타가 있는지 봐 주세요`, `Unexpected '${this.p.v}' — check for a missing symbol or a typo`));
+    }
+    this.i++;
+  }
+  simple(): Stmt {
+    const s = this.p;
+    for (const k of ['break', 'continue', 'pass'] as const) if (this.eat(k)) return { t: k, ...this.pos(s) };
+    if (s.k === 'name' && NOT_YET[s.v]) this.fail(L(NOT_YET[s.v][0], NOT_YET[s.v][1]));
+    if (this.eat('return')) {
+      const e = this.p.k === 'nl' || this.is(';') ? undefined : this.exprList();
+      return { t: 'return', e, ...this.pos(s) };
+    }
+    if (this.eat('global')) {
+      const ns = [this.ident().v];
+      while (this.eat(',')) ns.push(this.ident().v);
+      return { t: 'global', ns, ...this.pos(s) };
+    }
+    if (this.eat('import')) {
+      const mod = this.dotted();
+      const as = this.eat('as') ? this.ident().v : undefined;
+      if (this.is(',')) this.fail(L('import 는 한 줄에 하나씩 써 주세요', 'Write one import per line'));
+      return { t: 'import', mod, as, ...this.pos(s) };
+    }
+    if (this.eat('from')) {
+      const mod = this.dotted();
+      this.need('import');
+      const names: { n: string; as?: string }[] = [];
+      if (this.eat('*')) names.push({ n: '*' });
+      else {
+        const par = this.eat('(');
+        do {
+          if (par && this.is(')')) break;
+          const n = this.ident().v;
+          names.push({ n, as: this.eat('as') ? this.ident().v : undefined });
+        } while (this.eat(','));
+        if (par) this.need(')');
+      }
+      return { t: 'from', mod, names, ...this.pos(s) };
+    }
+    const e = this.exprList();
+    if (this.eat(':')) {
+      // 변수 설명(x: int = 5) — 꼴 이름은 쓰지 않음
+      this.expr();
+      if (!this.eat('=')) return { t: 'pass', ...this.pos(s) };
+      return { t: 'assign', to: [this.asTarget(e)], e: this.exprList(), ...this.pos(s) };
+    }
+    if (this.is('=')) {
+      const all = [e];
+      while (this.eat('=')) all.push(this.exprList());
+      const v = all.pop()!;
+      return { t: 'assign', to: all.map((x) => this.asTarget(x)), e: v, ...this.pos(s) };
+    }
+    const m = this.p.k === 'op' && /^(\*\*|\/\/|[-+*/%&|^]|<<|>>)=$/.exec(this.p.v);
+    if (m) {
+      this.i++;
+      if (e.t !== 'name' && e.t !== 'idx') throw new PyError(e.line, e.col, L('여기에는 변수가 와야 해요', 'Expected a variable here'), e.end);
+      return { t: 'aug', to: e, op: m[1], e: this.exprList(), ...this.pos(s) };
+    }
+    return { t: 'expr', e, ...this.pos(s) };
+  }
+  dotted(): string {
+    let s = this.ident().v;
+    while (this.eat('.')) s += '.' + this.ident().v;
+    return s;
+  }
+  asTarget(e: Expr): Expr {
+    if (e.t === 'name' || e.t === 'idx') return e;
+    if (e.t === 'list') {
+      e.items.forEach((x) => this.asTarget(x));
+      return e;
+    }
+    throw new PyError(e.line, e.col, e.t === 'attr' ? L('이 값에는 넣을 수 없어요', 'This value cannot be assigned') : L("'=' 왼쪽에는 변수 이름이 와야 해요 (같은지 볼 때는 ==)", "The left side of '=' must be a variable (use == to compare)"), e.end);
+  }
+  target(): Expr {
+    const s = this.p;
+    const one = (): Expr => {
+      const t = this.ident();
+      return { t: 'name', n: t.v, ...this.pos(t, t) };
+    };
+    const items = [one()];
+    while (this.eat(',')) items.push(one());
+    return items.length === 1 ? items[0] : { t: 'list', items, tuple: true, ...this.pos(s) };
+  }
+
+  // ── 식 ─────────────────────────────
+  exprList(): Expr {
+    const s = this.p;
+    const e = this.expr();
+    if (!this.is(',')) return e;
+    const items = [e];
+    while (this.eat(',')) {
+      if (this.p.k === 'nl' || this.is('=') || this.is(':')) break;
+      items.push(this.expr());
+    }
+    return { t: 'list', items, tuple: true, ...this.pos(s) };
+  }
+  expr(): Expr {
+    const s = this.p;
+    if (s.k === 'name' && s.v === 'lambda') this.fail(L(NOT_YET.lambda[0], NOT_YET.lambda[1]));
+    const a = this.or();
+    if (!this.eat('if')) return a;
+    const c = this.or();
+    this.need('else');
+    const b = this.expr();
+    return { t: 'cond', c, a, b, ...this.pos(s) };
+  }
+  or(): Expr {
+    const s = this.p;
+    let l = this.and();
+    while (this.eat('or')) l = { t: 'logic', op: 'or', l, r: this.and(), ...this.pos(s) };
+    return l;
+  }
+  and(): Expr {
+    const s = this.p;
+    let l = this.not();
+    while (this.eat('and')) l = { t: 'logic', op: 'and', l, r: this.not(), ...this.pos(s) };
+    return l;
+  }
+  not(): Expr {
+    const s = this.p;
+    if (this.eat('not')) return { t: 'not', e: this.not(), ...this.pos(s) };
+    return this.cmp();
+  }
+  cmp(): Expr {
+    const s = this.p;
+    const l = this.bin(1);
+    const rest: { op: string; e: Expr }[] = [];
+    for (;;) {
+      let op = '';
+      for (const o of ['==', '!=', '<=', '>=', '<', '>']) if (this.eat(o)) op = o;
+      if (!op && this.eat('in')) op = 'in';
+      else if (!op && this.eat('is')) op = this.eat('not') ? '!=' : '==';
+      else if (!op && this.is('not')) {
+        this.i++;
+        this.need('in');
+        op = 'not in';
+      }
+      if (!op) break;
+      rest.push({ op, e: this.bin(1) });
+    }
+    return rest.length ? { t: 'cmp', l, rest, ...this.pos(s) } : l;
+  }
+  bin(min: number): Expr {
+    const s = this.p;
+    let l = this.unary();
+    for (;;) {
+      const t = this.p;
+      const pr = t.k === 'op' ? PREC[t.v] : undefined;
+      if (!pr || pr < min) return l;
+      if (t.v === '@') this.fail(L("'@' 계산은 지원하지 않아요", "'@' is not supported"));
+      this.i++;
+      const r = this.bin(pr + 1);
+      l = { t: 'bin', op: t.v, l, r, ...this.pos(s) };
+    }
+  }
+  unary(): Expr {
+    const s = this.p;
+    if (this.eat('-')) {
+      const e = this.unary();
+      return e.t === 'num' ? { ...e, v: -e.v, ...this.pos(s) } : { t: 'neg', e, ...this.pos(s) };
+    }
+    if (this.eat('+')) return this.unary();
+    if (this.is('~')) this.fail(L("'~' 계산은 지원하지 않아요", "'~' is not supported"));
+    const b = this.postfix();
+    if (this.eat('**')) {
+      const r = this.unary();
+      return { t: 'bin', op: '**', l: b, r, ...this.pos(s) };
+    }
+    return b;
+  }
+  postfix(): Expr {
+    const s = this.p;
+    let e = this.atom();
+    for (;;) {
+      if (this.eat('.')) e = { t: 'attr', o: e, n: this.ident().v, ...this.pos(s) };
+      else if (this.eat('(')) {
+        const args: Expr[] = [];
+        const kw: { n: string; e: Expr }[] = [];
+        while (!this.is(')')) {
+          if (this.is('*') || this.is('**')) this.fail(L('* 로 펼쳐 넣기는 지원하지 않아요', 'Unpacking with * is not supported'));
+          const t = this.p;
+          const nx = this.toks[this.i + 1];
+          if (t.k === 'name' && !KEYWORDS.has(t.v) && nx?.k === 'op' && nx.v === '=') {
+            this.i += 2;
+            kw.push({ n: t.v, e: this.expr() });
+          } else {
+            if (kw.length) this.fail(L('이름을 붙인 값(a=1) 뒤에는 이름 없는 값을 둘 수 없어요', 'A positional value cannot follow a named one (a=1)'));
+            args.push(this.expr());
+          }
+          if (!this.eat(',')) break;
+        }
+        this.need(')');
+        e = { t: 'call', f: e, args, kw, ...this.pos(s) };
+      } else if (this.eat('[')) {
+        if (this.is(':')) this.fail(SLICE());
+        const i = this.expr();
+        if (this.is(':')) this.fail(SLICE());
+        this.need(']');
+        e = { t: 'idx', o: e, i, ...this.pos(s) };
+      } else return e;
+    }
+  }
+  atom(): Expr {
+    const s = this.p;
+    this.i++;
+    if (s.k === 'num') {
+      const int = /^(0[xXbB]|\d+$)/.test(s.v);
+      const v = Number(s.v);
+      if (int && Math.abs(v) > 2147483647) this.fail(L('정수는 21억(2147483647)까지만 쓸 수 있어요', 'Integers are limited to 2147483647'), s);
+      return { t: 'num', v, int, ...this.pos(s, s) };
+    }
+    if (s.k === 'str' || s.k === 'fstr') {
+      const parts: (string | { e: Expr; spec: string })[] = [];
+      let t = s;
+      let f = false;
+      for (;;) {
+        if (t.k === 'fstr') {
+          f = true;
+          parts.push(...fparts(t));
+        } else parts.push(t.v);
+        if (this.p.k !== 'str' && this.p.k !== 'fstr') break;
+        t = this.p;
+        this.i++;
+      }
+      return f ? { t: 'fstr', parts, ...this.pos(s) } : { t: 'str', v: parts.join(''), ...this.pos(s) };
+    }
+    if (s.k === 'name') {
+      if (s.v === 'True' || s.v === 'False') return { t: 'bool', v: s.v === 'True', ...this.pos(s, s) };
+      if (s.v === 'None') return { t: 'none', ...this.pos(s, s) };
+      if (NOT_YET[s.v]) this.fail(L(NOT_YET[s.v][0], NOT_YET[s.v][1]), s);
+      if (KEYWORDS.has(s.v)) this.fail(L(`'${s.v}' 은(는) 여기에 올 수 없어요`, `'${s.v}' is not allowed here`), s);
+      return { t: 'name', n: s.v, ...this.pos(s, s) };
+    }
+    if (s.k === 'op' && (s.v === '(' || s.v === '[')) {
+      const close = s.v === '(' ? ')' : ']';
+      const items: Expr[] = [];
+      let comma = false;
+      while (!this.is(close)) {
+        items.push(this.expr());
+        if (this.is('for')) this.fail(L('[… for … in …] 은 아직 지원하지 않아요 — for 문과 append 를 써 주세요', 'Comprehensions are not supported yet — use a for loop with append'));
+        if (!this.eat(',')) break;
+        comma = true;
+      }
+      this.need(close);
+      if (s.v === '(' && items.length === 1 && !comma) return items[0];
+      return { t: 'list', items, tuple: s.v === '(', ...this.pos(s) };
+    }
+    if (s.k === 'op' && s.v === '{') this.fail(L('사전 · 집합({ })은 지원하지 않아요 — 목록([ ])이나 if 를 써 주세요', 'Dictionaries and sets ({ }) are not supported — use lists ([ ]) or if'), s);
+    if (s.k === 'nl' || s.k === 'eof') this.fail(L('줄이 끝났는데 값이 빠졌어요', 'The line ended but a value is missing'), s);
+    this.fail(L(`'${s.v}' 자리에 값이 있어야 해요`, `Expected a value instead of '${s.v}'`), s);
+  }
+}
+const SLICE = () => L('목록 · 글자 자르기([a:b])는 아직 지원하지 않아요', 'Slicing ([a:b]) is not supported yet');
+
+/** f'…{식:꼴}…' 나누기 */
+function fparts(t: Tok): (string | { e: Expr; spec: string })[] {
+  const out: (string | { e: Expr; spec: string })[] = [];
+  const s = t.v;
+  let cur = '';
+  const bad = (m: string): never => {
+    throw new PyError(t.line, t.col, m, t.end);
+  };
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '{' && s[i + 1] === '{') cur += s[++i];
+    else if (s[i] === '}' && s[i + 1] === '}') cur += s[++i];
+    else if (s[i] === '}') bad(L("f'…' 안의 } 짝이 맞지 않아요", "Unmatched } in the f-string"));
+    else if (s[i] === '{') {
+      let d = 0;
+      let spec = -1;
+      let j = i + 1;
+      let quote = '';
+      for (; j < s.length; j++) {
+        const c = s[j];
+        if (quote) {
+          if (c === quote) quote = '';
+        } else if (c === '"' || c === "'") quote = c;
+        else if ('([{'.includes(c)) d++;
+        else if (c === '}' && d === 0) break;
+        else if (')]}'.includes(c)) d--;
+        else if (c === ':' && d === 0 && spec < 0) spec = j;
+      }
+      if (j >= s.length) bad(L("f'…' 안의 { 가 닫히지 않았어요", "Unclosed { in the f-string"));
+      const src = s.slice(i + 1, spec < 0 ? j : spec);
+      if (!src.trim()) bad(L("f'…' 의 { } 안이 비어 있어요", 'Empty { } in the f-string'));
+      let e: Expr;
+      try {
+        const p = new Parser(tokenize(src.trim()));
+        e = p.expr();
+        if (p.p.k !== 'nl') p.fail(L('식을 읽지 못했어요', 'Could not read the expression'));
+      } catch (err) {
+        return bad((err as Error).message);
+      }
+      if (cur) out.push(cur);
+      cur = '';
+      relocate(e, t);
+      out.push({ e, spec: spec < 0 ? '' : s.slice(spec + 1, j) });
+      i = j;
+    } else cur += s[i];
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+/** f 글 안의 식은 글 전체 자리로 표시 */
+function relocate(e: unknown, p: Pos): void {
+  if (Array.isArray(e)) return e.forEach((x) => relocate(x, p));
+  if (!e || typeof e !== 'object') return;
+  const o = e as Record<string, unknown>;
+  if ('line' in o) Object.assign(o, { line: p.line, col: p.col, end: p.end });
+  for (const k of Object.keys(o)) if (typeof o[k] === 'object') relocate(o[k], p);
+}
+
+export function parsePython(src: string): Stmt[] {
+  return new Parser(tokenize(src)).file();
+}

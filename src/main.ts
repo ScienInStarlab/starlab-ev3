@@ -33,6 +33,7 @@ app.textContent = '';
 app.append(header(), main, foot); // replaceChildren 은 사파리 13 에 없음
 
 function show(el: HTMLElement, wide = false) {
+  main.querySelector('.py')?.dispatchEvent(new Event('py-close')); // 파이썬 화면을 떠남 — 쓰던 글을 남기고 가상 브릭을 멈춤
   main.textContent = '';
   main.className = wide ? 'wide' : '';
   document.documentElement.classList.toggle('in-project', wide);
@@ -49,7 +50,21 @@ function toast(msg: string) {
   if (msg.length <= 40) setTimeout(() => t.remove(), 5000);
 }
 
+/** 파이썬 화면 — 편집기가 커서 열 때만 불러옴 */
+async function showPython(file?: { name: string; src: string }) {
+  try {
+    const { pythonView } = await import('./python/view');
+    show(pythonView({ support, toast, file, onBack: goHome }), true);
+  } catch (e) {
+    toast((e as Error).message || L('파이썬 화면을 열지 못했어요.', 'Could not open the Python editor.'));
+  }
+}
+
 async function openFile(f: File) {
+  if (/\.py$/i.test(f.name)) {
+    await showPython({ name: f.name.replace(/\.py$/i, ''), src: (await f.text()).replace(/\r\n?/g, '\n') });
+    return;
+  }
   if (!/\.ev3$/i.test(f.name)) {
     toast(L('.ev3 파일만 열 수 있어요.', 'Only .ev3 files can be opened.'));
     return;
@@ -68,6 +83,7 @@ function showProject(proj: Ev3Project, start?: string) {
 const actions = {
   openFile: () => pickFile(openFile),
   newProject: () => showProject(newProject()),
+  python: () => void showPython(),
   connect: () => show(brickView({ support, onBack: goHome, toast })),
 };
 

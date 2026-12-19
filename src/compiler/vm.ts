@@ -23,6 +23,8 @@ export interface VmIo {
   button?(id: number, bumped: boolean): boolean;
   /** 터치 센서 누른 횟수 */
   bumps?(port: number): number;
+  /** 꽂힌 장치 종류(포트 16 ~ 19 = 모터 A ~ D, 7 큰 모터 · 8 중간 모터) */
+  type?(port: number): number;
 }
 
 /** 글을 받는 자리 */
@@ -463,7 +465,8 @@ export class Vm {
     }
     if (n.startsWith('STRINGS.')) {
       const s = n.slice(8);
-      if (s === 'ADD') this.setStr(f, P[2], this.str(f, P[0]) + this.str(f, P[1]));
+      if (s === 'GET_SIZE') this.setInt(f, P[1], 'h', this.str(f, P[0]).length);
+      else if (s === 'ADD') this.setStr(f, P[2], this.str(f, P[0]) + this.str(f, P[1]));
       else if (s === 'DUPLICATE') this.setStr(f, P[1], this.str(f, P[0]));
       else if (s === 'COMPARE') this.setInt(f, P[2], 'b', this.str(f, P[0]) === this.str(f, P[1]) ? 1 : 0);
       else if (s === 'STRING_TO_VALUE') this.setFloat(f, P[1], parseFloat(this.str(f, P[0]).replace(',', '.')) || 0);
@@ -561,6 +564,12 @@ export class Vm {
     }
     if (n === 'KEEP_ALIVE') {
       this.setInt(f, P[0], 'b', 30);
+      return;
+    }
+    if (n === 'INPUT_DEVICE.GET_TYPEMODE') {
+      const port = I(1, 'b');
+      this.setInt(f, P[2], 'b', this.io?.type?.(port) ?? (port >= 16 ? 7 : 0));
+      this.setInt(f, P[3], 'b', 0);
       return;
     }
     if (n === 'INPUT_DEVICE.GET_BUMPS') {

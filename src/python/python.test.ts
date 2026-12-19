@@ -1,0 +1,429 @@
+// 파이썬 → .rbf — 시험 VM 으로 돌려 화면에 찍힌 줄을 봄. 계산 · 흐름은 컴퓨터의 진짜 python3 와도 견줌(없으면 건너뜀).
+import { execFileSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+import { disasm } from '../compiler/disasm';
+import { Vm, type VmIo } from '../compiler/vm';
+import { compilePython } from './compile';
+
+function vm(src: string, io?: Partial<VmIo>): Vm {
+  const r = compilePython(src);
+  expect(r.errors).toEqual([]);
+  const v = new Vm(r.rbf!);
+  if (io) v.io = { hw: () => undefined, ...io };
+  v.run(3e6);
+  expect(v.threads.every((t) => t.done)).toBe(true);
+  return v;
+}
+/** print 로 찍힌 줄 */
+function out(src: string, io?: Partial<VmIo>): string[] {
+  return vm(src, io).hw.filter((x) => x.name === 'UI_DRAW.TEXT').map((x) => String(x.args[3]));
+}
+function errs(src: string): string[] {
+  return compilePython(src).errors.map((e) => `${e.line}: ${e.text}`);
+}
+const HEAD = `from pybricks.hubs import EV3Brick
+from pybricks.ev3devices import Motor, TouchSensor, ColorSensor, UltrasonicSensor, GyroSensor, InfraredSensor
+from pybricks.parameters import Port, Stop, Direction, Button, Color
+from pybricks.tools import wait, StopWatch
+from pybricks.robotics import DriveBase
+ev3 = EV3Brick()
+`;
+
+let py = false;
+try {
+  execFileSync('python3', ['-c', 'print(1)']);
+  py = true;
+} catch {
+  /* 없음 */
+}
+
+const SAME: Record<string, string> = {
+  '정수 · 실수 계산': `a = 7
+b = -2
+print(a + b, a - b, a * b, a // b, a % b, -7 // 2, -7 % 2, 7 % -3)
+print(a / 2, 6 / 3, 2 ** 10, 7.5 // 2, -7.5 % 2)
+x = 7.5
+y = -2
+print(x // y, x % y, a ** 2, x + a, 1.0, x - 7.5)
+print(a & 3, a | 8, a ^ 2, a << 3, -9 >> 1, b * b * b)
+c = 5
+c += 2
+c *= 3
+c -= 1
+c //= 4
+print(c)
+`,
+  '참 · 거짓 · 이어 비교': `a = 3
+b = 10
+print(a < b, a == 3 and b > 20, not a, 1 < a < 5, 1 < a < 3 or b == 10)
+print(a if a > 5 else b, a and b, 0 or 7, a != 3)
+t = a < b < 20
+print(t, bool(0), bool('x'), True + 1)
+if a > 1 and (b < 5 or b == 10) and not a == 4:
+    print('yes')
+elif a:
+    print('no')
+else:
+    print('never')
+z = 0 < a < b < 11
+print(z)
+`,
+  '되풀이': `s = 0
+for i in range(10):
+    if i == 3:
+        continue
+    if i == 8:
+        break
+    s += i
+print(s, i)
+for k in range(5, 0, -2):
+    print(k)
+for k in range(2, 4): print('k', k)
+n = 3
+while n:
+    n -= 1
+    for q in range(2):
+        if q == n:
+            break
+        print(n, q)
+while True:
+    n += 1
+    if n > 4:
+        break
+print(n)
+for name in ['up', 'down']:
+    print(name)
+for v in [1.5, 2.5, 4.0]:
+    print(v * 2)
+`,
+  '목록': `a = [3, 1, 2]
+a.append(10)
+a[0] = 7
+a[-1] += 5
+print(a, len(a), a[1], a[-1], sum(a), min(a), max(a))
+b = [0] * 4
+for i in range(len(b)):
+    b[i] = i * i
+print(b)
+print(3 in a, 7 in a, 5 not in a, 2 in [1, 2])
+print(b.pop(), len(b))
+x, y, z = 1, 2, 3
+x, y = y, x
+print(x, y, z)
+f = [1.5, 2.0]
+for v in f:
+    print(v)
+t = []
+for i in range(3):
+    t.append(i * 2)
+print(t)
+t.clear()
+if not t:
+    print('empty')
+print(any([False, True]), any([False, False]))
+m = [True, False]
+print(m)
+`,
+  '함수': `total = 0
+def add(a, b=10):
+    return a + b
+def bump(n):
+    global total
+    total += n
+def half(x):
+    if x > 10:
+        return x / 2
+    return 0
+def fill(l, v):
+    for i in range(len(l)):
+        l[i] = v
+def biggest(l):
+    m = l[0]
+    for x in l:
+        if x > m:
+            m = x
+    return m
+def grade(n):
+    if n >= 90:
+        return 'A'
+    elif n >= 80:
+        return 'B'
+    return 'C'
+def nothing():
+    return
+print(add(1), add(1, 2), add(b=5, a=2), add(add(1, 2), add(3)))
+bump(3)
+bump(4)
+print(total)
+print(half(30), half(40.0))
+q = [1, 2, 3]
+fill(q, 9)
+print(q, biggest([4, 8, 6]))
+print(grade(95), grade(85), grade(10))
+nothing()
+g = 5
+def ch():
+    global g
+    g = 100
+    return 1
+print(g + ch(), g)
+`,
+  '글자': `name = 'EV3'
+n = 42
+v = 3.14159
+print('Hi ' + name + '!', str(n) + 'cm')
+print(f'{name}: {n} {v:.2f} {n / 4} {{x}} {-0.5:.1f}')
+print(f'{v:.0f} {-v:.3f} {n:d} {1.05:.1f} {10:.1f}')
+print(name == 'EV3', name != 'EV3', len(name))
+print('a', 'b', sep='-')
+print()
+print("quote's", 'two' 'parts')
+print(int('12') + 1, float('1.5'), int(3.9), int(-3.9), round(2.6), round(-2.6), round(3.14159, 2), float(3))
+`,
+  '수학': `import math
+import math as m
+from math import pi, sqrt
+print(round(math.sin(math.radians(30)), 3), round(math.cos(pi), 3), sqrt(16))
+print(math.floor(-2.5), math.ceil(2.1), abs(-5), abs(-2.5), abs(3 - 8))
+print(round(math.atan2(1, -1), 3), round(math.atan2(-1, -1), 3), round(math.atan2(-1, 0), 3), round(m.degrees(pi)))
+print(min(3, 1, 2), max(1, 2.5), round(math.log(math.e), 3), round(math.log10(1000), 3))
+r = 4
+print(round(pi * r ** 2, 2))
+`,
+  '주석 · 줄 잇기 · 여러 줄': `"""설명
+여러 줄"""
+# 주석
+a = (1 +
+     2)
+b = a + \\
+    3   # 뒤 주석
+l = [
+    1,
+    2,  # 둘
+]
+print(a, b, l); print('end')
+if a: pass
+x: int = 5
+print(x)
+`,
+};
+
+describe('파이썬 계산 · 흐름', () => {
+  for (const [name, src] of Object.entries(SAME)) {
+    it.skipIf(!py)(name + ' — 진짜 파이썬과 같음', () => {
+      const real = execFileSync('python3', ['-c', src], { encoding: 'utf8' }).replace(/\n$/, '').split('\n');
+      expect(out(src)).toEqual(real);
+    });
+  }
+  it('진짜 파이썬 없이도 — 몇 줄', () => {
+    expect(out(`def f(a, b=2):\n    return a * b\nfor i in range(3):\n    print(i, f(i))\n`)).toEqual(['0 0', '1 2', '2 4']);
+    // 다른 점 — 한 변수에 정수와 실수를 섞으면 모두 실수
+    expect(out(`def f(a, b=2):\n    return a * b\nprint(f(3), f(3, 0.5))\n`)).toEqual(['6.0 1.5']);
+  });
+  it('긴 글은 넘치지 않음', () => {
+    const r = out(`s = ''\nfor i in range(60):\n    s = s + 'abcde'\nprint(len(s))\n`);
+    expect(Number(r[0])).toBeLessThanOrEqual(127);
+    expect(Number(r[0])).toBeGreaterThan(100);
+  });
+  it('12줄이 넘으면 화면을 밀어 올림', () => {
+    const v = vm(`for i in range(20):\n    print(i)\n`);
+    expect(v.hw.filter((x) => x.name === 'UI_DRAW.SCROLL').length).toBe(8);
+    const t = v.hw.filter((x) => x.name === 'UI_DRAW.TEXT');
+    expect(t[19].args.slice(1)).toEqual([0, 110, '19']);
+  });
+});
+
+/** 명령만 도는 가짜 모터 */
+function robot() {
+  const deg = [0, 0, 0, 0];
+  const io: VmIo = {
+    hw: (n, a) => {
+      const x = a.map(Number);
+      const each = (f: (p: number) => void) => [0, 1, 2, 3].forEach((p) => x[1] & (1 << p) && f(p));
+      if (n === 'OUTPUT_STEP_SPEED') each((p) => (deg[p] += Math.sign(x[2]) * (x[3] + x[4] + x[5])));
+      if (n === 'OUTPUT_STEP_SYNC') {
+        let first = true;
+        each((p) => {
+          deg[p] += Math.sign(x[2]) * x[4] * (first || x[3] === 0 ? 1 : -1);
+          first = false;
+        });
+      }
+    },
+    count: (p) => deg[p],
+    speed: () => 50,
+  };
+  return { deg, io };
+}
+
+describe('EV3 장치', () => {
+  it('모터 — 각도만큼 · 목표까지 · 방향 · 각도 읽기', () => {
+    const r = robot();
+    const o = out(
+      HEAD +
+        `m = Motor(Port.A)
+r = Motor(Port.D, Direction.COUNTERCLOCKWISE)
+m.run_angle(500, 360)
+m.run_angle(500, -90)
+m.run_angle(-500, 90)
+m.run_angle(500, 0)
+print(m.angle())
+m.run_target(300, 0)
+print(m.angle())
+r.run_angle(500, 100, then=Stop.COAST, wait=False)
+print(r.angle(), r.speed())
+m.reset_angle(45)
+print(m.angle())
+`,
+      r.io,
+    );
+    expect(o).toEqual(['180', '0', '100 -525', '45']);
+    expect(r.deg).toEqual([0, 0, 0, -100]);
+  });
+  it('모터 속도 — 큰 모터 1050도/초, 중간 모터 1560도/초 = 100%', () => {
+    const src = HEAD + `m = Motor(Port.B)\nm.run(525)\nm.run(5000)\nm.dc(-30)\nm.stop()\nm.hold()\nm.run_time(-1050, 2000)\n`;
+    const hw = (v: Vm) => v.hw.filter((x) => /^OUTPUT_(SPEED|POWER|STOP|TIME)/.test(x.name)).map((x) => [x.name.slice(7), ...x.args.slice(2)]);
+    expect(hw(vm(src, { type: () => 7 }))).toEqual([['SPEED', 50], ['SPEED', 100], ['POWER', -30], ['STOP', 0], ['STOP', 1], ['TIME_SPEED', -100, 0, 2000, 0, 1], ['STOP', 0]]);
+    expect(hw(vm(src, { type: () => 8 }))[0]).toEqual(['SPEED', 34]);
+  });
+  it('주행 — 직진 · 돌기 · 거리 · 각도, 왼쪽 모터가 뒤 포트 · 거꾸로 달린 모터도', () => {
+    for (const [l, rr, d] of [
+      ['Port.B', 'Port.C', ''],
+      ['Port.C', 'Port.B', ''],
+      ['Port.A', 'Port.D', ', Direction.COUNTERCLOCKWISE'],
+    ]) {
+      const r = robot();
+      const o = out(
+        HEAD +
+          `l = Motor(${l}${d})
+r = Motor(${rr}${d})
+bot = DriveBase(l, r, wheel_diameter=56, axle_track=120)
+bot.settings(200, 90)
+bot.straight(200)
+print(bot.distance(), bot.angle())
+bot.straight(-50)
+print(bot.distance(), l.angle() == r.angle(), l.angle() > 0)
+bot.turn(90)
+print(bot.distance(), bot.angle(), l.angle() > r.angle())
+bot.turn(-90)
+bot.reset()
+bot.drive(100, 45)
+bot.stop()
+print(bot.distance(), bot.angle())
+`,
+        r.io,
+      );
+      expect(o).toEqual(['200 0', '150 True True', '150 90 True', '0 0']);
+    }
+  });
+  // 자이로는 만들 때의 방향이 0
+  it('센서 · 버튼 · 색', () => {
+    const r = compilePython(
+      HEAD +
+        `t = TouchSensor(Port.S1)
+c = ColorSensor(Port.S3)
+u = UltrasonicSensor(Port.S4)
+g = GyroSensor(Port.S2)
+if t.pressed():
+    print('touch')
+k = c.color()
+print(k, k == Color.RED, k in [Color.BLUE, Color.RED], k == None)
+print(c.reflection(), u.distance(), g.angle())
+g.reset_angle(0)
+print(g.angle())
+print(Button.CENTER in ev3.buttons.pressed(), Button.UP in ev3.buttons.pressed(), any(ev3.buttons.pressed()))
+p = ev3.buttons.pressed()
+if Button.CENTER in p and Button.UP not in p:
+    print('center', len(p))
+`,
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.sensors).toEqual(['touch', 'gyro', 'color', 'ultra']);
+    const v = new Vm(r.rbf!);
+    v.sensor = (p, m) => [1, 30, m === 2 ? 5 : 44, 25.5][p];
+    v.io = { hw: () => undefined, button: (id) => id === 2 };
+    v.run(1e6);
+    expect(v.hw.filter((x) => x.name === 'UI_DRAW.TEXT').map((x) => x.args[3])).toEqual(['touch', 'Color.RED True True False', '44 255 0', '0', 'True False True', 'center 1']);
+  });
+  it('화면 · 소리 · 불빛 · 시간', () => {
+    const v = vm(
+      HEAD +
+        `import time
+ev3.screen.clear()
+ev3.screen.draw_text(10, 20, 'Hi')
+ev3.screen.draw_box(0, 0, 9, 19)
+ev3.screen.draw_circle(50, 60, 10, fill=True)
+ev3.screen.draw_line(0, 0, 177, 127, color=Color.WHITE)
+ev3.screen.draw_text(0, 0, 12.5, Color.BLACK)
+ev3.speaker.set_volume(80)
+ev3.speaker.beep()
+ev3.speaker.beep(frequency=440, duration=200)
+ev3.speaker.play_notes(['A4/4', 'R/8', 'C5/8.'], tempo=120)
+ev3.light.on(Color.RED)
+ev3.light.off()
+w = StopWatch()
+wait(500)
+w.pause()
+time.sleep(0.5)
+print(w.time())
+w.resume()
+wait(100)
+print(w.time())
+`,
+    );
+    const a = (n: string) => v.hw.filter((x) => x.name === n).map((x) => x.args);
+    expect(a('UI_DRAW.RECT')).toEqual([[1, 0, 0, 10, 20]]);
+    expect(a('UI_DRAW.FILLCIRCLE')).toEqual([[1, 50, 60, 10]]);
+    expect(a('UI_DRAW.LINE')[0][0]).toBe(0);
+    expect(a('UI_DRAW.TEXT').map((x) => x[3])).toEqual(['Hi', '12.5', '500', '600'].map((x, i) => (i < 2 ? x : expect.stringMatching(i === 2 ? /^50\d$/ : /^60\d$/))));
+    expect(a('SOUND.TONE')[0]).toEqual([80, 500, 100]);
+    expect(a('SOUND.TONE')[2][1]).toBe(440);
+    expect(a('UI_WRITE.LED')).toEqual([[2], [0]]);
+  });
+  it('펌웨어 코드로 다시 풀림 · 첫 오브젝트가 본문', () => {
+    const r = compilePython(HEAD + `def f(x):\n    print(x)\nf(1)\n`);
+    const img = disasm(r.rbf!);
+    expect(img.objs[0].sub).toBe(false);
+    expect(img.objs.slice(1).every((o) => o.sub)).toBe(true);
+  });
+});
+
+describe('잘못 알려 주기', () => {
+  const cases: [string, string, RegExp][] = [
+    ['가져오지 않은 이름', `m = Motor(Port.A)\n`, /^1: .*from pybricks\.ev3devices import Motor/],
+    ['오타', `count = 1\nprint(cuont)\n`, /^2: .*'count'/],
+    ['콜론 빠짐', `if True\n    print(1)\n`, /^1: .*':'/],
+    ['들여쓰기', `if True:\nprint(1)\n`, /^2: .*들여/],
+    ['들여쓰기 어긋남', `if True:\n    a = 1\n  b = 2\n`, /^3: /],
+    ['조건에 =', `a = 1\nif a = 1:\n    pass\n`, /^2: .*==/],
+    ['따옴표', `print('hi)\n`, /^1: .*따옴표/],
+    ['괄호', `print(1\n`, /닫|\)/],
+    ['글자 + 숫자', `print('a' + 1)\n`, /str\(/],
+    ['꼴이 섞임', `a = 1\na = 'x'\n`, /^2: .*'a'/],
+    ['센서 포트', HEAD + `t = TouchSensor(Port.A)\n`, /Port\.S1/],
+    ['없는 명령', HEAD + `m = Motor(Port.A)\nm.rum(100)\n`, /'run'/],
+    ['값 빠짐', HEAD + `m = Motor(Port.A)\nm.run()\n`, /'speed'/],
+    ['되부르기', `def f(n):\n    return f(n - 1)\nf(3)\n`, /자기 자신/],
+    ['class', `class A:\n    pass\n`, /class/],
+    ['괄호 빠진 조건', HEAD + `t = TouchSensor(Port.S1)\nif t.pressed:\n    pass\n`, /괄호/],
+    ['0 으로 나누기', `print(1 / 0)\n`, /0/],
+    ['range 실수', `for i in range(2.5):\n    pass\n`, /정수/],
+    ['없는 모듈', `import numpy\n`, /numpy/],
+    ['return 밖', `return 1\n`, /def/],
+    ['숫자 되풀이', `for i in 10:\n    pass\n`, /range/],
+  ];
+  for (const [n, src, re] of cases) {
+    it(n, () => {
+      const e = errs(src);
+      expect(e.length).toBeGreaterThan(0);
+      expect(e[0]).toMatch(re);
+    });
+  }
+  it('잘못이 여러 줄이면 모두', () => {
+    expect(errs(`print(a)\nprint(b)\nx = 1\nprint(x, c)\n`).map((x) => x[0])).toEqual(['1', '2', '4']);
+  });
+  it('알림 — 한글 화면 · 안 부른 함수 · 괄호 없는 줄', () => {
+    const r = compilePython(HEAD + `def f():\n    pass\nprint('안녕')\nm = Motor(Port.A)\nm.stop\n`);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.map((w) => w.line)).toEqual([7, 9, 11]);
+  });
+});

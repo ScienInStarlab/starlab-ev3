@@ -14,16 +14,18 @@ interface Action {
 export interface HomeActions {
   openFile(): void;
   newProject(): void;
+  python(): void;
   connect(): void;
 }
 
 const actions = (a: HomeActions): Action[] => [
   { icon: '📂', title: L('파일 열기', 'Open file'), desc: L('.ev3 프로젝트를 열어 보고 · 고치고 · 실행해요', 'Open an .ev3 project to view, edit and run it'), run: a.openFile },
   { icon: '✚', title: L('새 프로젝트', 'New project'), desc: L('빈 프로젝트를 만들어 블록을 넣어요', 'Start an empty project and add blocks'), run: a.newProject },
+  { icon: '🐍', title: L('파이썬', 'Python'), desc: L('글로 코딩해요 — 펌웨어를 바꾸지 않고 EV3 에서 바로 돌아요', 'Write code as text — it runs on the EV3 without changing the firmware'), run: a.python },
   { icon: '🔌', title: L('브릭 연결', 'Connect brick'), desc: L('USB 또는 블루투스로 EV3 를 연결해요', 'Connect your EV3 by USB or Bluetooth'), run: a.connect },
 ];
 
-/** 첫 화면 — 큰 단추 세 개 + 이 브라우저 점검 결과 */
+/** 첫 화면 — 큰 단추 + 이 브라우저 점검 결과 */
 export function home(s: Support, a: HomeActions): HTMLElement {
   return h(
     'section',
