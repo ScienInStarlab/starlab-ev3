@@ -14,6 +14,8 @@ export interface GuideItem {
   needs?: string[];
   /** 찾기에만 쓰는 말 */
   tags?: string;
+  /** 보관함에서 골라 넣는 칸(소리 · 그림) */
+  media?: 'rsf' | 'rgf';
 }
 export interface GuideGroup {
   id: string;
@@ -280,6 +282,24 @@ export const GUIDE: GuideGroup[] = [
         tags: '지우기',
       },
       {
+        sig: 'ev3.screen.load_image(name) · draw_image(x, y, name)',
+        keys: ['Screen.load_image', 'Screen.draw_image'],
+        text: L('그림 파일을 보여 줘요. load_image 는 화면을 지우고 가운데에, draw_image 는 정한 자리에 그려요. 그림은 이 컴퓨터의 EV3 Lab 에서 가져온 것을 쓰고, 프로그램에 쓴 것만 함께 보내요.', 'Shows an image file. load_image clears the screen and centers it; draw_image puts it at a position. Images come from EV3 Lab on this computer, and only the ones you use are sent.'),
+        code: 'ev3.screen.load_image("Neutral")\nwait(2000)',
+        needs: [EV3],
+        tags: '그림 이미지 파일 사진 얼굴 눈 rgf ImageFile',
+        media: 'rgf',
+      },
+      {
+        sig: 'ev3.speaker.play_file(name)',
+        keys: ['Speaker.play_file'],
+        text: L('소리 파일을 끝까지 틀어요. 소리는 이 컴퓨터의 EV3 Lab 에서 가져온 것을 쓰고, 프로그램에 쓴 것만 함께 보내요. 다른 일과 함께 틀려면 Thread 안에 넣어요.', 'Plays a sound file to the end. Sounds come from EV3 Lab on this computer, and only the ones you use are sent. To play it alongside other work, put it in a Thread.'),
+        code: 'ev3.speaker.play_file("Hello")',
+        needs: [EV3],
+        tags: '소리 파일 음성 말하기 효과음 rsf SoundFile',
+        media: 'rsf',
+      },
+      {
         sig: 'ev3.speaker.beep(frequency, duration)',
         keys: ['Speaker.beep'],
         text: L('삐 소리를 내요. 높이(Hz)와 길이(밀리초)를 정할 수 있어요 — 440 이 "라".', 'Beeps. You can set the pitch (Hz) and length (milliseconds); 440 is the note A.'),
@@ -375,11 +395,40 @@ export const GUIDE: GuideGroup[] = [
         tags: '함수 내블록 마이블록',
       },
       {
+        sig: 'lambda x: …',
+        keys: [],
+        text: L('한 줄짜리 작은 함수예요. 이름을 붙여 쓰거나 sorted 의 key 에 바로 넣어요.', 'A tiny one-line function. Give it a name, or pass it straight to key in sorted.'),
+        code: 'half = lambda x: x / 2\nprint(half(9))',
+        tags: '람다 함수 한 줄',
+      },
+      {
         sig: L('global 변수', 'global variable'),
         keys: [],
         text: L('함수 안에서 바깥 변수를 바꾸려면 global 로 적어 줘요.', 'Write global to change an outside variable from inside a function.'),
         code: 'score = 0\n\ndef add():\n    global score\n    score += 1\n\nadd()\nprint(score)',
         tags: '전역 변수',
+      },
+    ],
+  },
+  {
+    id: 'thread',
+    name: L('동시 실행', 'At the same time'),
+    items: [
+      {
+        sig: 'Thread(target, args, daemon)',
+        keys: ['Thread', 'Thread.start', 'Thread.join', 'Thread.is_alive'],
+        text: L('함수를 다른 일과 동시에 돌려요. target 에는 함수 이름만(괄호 없이), 넘길 값은 args=(1, 2) 처럼 넣어요. start() 로 시작하고 join() 은 끝날 때까지 기다려요. 모두 끝나야 프로그램이 끝나는데, daemon=True 인 일은 기다리지 않아요.', 'Runs a function at the same time as the rest. Give target just the function name (no parentheses) and pass values with args=(1, 2). start() begins it and join() waits for it. The program ends when all of them are done, except those with daemon=True.'),
+        code: 'def blink(times):\n    for i in range(times):\n        ev3.light.on(Color.RED)\n        wait(300)\n        ev3.light.off()\n        wait(300)\n\nt = Thread(target=blink, args=(5,))\nt.start()\nfor i in range(3):\n    print(i)\n    wait(500)\nt.join()',
+        needs: [EV3],
+        tags: '스레드 병렬 동시에 함께 멀티태스킹 thread',
+      },
+      {
+        sig: L('달리면서 노래하기', 'Drive and play at once'),
+        keys: [],
+        text: L('로봇이 네모를 그리는 동안 음악이 되풀이돼요. 한 모터를 두 곳에서 함께 움직이지 않게 해 주세요.', 'Music repeats while the robot drives a square. Avoid moving the same motor from two places at once.'),
+        code: "def music():\n    while True:\n        ev3.speaker.play_notes(['C4/4', 'E4/4', 'G4/2'])\n\nThread(target=music, daemon=True).start()\nfor i in range(4):\n    robot.straight(200)\n    robot.turn(90)",
+        needs: [EV3, ...ROBOT],
+        tags: '음악 동시 병렬',
       },
     ],
   },
@@ -414,6 +463,27 @@ export const GUIDE: GuideGroup[] = [
         text: L('숫자 여러 개를 담는 목록이에요. 첫째가 0번, 마지막은 −1번. append 로 뒤에 더하고 pop() 으로 마지막을 꺼내요. len 은 개수.', 'A list that holds several numbers. The first is item 0 and the last is -1. append adds to the end, pop() takes the last one out, and len counts them.'),
         code: 'values = [3, 1, 2]\nvalues.append(10)\nvalues[0] = 7\nfor v in values:\n    print(v)\nprint(len(values), values[-1])',
         tags: '리스트 배열',
+      },
+      {
+        sig: 'a[1:3] · a[::-1] · a + b',
+        keys: ['builtin.list'],
+        text: L('목록이나 글자를 잘라 내요. a[1:3] 은 1번부터 3번 앞까지, a[:2] 는 앞의 두 개, a[-2:] 는 뒤의 두 개, a[::-1] 은 거꾸로. 목록끼리는 + 로 이어 붙이고, list(range(5)) 는 [0, 1, 2, 3, 4] 예요.', 'Cuts out part of a list or text. a[1:3] goes from item 1 up to (not including) 3, a[:2] is the first two, a[-2:] the last two and a[::-1] reversed. Join lists with +, and list(range(5)) gives [0, 1, 2, 3, 4].'),
+        code: 'a = [5, 1, 4, 2]\nprint(a[1:3], a[-2:], a[::-1])\nprint(a + [7, 8])',
+        tags: '자르기 슬라이스 거꾸로 뒤집기 이어 붙이기',
+      },
+      {
+        sig: L('[식 for x in 목록 if 조건]', '[expression for x in list if condition]'),
+        keys: [],
+        text: L('한 줄로 새 목록을 만들어요. if 를 붙이면 맞는 것만 담아요. 센서를 여러 번 재서 평균을 낼 때 편해요.', 'Builds a new list in one line. Add if to keep only matching items. Handy for averaging several sensor readings.'),
+        code: 'squares = [x * x for x in range(5)]\nbig = [x for x in squares if x > 3]\nprint(squares, big)',
+        tags: '리스트 컴프리헨션 내포 거르기 평균',
+      },
+      {
+        sig: 'sorted(a, key, reverse) · a.sort()',
+        keys: ['builtin.sorted', 'list.sort'],
+        text: L('작은 것부터 차례로 늘어놓아요. reverse=True 는 큰 것부터. key 에 함수를 넣으면 그 값을 기준으로 해요. sorted 는 새 목록을, sort 는 그 목록 자체를 바꿔요.', 'Puts items in order, smallest first; reverse=True starts with the largest. key takes a function to sort by. sorted gives a new list; sort changes the list itself.'),
+        code: 'a = [5, -1, 4, -2]\nprint(sorted(a))\nprint(sorted(a, key=lambda v: abs(v), reverse=True))',
+        tags: '정렬 순서 가운데 값 중간값',
       },
       {
         sig: 'random.randint(a, b)',
@@ -512,7 +582,7 @@ export function missingSetup(src: string, item: Pick<GuideItem, 'code' | 'needs'
     for (const x of m[2].replace(/[()]/g, '').split(',')) got.add((x.trim().split(/\s+as\s+/).pop() ?? '').trim());
   }
   if (!/^(from|import) /.test(item.code))
-    for (const mod of Object.keys(MODULES).filter((m) => m.startsWith('pybricks'))) {
+    for (const mod of Object.keys(MODULES).filter((m) => m.startsWith('pybricks') || m === 'threading')) {
       const need = Object.keys(MODULES[mod]).filter((k) => used.has(k) && !got.has(k));
       if (need.length) imports.push(`from ${mod} import ${need.join(', ')}`);
     }

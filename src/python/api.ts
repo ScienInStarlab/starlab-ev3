@@ -56,8 +56,11 @@ export const API: Record<string, [string, Ret]> = {
   'Screen.draw_box': ['x1,y1,x2,y2,fill=,color=', 'none'],
   'Screen.draw_circle': ['x,y,r,fill=,color=', 'none'],
   'Screen.draw_pixel': ['x,y,color=', 'none'],
+  'Screen.load_image': ['source', 'none'],
+  'Screen.draw_image': ['x,y,source', 'none'],
   'Speaker.beep': ['frequency=,duration=', 'none'],
   'Speaker.play_notes': ['notes,tempo=', 'none'],
+  'Speaker.play_file': ['file', 'none'],
   'Speaker.set_volume': ['volume', 'none'],
   'Light.on': ['color', 'none'],
   'Light.off': ['', 'none'],
@@ -66,6 +69,11 @@ export const API: Record<string, [string, Ret]> = {
   'StopWatch.reset': ['', 'none'],
   'StopWatch.pause': ['', 'none'],
   'StopWatch.resume': ['', 'none'],
+
+  Thread: ['target,args=,daemon=', 'special'],
+  'Thread.start': ['', 'none'],
+  'Thread.join': ['', 'none'],
+  'Thread.is_alive': ['', 'bool'],
 
   'tools.wait': ['time', 'none'],
   'time.sleep': ['seconds', 'none'],
@@ -105,10 +113,13 @@ export const API: Record<string, [string, Ret]> = {
   'builtin.len': ['x', 'int'],
   'builtin.any': ['x', 'bool'],
   'builtin.range': ['*', 'special'],
+  'builtin.list': ['x', 'special'],
+  'builtin.sorted': ['iterable,key=,reverse=', 'special'],
 
   'list.append': ['x', 'none'],
   'list.pop': ['', 'special'],
   'list.clear': ['', 'none'],
+  'list.sort': ['key=,reverse=', 'none'],
 };
 
 /** 모듈 → 가져올 수 있는 이름(짧은 이름 → 표 안 이름) */
@@ -125,6 +136,8 @@ export const MODULES: Record<string, Record<string, string>> = {
   'pybricks.parameters': { Port: 'Port', Stop: 'Stop', Direction: 'Direction', Button: 'Button', Color: 'Color' },
   'pybricks.tools': { wait: 'tools.wait', StopWatch: 'StopWatch' },
   'pybricks.robotics': { DriveBase: 'DriveBase' },
+  'pybricks.media.ev3dev': { SoundFile: 'SoundFile', ImageFile: 'ImageFile' },
+  threading: { Thread: 'Thread' },
   math: Object.fromEntries([...Object.keys(API).filter((k) => k.startsWith('math.')).map((k) => [k.slice(5), k]), ['pi', 'math.pi'], ['e', 'math.e']]),
   random: { randint: 'random.randint', random: 'random.random', choice: 'random.choice' },
   time: { sleep: 'time.sleep', time: 'time.time' },
@@ -138,6 +151,8 @@ export const ENUMS: Record<string, Record<string, number>> = {
   Button: { UP: 1, CENTER: 2, DOWN: 3, RIGHT: 4, LEFT: 5 },
   Color: { BLACK: 1, BLUE: 2, GREEN: 3, YELLOW: 4, RED: 5, WHITE: 6, BROWN: 7, ORANGE: 8 },
 };
+/** SoundFile.HELLO · ImageFile.HAPPY — 이름은 이 컴퓨터의 소리 · 그림 보관함에서 찾음 */
+export const MEDIA: Record<string, 'rsf' | 'rgf'> = { SoundFile: 'rsf', ImageFile: 'rgf' };
 /** ev3.screen 처럼 브릭에 붙은 것들 */
 export const BRICK_PARTS: Record<string, string> = { screen: 'Screen', speaker: 'Speaker', light: 'Light', buttons: 'Buttons' };
 export const BUILTINS = Object.keys(API).filter((k) => k.startsWith('builtin.')).map((k) => k.slice(8));

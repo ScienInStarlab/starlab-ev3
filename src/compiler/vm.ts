@@ -300,7 +300,7 @@ export class Vm {
             } else this.setInt(c, out.par, d === 0 ? 'b' : d === 1 ? 'h' : 'w', d === 0 ? f.mem.getInt8(off) : d === 1 ? f.mem.getInt16(off, true) : f.mem.getInt32(off, true));
           }
           k++;
-          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? 0 : 4;
+          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? o.sizes[k - 1] : 4;
         }
         t.frame = c;
         return;
@@ -311,6 +311,12 @@ export class Vm {
         const o = this.img.objs[id - 1];
         if (!o?.sub) throw new Error(L(`CALL ${id}: SUBCALL 이 아니에요`, `CALL ${id}: not a SUBCALL`));
         if (cnt !== o.params.length) throw new Error(L(`CALL ${id}: 파라미터 수가 달라요 (${cnt} ≠ ${o.params.length})`, `CALL ${id}: wrong parameter count (${cnt} ≠ ${o.params.length})`));
+        // 다른 스레드가 부르는 중이면 끝날 때까지 기다림(펌웨어와 같음)
+        if (this.threads.some((x) => x !== t && inUse(x.frame, id))) {
+          f.pc--;
+          t.until = this.now;
+          return;
+        }
         const nf = this.frame(id);
         nf.caller = f;
         nf.outs = [];
@@ -331,8 +337,7 @@ export class Vm {
             else nf.mem.setInt32(off, this.int(f, par, 'w'), true);
           }
           nf.outs!.push({ par, ty });
-          // 글 파라미터 길이는 미리보기 표에 있음 — 시험 VM 은 64 로 둠
-          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? 64 : 4;
+          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? o.sizes[k] : 4;
         });
         t.frame = nf;
         return;
@@ -359,6 +364,12 @@ export class Vm {
         return;
       case 'RANDOM':
         this.setInt(f, P[2], 'h', this.random(I(0, 'h'), I(1, 'h')));
+        return;
+      case 'READ8':
+        this.setInt(f, P[2], 'b', this.mem(f, P[0]).getInt8(this.off(P[0]) + I(1, 'b')));
+        return;
+      case 'WRITE8':
+        this.mem(f, P[2]).setInt8(this.off(P[2]) + I(1, 'b'), I(0, 'b'));
         return;
       case 'ARRAY_READ': {
         const a = this.arr(I(0, 'h'));
@@ -596,6 +607,12 @@ export class Vm {
   hwNames(): string[] {
     return this.hw.map((x) => x.name);
   }
+}
+
+/** 그 오브젝트를 부르고 있는가(안쪽까지) */
+function inUse(f: Frame | null, obj: number): boolean {
+  for (let x: Frame | undefined | null = f; x; x = x.caller) if (x.obj === obj) return true;
+  return false;
 }
 
 /** 기록용 값 꼴 짐작 */

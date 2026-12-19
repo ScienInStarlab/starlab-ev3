@@ -5,8 +5,8 @@ import { type Arg, buildImage, Code, Frame, isVar, type Label, type ObjDef, type
 import { noteFreq } from '../compiler/blocks';
 import { L } from '../i18n';
 import type { SensorKind } from '../sim/virtual-brick';
-import { API, BRICK_PARTS, BUILTINS, ENUMS, moduleOf, MODULES } from './api';
-import { type Expr, type ExprOf, type FnDef, parsePython, type Pos, PyError, type Stmt } from './parse';
+import { API, BRICK_PARTS, BUILTINS, ENUMS, MEDIA, moduleOf, MODULES } from './api';
+import { type CompFor, type Expr, type ExprOf, type FnDef, parsePython, plainName, type Pos, PyError, type Stmt } from './parse';
 
 /** 글 변수 길이(끝 0 포함) */
 const STR = 128;
@@ -29,6 +29,20 @@ export interface PyResult {
   warnings: PyProblem[];
   /** 가상 브릭에 꽂아 둘 센서(포트 1 ~ 4) */
   sensors: SensorKind[];
+  /** 함께 보낼 소리 · 그림 */
+  media: PyMedia[];
+}
+export interface PyMedia {
+  kind: 'rsf' | 'rgf';
+  /** 글에 적힌 이름(SoundFile.HELLO 면 HELLO) = 브릭에 둘 파일 이름 */
+  name: string;
+  line: number;
+  /** 변수로 넘겨서, 쓰일 수도 있는 글자 */
+  maybe?: boolean;
+}
+export interface PyOptions {
+  /** 보관함에서 그림 · 소리 찾기 — 그림을 화면 가운데에 놓을 때 크기를 봄 */
+  media?: (kind: 'rsf' | 'rgf', name: string) => Uint8Array | undefined;
 }
 
 interface ObjInfo {
@@ -39,13 +53,15 @@ interface ObjInfo {
   dir?: number;
   left?: ObjInfo;
   right?: ObjInfo;
+  /** Thread — 맡길 함수 */
+  fn?: Fn;
 }
 type T =
   | { k: 'int' | 'float' | 'bool' | 'str' | 'none' | 'color' | 'buttons' }
   | { k: 'list'; e: T | null }
   | { k: 'obj'; o: ObjInfo }
   | { k: 'enum'; c: string; v: number }
-  | { k: 'enumcls' | 'cls' | 'mod' | 'api'; n: string }
+  | { k: 'enumcls' | 'cls' | 'mod' | 'api' | 'media'; n: string }
   | { k: 'fn'; f: Fn };
 interface Val {
   a: Arg;
@@ -70,6 +86,15 @@ interface Fn {
   called: boolean;
   id?: number;
   busy?: boolean;
+  /** lambda 를 만든 함수 — 그 변수도 보임 */
+  outer?: Fn | null;
+}
+interface ThreadInfo {
+  id: number;
+  on: Var;
+  /** 맡긴 값 → 함수 칸(시작할 때 옮김) */
+  args: { from: Var; to: Var }[];
+  daemon: boolean;
 }
 
 const INT: T = { k: 'int' };
@@ -169,6 +194,15 @@ function eachExpr(e: Expr | undefined, f: (e: Expr) => void): void {
     case 'idx':
       go(e.o);
       return go(e.i);
+    case 'slice':
+      for (const x of [e.o, e.a, e.b, e.c]) if (x) go(x);
+      return;
+    case 'comp':
+      for (const x of e.fors) {
+        go(x.it);
+        x.ifs.forEach(go);
+      }
+      return go(e.e);
     case 'cond':
       go(e.c);
       go(e.a);
@@ -230,6 +264,7 @@ function near(n: string, names: Iterable<string>): string | undefined {
 const bytes = (s: string): number => new TextEncoder().encode(s).length;
 
 class PyCompiler {
+  constructor(private opt: PyOptions = {}) {}
   errors: PyProblem[] = [];
   warnings: PyProblem[] = [];
   sensors: SensorKind[] = ['none', 'none', 'none', 'none'];
@@ -250,7 +285,7 @@ class PyCompiler {
   }
   private report(e: unknown): void {
     if (!(e instanceof PyError)) throw e;
-    if (!this.errors.some((x) => x.line === e.line && x.col === e.col)) this.errors.push({ line: e.line, col: e.col, end: e.end, text: e.message });
+    if (!this.errors.some((x) => x.line === e.line && x.col === e.col)) this.errors.push({ line: e.line, col: e.col, end: e.end, text: plainName(e.message) });
   }
   private warn(p: Pos, text: string): void {
     if (!this.warnings.some((x) => x.line === p.line && x.text === text)) this.warnings.push({ line: p.line, col: p.col, end: p.end, text });
@@ -258,8 +293,7 @@ class PyCompiler {
 
   // ── 이름 ─────────────────────────────
   private look(n: string): Info | undefined {
-    const f = this.fn;
-    if (f && !f.globals.has(n)) {
+    for (let f = this.fn; f && !f.globals.has(n); f = f.outer ?? null) {
       const v = f.vars.get(n);
       if (v) return v;
     }
@@ -283,7 +317,29 @@ class PyCompiler {
         if (t) i.t = t;
       } else this.globals.set(n, { n, t });
     };
-    const name = (key: string): T => (ENUMS[key] ? { k: 'enumcls', n: key } : /^math\.(pi|e)$/.test(key) ? FLOAT : key.includes('.') ? { k: 'api', n: key } : { k: 'cls', n: key });
+    const name = (key: string): T => (MEDIA[key] ? { k: 'media', n: key } : ENUMS[key] ? { k: 'enumcls', n: key } : /^math\.(pi|e)$/.test(key) ? FLOAT : key.includes('.') ? { k: 'api', n: key } : { k: 'cls', n: key });
+    // 식 안의 lambda · 한 줄 목록 변수
+    const inside = (es: Expr[], f: Fn | null) => {
+      for (const e of es)
+        eachExpr(e, (x) => {
+          if (x.t === 'name' && x.lam) addFn(x.lam, f);
+          if (x.t === 'comp') for (const c of x.fors) for (const n of targets(c.to)) f ? f.vars.set(n, { n }) : put(n);
+        });
+    };
+    const addFn = (s: FnDef, outer: Fn | null) => {
+      const fn: Fn = { def: s, ps: s.ps.map((p) => ({ n: p.n })), vars: new Map(), globals: new Set(), called: false, outer };
+      for (const p of fn.ps) fn.vars.set(p.n, p);
+      inside(s.ps.flatMap((p) => p.def ?? []), null);
+      for (const b of eachStmt(s.body)) if (b.t === 'global') b.ns.forEach((n) => (fn.globals.add(n), put(n)));
+      for (const b of eachStmt(s.body)) {
+        const ns = b.t === 'assign' ? b.to.flatMap(targets) : b.t === 'aug' || b.t === 'for' ? targets(b.to) : [];
+        for (const n of ns) if (!fn.globals.has(n) && !fn.vars.has(n)) fn.vars.set(n, { n });
+        if (b.t === 'def' || b.t === 'import' || b.t === 'from') this.safely(() => visit(b, fn));
+        inside(stmtExprs(b), fn);
+      }
+      this.fns.push(fn);
+      put(s.n, { k: 'fn', f: fn });
+    };
     const visit = (s: Stmt, f: Fn | null) => {
       if (s.t === 'import') {
         if (!MODULES[s.mod]) this.fail(s, this.noModule(s.mod));
@@ -308,19 +364,11 @@ class PyCompiler {
       } else if (s.t === 'def') {
         if (f) this.fail(s, L('함수 안에 또 함수를 만드는 것은 지원하지 않아요', 'Functions inside functions are not supported'));
         if (this.globals.get(s.n)?.t?.k === 'fn') this.fail(s, L(`함수 '${s.n}' 을(를) 두 번 만들었어요`, `Function '${s.n}' is defined twice`));
-        const fn: Fn = { def: s, ps: s.ps.map((p) => ({ n: p.n })), vars: new Map(), globals: new Set(), called: false };
-        for (const p of fn.ps) fn.vars.set(p.n, p);
-        for (const b of eachStmt(s.body)) if (b.t === 'global') b.ns.forEach((n) => (fn.globals.add(n), put(n)));
-        for (const b of eachStmt(s.body)) {
-          const ns = b.t === 'assign' ? b.to.flatMap(targets) : b.t === 'aug' || b.t === 'for' ? targets(b.to) : [];
-          for (const n of ns) if (!fn.globals.has(n) && !fn.vars.has(n)) fn.vars.set(n, { n });
-          if (b.t === 'def' || b.t === 'import' || b.t === 'from') this.safely(() => visit(b, fn));
-        }
-        this.fns.push(fn);
-        put(s.n, { k: 'fn', f: fn });
+        addFn(s, null);
       } else {
         const ns = s.t === 'assign' ? s.to.flatMap(targets) : s.t === 'aug' || s.t === 'for' ? targets(s.to) : [];
         for (const n of ns) put(n);
+        inside(stmtExprs(s), null);
       }
     };
     for (const s of eachStmt(ss)) this.safely(() => visit(s, null));
@@ -372,16 +420,11 @@ class PyCompiler {
   }
   private inferBody(ss: Stmt[]): void {
     for (const s of eachStmt(ss)) {
-      for (const e of stmtExprs(s)) eachExpr(e, (x) => x.t === 'call' && this.inferCall(x));
+      for (const e of stmtExprs(s)) eachExpr(e, (x) => (x.t === 'call' ? this.inferCall(x) : x.t === 'comp' && x.fors.forEach((c) => this.inferFor(c.to, c.it))));
       if (s.t === 'assign') for (const to of s.to) this.inferTo(to, s.e);
       else if (s.t === 'aug') this.give(s.to, this.binType(s.op, this.infer(s.to), this.infer(s.e), s.e), s);
       else if (s.t === 'for') {
-        if (this.isRange(s.it)) this.give(s.to, INT, s.to);
-        else if (s.it.t === 'list') for (const x of s.it.items) this.inferTo(s.to, x);
-        else {
-          const t = this.infer(s.it);
-          if (t?.k === 'list' && t.e) this.give(s.to, t.e, s.to);
-        }
+        this.inferFor(s.to, s.it);
       } else if (s.t === 'return' && this.fn) {
         const t = s.e ? this.infer(s.e) : undefined;
         const j = join(this.fn.ret, t);
@@ -394,6 +437,18 @@ class PyCompiler {
         }
       }
     }
+  }
+  private inferFor(to: Expr, it: Expr): void {
+    if (this.isRange(it)) this.give(to, INT, to);
+    else if (it.t === 'list') for (const x of it.items) this.inferTo(to, x);
+    else {
+      const t = this.infer(it);
+      if (t?.k === 'list' && t.e) this.give(to, t.e, to);
+    }
+  }
+  private use(f: Fn): void {
+    if (f.called) return;
+    f.called = this.changed = true;
   }
   private inferTo(to: Expr, e: Expr): void {
     if (to.t === 'list') {
@@ -425,11 +480,25 @@ class PyCompiler {
       return;
     }
     const t = this.infer(e.f);
-    if (t?.k !== 'fn') return;
-    if (!t.f.called) {
-      t.f.called = true;
-      this.changed = true;
+    if (t?.k === 'cls' && t.n === 'Thread') {
+      const b = this.bind('Thread', e, false);
+      const f = b?.target && this.infer(b.target);
+      if (f?.k !== 'fn') return;
+      this.use(f.f);
+      if (b!.args?.t === 'list') b!.args.items.forEach((a, k) => f.f.ps[k] && this.grow(f.f.ps[k], this.infer(a), a));
+      return;
     }
+    if (t?.k === 'api' && (t.n === 'builtin.sorted' || t.n === 'list.sort')) {
+      const b = this.bind(t.n, e, false);
+      const f = b?.key && this.infer(b.key);
+      const l = t.n === 'list.sort' ? this.infer((e.f as ExprOf<'attr'>).o) : b?.iterable && this.infer(b.iterable);
+      if (f?.k !== 'fn') return;
+      this.use(f.f);
+      if (l?.k === 'list' && l.e && f.f.ps[0]) this.grow(f.f.ps[0], l.e, e);
+      return;
+    }
+    if (t?.k !== 'fn') return;
+    this.use(t.f);
     const give = (i: Info | undefined, a: Expr) => {
       if (!i) return;
       this.grow(i, this.infer(a), a);
@@ -480,8 +549,14 @@ class PyCompiler {
         return join(this.infer(e.a), this.infer(e.b)) ?? undefined;
       case 'idx': {
         const t = this.infer(e.o);
-        return t?.k === 'list' ? (t.e ?? undefined) : undefined;
+        return t?.k === 'list' ? (t.e ?? undefined) : t?.k === 'str' ? STRT : undefined;
       }
+      case 'slice': {
+        const t = this.infer(e.o);
+        return t?.k === 'list' || t?.k === 'str' ? t : undefined;
+      }
+      case 'comp':
+        return { k: 'list', e: this.infer(e.e) ?? null };
       case 'attr':
         return this.attrType(e);
       case 'call':
@@ -491,6 +566,7 @@ class PyCompiler {
   private binType(op: string, a: T | undefined, b: T | undefined, r: Expr): T | undefined {
     if (!a || !b) return undefined;
     if (op === '*' && a.k === 'list') return a;
+    if (op === '+' && a.k === 'list' && b.k === 'list') return join(a, b) ?? undefined;
     if (op === '+' && a.k === 'str' && b.k === 'str') return STRT;
     if (!isNum(a) || !isNum(b)) return undefined;
     if (op === '/') return FLOAT;
@@ -500,6 +576,7 @@ class PyCompiler {
   private attrType(e: ExprOf<'attr'>): T | undefined {
     const t = this.infer(e.o);
     if (!t) return undefined;
+    if (t.k === 'media') return STRT;
     if (t.k === 'enumcls') {
       const v = ENUMS[t.n][e.n];
       if (v === undefined) return undefined;
@@ -546,6 +623,10 @@ class PyCompiler {
         for (const x of a) t = join(t, x) ?? t;
         return t;
       }
+      case 'builtin.sorted':
+        return a[0]?.k === 'list' ? a[0] : undefined;
+      case 'builtin.list':
+        return e.args[0] && this.isRange(e.args[0]) ? { k: 'list', e: INT } : a[0]?.k === 'list' ? a[0] : undefined;
       case 'list.pop': {
         const t = e.f.t === 'attr' ? this.infer(e.f.o) : undefined;
         return t?.k === 'list' ? (t.e ?? undefined) : undefined;
@@ -569,6 +650,12 @@ class PyCompiler {
     if (cls === 'EV3Brick') return { c: cls, id: cls };
     if (cls === 'StopWatch') return { c: cls, id: `sw${e.line}:${e.col}` };
     const site = `${e.line}:${e.col}`;
+    if (cls === 'Thread') {
+      if (e.args.length) return bad(e.args[0], L('Thread(target=함수이름) 처럼 target= 을 붙여 주세요', 'Write it as Thread(target=function_name)'));
+      const f = this.infer(b.target!);
+      if (f?.k !== 'fn') return bad(b.target!, L('target 에는 함수 이름만 적어요 — 뒤에 괄호 ( ) 를 붙이지 마세요', 'Give target just the function name, without parentheses ( )'));
+      return { c: cls, id: 'th' + site, fn: f.f };
+    }
     if (cls === 'DriveBase') {
       const l = b.left_motor && this.infer(b.left_motor);
       const r = b.right_motor && this.infer(b.right_motor);
@@ -647,6 +734,14 @@ class PyCompiler {
     let v = this.keep.get(key);
     if (!v) this.keep.set(key, (v = this.slot(ty, key)));
     return v;
+  }
+  /** 식이 있는 곳마다 하나씩 두는 자리(목록 만들기) — 동시에 도는 일은 서로 다른 자리 */
+  private ids = new Map<object, number>();
+  private ctx = 0;
+  private site(e: object, ty: Ty): Var {
+    let n = this.ids.get(e);
+    if (!n) this.ids.set(e, (n = this.ids.size + 1));
+    return this.state(`site${n}:${this.ctx}`, ty);
   }
   private ty(t: T): Ty {
     return t.k === 'float' ? 'f' : t.k === 'bool' ? 'b' : t.k === 'str' ? 's' : t.k === 'list' ? 'a' : 'w';
@@ -907,20 +1002,218 @@ class PyCompiler {
     const a = this.as(v.a, 'f');
     return typeof a === 'number' ? { c: a, k: 'f' } : a;
   }
-  private index(l: Arg, e: Expr): Arg {
+  private index(l: Arg, e: Expr, len?: Arg): Arg {
     const v = this.value(e);
-    if (v.t.k !== 'int' && v.t.k !== 'bool') this.fail(e, v.t.k === 'float' ? L('목록의 순번은 정수여야 해요 — int( ) 나 // 를 써 주세요', 'A list index must be a whole number — use int( ) or //') : L(`목록의 순번은 정수여야 해요 (${tname(v.t)})`, `A list index must be a whole number (got ${tname(v.t)})`));
+    if (v.t.k !== 'int' && v.t.k !== 'bool') this.fail(e, v.t.k === 'float' ? L('순번은 정수여야 해요 — int( ) 나 // 를 써 주세요', 'An index must be a whole number — use int( ) or //') : L(`순번은 정수여야 해요 (${tname(v.t)})`, `An index must be a whole number (got ${tname(v.t)})`));
     if (typeof v.a === 'number' && v.a >= 0) return v.a;
     const c = this.c;
     const i = this.tmp('w');
     this.move(this.as(v.a, 'w'), i);
     const ok = c.label();
     c.op('JR_GTEQ32', i, 0, { lab: ok });
-    const n = this.tmp('w');
-    c.op('ARRAY.SIZE', l, n);
-    c.op('ADD32', i, n, i);
+    if (!len) c.op('ARRAY.SIZE', l, (len = this.tmp('w')));
+    c.op('ADD32', i, len, i);
     c.mark(ok);
     return i;
+  }
+  /** 글자를 변수 자리에(글자 하나씩 읽으려고) + 길이 */
+  private strVar(a: Arg): [Var, Var] {
+    let v = a;
+    if (!isVar(v)) this.move(a, (v = this.tmp('s')));
+    const h = this.tmp('h');
+    this.c.op('STRINGS.GET_SIZE', v, h);
+    return [v as Var, this.as(h, 'w') as Var];
+  }
+  /** 글자[순번] — 없는 자리면 빈 글자 */
+  private letter(a: Arg, i: Expr): Val {
+    const c = this.c;
+    const [s, n] = this.strVar(this.guard(a, [i]));
+    const at = this.index(s, i, n);
+    const out = this.tmp('s');
+    const ch = this.tmp('b');
+    const end = c.label();
+    c.op('STRINGS.DUPLICATE', { str: '' }, out);
+    c.op('JR_LT32', at, 0, { lab: end });
+    c.op('JR_GTEQ32', at, n, { lab: end });
+    c.op('READ8', s, this.as(at, 'b'), ch);
+    c.op('WRITE8', ch, 0, out);
+    c.op('WRITE8', 0, 1, out);
+    c.mark(end);
+    return { a: out, t: STRT };
+  }
+  /** a[시작:끝:간격] */
+  private slice(e: ExprOf<'slice'>): Val {
+    const c = this.c;
+    const l = this.value(e.o);
+    const text = l.t.k === 'str';
+    if (!text && l.t.k !== 'list') this.fail(e.o, L(`자르기 [a:b] 는 목록 · 글자에만 쓸 수 있어요 (${tname(l.t)})`, `Slicing [a:b] works on lists and text only (got ${tname(l.t)})`));
+    let step = 1;
+    if (e.c) {
+      if (e.c.t !== 'num' || !e.c.int || !e.c.v) this.fail(e.c, L('자르기의 간격에는 0 이 아닌 정수를 바로 적어 주세요', 'Write a plain non-zero whole number for the slice step'));
+      step = (e.c as ExprOf<'num'>).v;
+    }
+    const later = [e.a, e.b].filter((x) => x !== undefined);
+    let src = l.a;
+    let n: Var;
+    if (text) [src, n] = this.strVar(this.guard(l.a, later));
+    else c.op('ARRAY.SIZE', src, (n = this.tmp('w')));
+    /** 순번을 0 ~ 개수 안으로 */
+    const bound = (x: Expr | undefined, def: 'lo' | 'hi'): Var => {
+      const v = this.tmp('w');
+      const lo = step > 0 ? 0 : -1;
+      if (!x || x.t === 'none') {
+        if (def === 'lo') c.op('MOVE32_32', lo, v);
+        else c.op('SUB32', n, step > 0 ? 0 : 1, v);
+        return v;
+      }
+      this.move(this.index(src, x, n), v);
+      const a = c.label();
+      const b = c.label();
+      c.op('JR_GTEQ32', v, 0, { lab: a });
+      c.op('MOVE32_32', lo, v);
+      c.mark(a);
+      c.op('JR_LT32', v, n, { lab: b });
+      c.op('SUB32', n, step > 0 ? 0 : 1, v);
+      c.mark(b);
+      return v;
+    };
+    const i = bound(e.a, step > 0 ? 'lo' : 'hi');
+    const end = bound(e.b, step > 0 ? 'hi' : 'lo');
+    const k = this.tmp('w');
+    const out = text ? this.tmp('s') : this.site(e, 'a');
+    const top = c.label();
+    const done = c.label();
+    c.op('MOVE32_32', 0, k);
+    if (!text) c.op('ARRAY.RESIZE', out, n);
+    c.mark(top);
+    c.op(step > 0 ? 'JR_GTEQ32' : 'JR_LTEQ32', i, end, { lab: done });
+    const x = this.tmp(text ? 'b' : 'f');
+    if (text) {
+      c.op('READ8', src, this.as(i, 'b'), x);
+      c.op('WRITE8', x, this.as(k, 'b'), out);
+    } else {
+      c.op('ARRAY_READ', src, i, x);
+      c.op('ARRAY_WRITE', out, k, x);
+    }
+    c.op('ADD32', i, step, i);
+    c.op('ADD32', k, 1, k);
+    c.op('JR', { lab: top });
+    c.mark(done);
+    if (text) c.op('WRITE8', 0, this.as(k, 'b'), out);
+    else c.op('ARRAY.RESIZE', out, k);
+    return { a: out, t: l.t };
+  }
+  private push(l: Var, x: Arg): void {
+    const n = this.tmp('w');
+    const m = this.tmp('w');
+    this.c.op('ARRAY.SIZE', l, n);
+    this.c.op('ADD32', n, 1, m);
+    this.c.op('ARRAY.RESIZE', l, m);
+    this.c.op('ARRAY_WRITE', l, n, x);
+  }
+  /** range( ) 의 처음 · 끝 · 간격 */
+  private rangeOf(it: ExprOf<'call'>, i: Var, hi: Var): number {
+    const a = it.args;
+    if (it.kw.length || !a.length || a.length > 3) this.fail(it, L('range( ) 에는 숫자를 1 ~ 3개 넣어 주세요', 'range( ) takes 1 to 3 numbers'));
+    for (const x of a) {
+      const t = this.infer(x);
+      if (t?.k === 'float') this.fail(x, L('range( ) 에는 정수만 넣을 수 있어요 — int( ) 로 바꿔 주세요', 'range( ) needs whole numbers — use int( )'));
+    }
+    const vs = this.nums(a, 'w');
+    const step = vs[2] ?? 1;
+    if (typeof step !== 'number') this.fail(a[2], L('range( ) 의 간격에는 숫자를 바로 적어 주세요', 'Write a plain number for the range( ) step'));
+    if (step === 0) this.fail(a[2], L('range( ) 의 간격은 0 이 될 수 없어요', 'The range( ) step cannot be 0'));
+    this.move(vs.length > 1 ? vs[0] : 0, i);
+    this.move(vs.length > 1 ? vs[1] : vs[0], hi);
+    return step as number;
+  }
+  /** 하나씩 꺼내 f — 한 줄 목록 · list(range( )) */
+  private iterate(it: Expr, f: (x: Val, next: Label) => void): void {
+    const c = this.c;
+    const i = this.tmp('w');
+    const n = this.tmp('w');
+    const top = c.label();
+    const next = c.label();
+    const end = c.label();
+    if (this.isRange(it)) {
+      const step = this.rangeOf(it, i, n);
+      c.mark(top);
+      c.op(step > 0 ? 'JR_GTEQ32' : 'JR_LTEQ32', i, n, { lab: end });
+      f({ a: i, t: INT }, next);
+      c.mark(next);
+      c.op('ADD32', i, step, i);
+    } else {
+      const l = this.listValue(it, this.value(it));
+      c.op('MOVE32_32', 0, i);
+      c.mark(top);
+      c.op('ARRAY.SIZE', l.a, n);
+      c.op('JR_GTEQ32', i, n, { lab: end });
+      f(this.read(l, i), next);
+      c.mark(next);
+      c.op('ADD32', i, 1, i);
+    }
+    c.op('JR', { lab: top });
+    c.mark(end);
+  }
+  /** [식 for x in 목록 if 조건] */
+  private comp(e: ExprOf<'comp'>): Val {
+    const out = this.site(e, 'a');
+    this.c.op('ARRAY.RESIZE', out, 0);
+    const go = (fors: CompFor[]): void => {
+      if (!fors.length) return this.push(out, this.cell(this.value(e.e), e.e));
+      const [x, ...rest] = fors;
+      this.iterate(x.it, (v, next) => {
+        this.setTo(x.to, v, x.to);
+        for (const i of x.ifs) this.jump(i, false, next);
+        go(rest);
+      });
+    };
+    go(e.fors);
+    return { a: out, t: this.infer(e)! };
+  }
+  /** 작은 것부터(reverse 면 큰 것부터) — 같은 값은 원래 차례 그대로 */
+  private sort(l: Val, b: Record<string, Expr | undefined>, p: Pos): void {
+    const c = this.c;
+    if (l.t.k !== 'list') return;
+    if (b.reverse && b.reverse.t !== 'bool') this.fail(b.reverse, L('reverse 에는 True 나 False 를 바로 적어 주세요', 'Write True or False for reverse'));
+    const down = b.reverse?.t === 'bool' && b.reverse.v;
+    let key: Fn | undefined;
+    if (b.key) {
+      const k = this.infer(b.key);
+      if (k?.k !== 'fn') this.fail(b.key, L('key 에는 함수 이름이나 lambda 를 넣어 주세요', 'Give key a function name or a lambda'));
+      key = (k as Extract<T, { k: 'fn' }>).f;
+      if (key.ps.length !== 1) this.fail(b.key, L('key 함수는 값 하나를 받아야 해요', 'The key function must take one value'));
+      if (!isNum(key.ret)) this.fail(b.key, L('key 함수는 숫자를 돌려줘야 해요', 'The key function must return a number'));
+    }
+    const rank = (x: Val): Arg => (key ? this.as(this.run(key, [this.conv(x, key.ps[0].t ?? x.t, p)]).a, 'f') : this.as(x.a, 'f'));
+    const [n, i, j, m] = ['w', 'w', 'w', 'w'].map((t) => this.tmp(t as Ty));
+    const [x, kx] = [this.tmp('f'), this.tmp('f')];
+    const top = c.label();
+    const end = c.label();
+    const back = c.label();
+    const put = c.label();
+    c.op('ARRAY.SIZE', l.a, n);
+    c.op('MOVE32_32', 1, i);
+    c.mark(top);
+    c.op('JR_GTEQ32', i, n, { lab: end });
+    c.op('ARRAY_READ', l.a, i, x);
+    this.move(rank(this.read(l, i)), kx);
+    c.op('SUB32', i, 1, j);
+    c.mark(back);
+    c.op('ADD32', j, 1, m);
+    c.op('JR_LT32', j, 0, { lab: put });
+    c.op(down ? 'JR_GTEQF' : 'JR_LTEQF', rank(this.read(l, j)), kx, { lab: put });
+    const y = this.tmp('f');
+    c.op('ARRAY_READ', l.a, j, y);
+    c.op('ADD32', j, 1, m);
+    c.op('ARRAY_WRITE', l.a, m, y);
+    c.op('SUB32', j, 1, j);
+    c.op('JR', { lab: back });
+    c.mark(put);
+    c.op('ARRAY_WRITE', l.a, m, x);
+    c.op('ADD32', i, 1, i);
+    c.op('JR', { lab: top });
+    c.mark(end);
   }
   private listValue(e: Expr, v: Val): Val {
     if (v.t.k !== 'list') this.fail(e, L(`여기에는 목록이 와야 하는데 ${tname(v.t)} 이(가) 왔어요`, `Expected a list here but got ${tname(v.t)}`));
@@ -1032,14 +1325,18 @@ class PyCompiler {
       }
       case 'idx': {
         const l = this.value(e.o);
-        if (l.t.k === 'str') this.fail(e, L('글자에서 한 글자 꺼내기는 아직 지원하지 않아요', 'Taking one character from text is not supported yet'));
+        if (l.t.k === 'str') return this.letter(l.a, e.i);
         this.listValue(e.o, l);
         return this.read(l, this.index(l.a, e.i));
       }
+      case 'slice':
+        return this.slice(e);
+      case 'comp':
+        return this.comp(e);
       case 'list': {
         const t = this.infer(e)!;
         // 이 자리의 목록 하나를 다시 씀(변수에 넣을 때 복사되므로 안전)
-        const l = this.state(`list${e.line}:${e.col}:${this.objs.length}`, 'a');
+        const l = this.site(e, 'a');
         const vals = e.items.map((x) => x);
         if (vals.every((x) => x.t === 'num' || x.t === 'bool')) {
           c.op('ARRAY.RESIZE', l, vals.length);
@@ -1062,7 +1359,7 @@ class PyCompiler {
     if (e.l.t !== 'list' || e.l.items.length !== 1) this.fail(e, L('목록 곱하기는 [0] * 10 처럼 값이 하나인 목록만 돼요', 'Only one-item lists can be repeated, like [0] * 10'));
     const x = this.guard(this.cell(this.value(e.l.items[0]), e.l), [e.r]);
     const n = this.num(e.r, 'w');
-    const l = this.state(`list${e.line}:${e.col}`, 'a');
+    const l = this.site(e, 'a');
     this.c.op('ARRAY.RESIZE', l, n);
     this.c.op('ARRAY.FILL', l, x);
     return { a: l, t: this.infer(e.l)! };
@@ -1226,7 +1523,15 @@ class PyCompiler {
     if (!isNum(l.t) || !isNum(r.t)) {
       if (op === '+' && (l.t.k === 'str' || r.t.k === 'str')) this.fail(p, L("글자와 숫자는 + 로 이을 수 없어요 — str( ) 로 바꾸거나 f'…{값}' 을 쓰세요", "Cannot add text and a number — use str( ) or f'…{value}'"));
       if (op === '%' && l.t.k === 'str') this.fail(p, L("글자 끼워 넣기는 f'…{값}' 을 써 주세요", "Use f'…{value}' to put values into text"));
-      if (op === '+' && l.t.k === 'list') this.fail(p, L('목록 더하기는 지원하지 않아요 — append( ) 를 써 주세요', 'Adding lists is not supported — use append( )'));
+      if (op === '+' && l.t.k === 'list' && r.t.k === 'list') {
+        const t = join(l.t, r.t);
+        if (!t) this.fail(p, L('담긴 값의 종류가 다른 목록은 더할 수 없어요', 'Cannot add lists that hold different kinds of values'));
+        const out = this.site(p, 'a');
+        c.op('ARRAY.COPY', l.a, out);
+        this.each(r, (x) => this.push(out, this.cell(x, p)));
+        return { a: out, t: t! };
+      }
+      if (op === '+' && l.t.k === 'list') this.fail(p, L("목록에는 목록만 더할 수 있어요 — 값 하나는 append( ) 나 + [값]", "Only a list can be added to a list — use append( ) or + [value] for one item"));
       this.fail(p, L(`${tname(l.t)} 와(과) ${tname(r.t)} 은(는) '${op}' 로 계산할 수 없어요`, `Cannot use '${op}' with ${tname(l.t)} and ${tname(r.t)}`));
     }
     const x = l.a;
@@ -1324,6 +1629,7 @@ class PyCompiler {
   private attr(e: ExprOf<'attr'>): Val {
     const t = this.infer(e);
     const o = this.value(e.o);
+    if (o.t.k === 'media') return { a: this.media(MEDIA[o.t.n], e.n, e), t: STRT };
     if (!t) {
       const ot = o.t;
       const list =
@@ -1331,7 +1637,7 @@ class PyCompiler {
         : ot.k === 'mod' ? Object.keys(MODULES[ot.n])
         : ot.k === 'obj' && ot.o.c === 'EV3Brick' ? Object.keys(BRICK_PARTS)
         : ot.k === 'obj' ? Object.keys(API).filter((k) => k.startsWith(ot.o.c + '.')).map((k) => k.slice(ot.o.c.length + 1))
-        : ot.k === 'list' ? ['append', 'pop', 'clear'] : [];
+        : ot.k === 'list' ? ['append', 'pop', 'clear', 'sort'] : [];
       const h = near(e.n, list);
       const who = ot.k === 'obj' ? ot.o.c : tname(ot);
       this.fail(e, L(`${who} 에는 '${e.n}' 이(가) 없거나 아직 지원하지 않아요`, `${who} has no '${e.n}', or it is not supported yet`) + (h ? L(` — 혹시 '${h}' 인가요?`, ` — did you mean '${h}'?`) : list.length ? L(` — 쓸 수 있는 것: ${list.join(', ')}`, ` — available: ${list.join(', ')}`) : ''));
@@ -1379,6 +1685,11 @@ class PyCompiler {
       const a = this.conv(v, t, s!);
       return this.guard(a, slots.slice(i + 1) as Expr[]);
     });
+    return this.run(f, vals);
+  }
+  /** 칸에 값을 넣고 부름(null = 모터처럼 이름만인 것) */
+  private run(f: Fn, vals: (Arg | null)[]): Val {
+    if (f.busy) this.fail(f.def, L(`함수 '${f.def.n}' 이(가) 자기 자신을 다시 불러요`, `Function '${f.def.n}' calls itself`));
     if (!f.id) this.emitFn(f);
     vals.forEach((a, i) => {
       if (a === null) return;
@@ -1408,13 +1719,63 @@ class PyCompiler {
     f.busy = false;
     Object.assign(this, keep);
   }
+  /** Thread 를 쓰는 글인가 */
+  private multi = false;
+  private threads = new Map<string, ThreadInfo>();
+  /**
+   * 동시에 도는 일. 변수 자리가 정해져 있으므로, 그 일이 부르는 함수는 모두 따로 한 벌 더 만들어
+   * 본문이나 다른 일과 값이 섞이지 않게 한다(global 변수 · 목록은 함께 씀).
+   */
+  private thread(o: ObjInfo, b: Record<string, Expr | undefined>, e: ExprOf<'call'>): void {
+    const f = o.fn!;
+    const n = f.def.n;
+    if (b.daemon && b.daemon.t !== 'bool') this.fail(b.daemon, L('daemon 에는 True 나 False 를 바로 적어 주세요', 'Write True or False for daemon'));
+    if (b.args && b.args.t !== 'list') this.fail(b.args, L('args 에는 (1, 2) 처럼 묶어 넣어 주세요 — 하나면 (1,)', 'Give args as a tuple like (1, 2), or (1,) for one value'));
+    const given = b.args?.t === 'list' ? b.args.items : [];
+    if (given.length > f.ps.length) this.fail(b.args!, L(`'${n}' 함수에 넣은 값이 너무 많아요 (${f.ps.length}개까지)`, `Too many values for '${n}' (it takes ${f.ps.length})`));
+    let th = this.threads.get(o.id);
+    if (!th) {
+      const code = new Code();
+      this.objs.push({ kind: 'thread', code, locals: 0 });
+      th = { id: this.objs.length, on: this.slot('b'), args: [], daemon: b.daemon?.t === 'bool' && b.daemon.v };
+      this.threads.set(o.id, th);
+      const was = this.fns.map((x) => ({ x, id: x.id, retV: x.retV, busy: x.busy, vs: [...x.vars.values()].map((v) => [v, v.v] as const) }));
+      const keep = { c: this.c, fn: this.fn, loops: this.loops, free: this.free, used: this.used, ctx: this.ctx };
+      for (const w of was) {
+        Object.assign(w.x, { id: undefined, retV: undefined, busy: false });
+        for (const [v] of w.vs) v.v = undefined;
+      }
+      Object.assign(this, { c: code, fn: null, loops: [], free: new Map(), used: [], ctx: this.objs.length });
+      this.emitFn(f);
+      code.op('CALL', f.id!);
+      code.op('MOVE8_8', 0, th.on);
+      code.op('OBJECT_END');
+      for (const p of f.ps) if (p.t && this.store(p.t)) th.args.push({ from: this.slot(p.t.k === 'list' ? 'h' : this.ty(p.t)), to: this.varOf(p) });
+      for (const w of was) {
+        Object.assign(w.x, { id: w.id, retV: w.retV, busy: w.busy });
+        for (const [v, at] of w.vs) v.v = at;
+      }
+      Object.assign(this, keep);
+    }
+    let k = 0;
+    f.ps.forEach((p, i) => {
+      const x = given[i] ?? f.def.ps[i].def;
+      if (!x) this.fail(e, L(`'${n}' 함수에 '${p.n}' 값이 빠졌어요 — args=( ) 에 넣어 주세요`, `'${n}' is missing a value for '${p.n}' — put it in args=( )`));
+      const v = this.value(x);
+      if (!p.t || !this.store(p.t)) return;
+      const to = th.args[k++].from;
+      const a = this.conv(v, p.t, x);
+      if (p.t.k === 'list') this.c.op('MOVE16_16', a, to);
+      else this.move(a, to);
+    });
+  }
   /** 여러 곳에서 부르는 작은 일 — 한 번만 만들어 둠 */
   private helpers = new Map<string, number>();
-  private helper(name: string, make: () => void): number {
+  private helper(name: string, text: boolean, make: () => void): number {
     let id = this.helpers.get(name);
     if (id) return id;
     const code = new Code();
-    this.objs.push({ kind: 'sub', code, locals: 0, params: [] });
+    this.objs.push({ kind: 'sub', code, locals: text ? STR : 0, params: text ? [{ dir: 'in', ty: 's', size: STR }] : [] });
     id = this.objs.length;
     this.helpers.set(name, id);
     const c = this.c;
@@ -1454,6 +1815,8 @@ class PyCompiler {
       c.op('MOVEF_F', 40, this.state(o.id + 'sp', 'f'));
       c.op('MOVEF_F', 30, this.state(o.id + 'tp', 'f'));
       this.driveReset(o);
+    } else if (o.c === 'Thread') {
+      this.thread(o, b, e);
     } else if (o.c === 'StopWatch') {
       c.op('TIMER_READ', this.state(o.id + 't0', 'w'));
       c.op('MOVE32_32', 0, this.state(o.id + 'acc', 'w'));
@@ -1578,12 +1941,14 @@ class PyCompiler {
     } else this.printLine(s);
   }
   private printLine(s: Arg): void {
-    const buf = this.state('print', 's');
     const row = this.state('row', 'w');
-    this.c.op('STRINGS.DUPLICATE', s, buf);
+    // 동시에 도는 일이 있으면 글을 파라미터로 — 펌웨어가 앞 부르기가 끝날 때까지 기다려 줘서 줄이 섞이지 않음
+    const multi = this.multi;
+    const buf: Var = multi ? { g: false, off: 0, ty: 's', size: STR } : this.state('print', 's');
+    if (!multi) this.c.op('STRINGS.DUPLICATE', s, buf);
     this.c.op(
       'CALL',
-      this.helper('print', () => {
+      this.helper('print', multi, () => {
         const c = this.c;
         const y = this.slot('w');
         const yh = this.slot('h');
@@ -1599,6 +1964,7 @@ class PyCompiler {
         c.op('UI_DRAW.UPDATE');
         c.op('ADD32', row, 1, row);
       }),
+      ...(multi ? [s] : []),
     );
   }
   private ascii(a: Arg, p: Pos): void {
@@ -1614,6 +1980,29 @@ class PyCompiler {
     this.c.op('CP_NEQ32', v.a, ENUMS.Color.WHITE, b);
     return b;
   }
+  /** 함께 보낼 소리 · 그림 */
+  files: PyMedia[] = [];
+  private media(kind: 'rsf' | 'rgf', name: string, p: Pos, maybe = false): Arg {
+    if (!/^[A-Za-z0-9 _\-()]{1,28}$/.test(name)) this.fail(p, L('소리 · 그림 이름은 영어 · 숫자로 28자까지예요 — 파일 이름을 영어로 바꿔 주세요', 'Sound and image names can use up to 28 English letters and digits'));
+    const had = this.files.find((x) => x.kind === kind && x.name === name);
+    if (!had) this.files.push({ kind, name, line: p.line, maybe });
+    else if (!maybe) had.maybe = false;
+    return { str: name };
+  }
+  /** 소리 · 그림 이름 칸 */
+  private mediaArg(kind: 'rsf' | 'rgf', e: Expr): Arg {
+    if (e.t === 'str') return this.media(kind, e.v.replace(/\.(rsf|rgf)$/i, ''), e);
+    if (e.t === 'attr') {
+      const c = this.infer(e.o);
+      if (c?.k === 'media' && MEDIA[c.n] !== kind) this.fail(e, kind === 'rsf' ? L('소리는 SoundFile 에서 골라 주세요', 'Choose sounds from SoundFile') : L('그림은 ImageFile 에서 골라 주세요', 'Choose images from ImageFile'));
+    }
+    const v = this.value(e);
+    if (v.t.k !== 'str') this.fail(e, L(`파일 이름(글자)이 와야 해요 (${tname(v.t)})`, `Expected a file name in quotes (got ${tname(v.t)})`));
+    // 변수로 넘긴 이름 — 글에 적힌 글자 가운데 보관함에 있는 것을 모두 보냄
+    if (e.t !== 'attr') for (const x of this.texts) if (/^[A-Za-z0-9 _\-()]{1,28}$/.test(x.v)) this.media(kind, x.v, x, true);
+    return v.a;
+  }
+  private texts: ExprOf<'str'>[] = [];
   private wait(ms: Arg): void {
     const t = this.tmp('w');
     this.c.op('TIMER_WAIT', ms, t);
@@ -1863,7 +2252,27 @@ class PyCompiler {
         c.op('UI_DRAW.UPDATE');
         return;
       }
+      case 'Screen.load_image':
+      case 'Screen.draw_image': {
+        const load = fn === 'load_image';
+        let [x, y]: Arg[] = load ? [0, 0] : this.nums([b.x!, b.y!], 'h');
+        const s = this.mediaArg('rgf', b.source!);
+        if (load) {
+          // 크기를 알면 가운데에
+          const f = typeof s === 'object' && 'str' in s ? this.opt.media?.('rgf', s.str) : undefined;
+          if (f) [x, y] = [Math.max(0, (178 - f[0]) >> 1), Math.max(0, (128 - f[1]) >> 1)];
+          c.op('UI_DRAW.FILLWINDOW', 0, 0, 0);
+          c.op('MOVE32_32', 0, this.state('row', 'w'));
+        }
+        c.op('UI_DRAW.BMPFILE', 1, x, y, s);
+        c.op('UI_DRAW.UPDATE');
+        return;
+      }
       // 소리
+      case 'Speaker.play_file':
+        c.op('SOUND.PLAY', this.volume(), this.mediaArg('rsf', b.file!));
+        c.op('SOUND_READY');
+        return;
       case 'Speaker.beep': {
         const fr = b.frequency ? this.guard(this.num(b.frequency, 'h'), b.duration ? [b.duration] : []) : 500;
         const ms = b.duration ? this.num(b.duration, 'h') : 100;
@@ -1957,6 +2366,27 @@ class PyCompiler {
         }
         return;
       }
+      // 동시 실행
+      case 'Thread.start': {
+        // 이미 도는 중이면 그대로 둠
+        const th = this.threads.get(o!.id);
+        if (!th) return;
+        const skip = c.label();
+        c.op('JR_TRUE', th.on, { lab: skip });
+        c.op('OBJECT_WAIT', th.id);
+        c.op('MOVE8_8', 1, th.on);
+        for (const a of th.args) c.op(a.to.ty === 'a' ? 'MOVE16_16' : { b: 'MOVE8_8', h: 'MOVE16_16', w: 'MOVE32_32', f: 'MOVEF_F', s: 'STRINGS.DUPLICATE' }[a.to.ty as 'b'], a.from, a.to);
+        c.op('OBJECT_START', th.id);
+        c.mark(skip);
+        return;
+      }
+      case 'Thread.join': {
+        const th = this.threads.get(o!.id);
+        if (th) c.op('OBJECT_WAIT', th.id);
+        return;
+      }
+      case 'Thread.is_alive':
+        return this.threads.get(o!.id)?.on ?? 0;
       // 무작위
       case 'random.randint': {
         const [x, y] = this.nums([b.a!, b.b!], 'h');
@@ -2066,16 +2496,28 @@ class PyCompiler {
         } else this.fail(b.x!, L(`${tname(v.t)} 의 길이는 잴 수 없어요`, `${tname(v.t)} has no length`));
         return t;
       }
+      case 'builtin.list': {
+        const x = b.x!;
+        const out = this.site(e, 'a');
+        if (this.isRange(x)) {
+          c.op('ARRAY.RESIZE', out, 0);
+          this.iterate(x, (v) => this.push(out, this.cell(v, x)));
+        } else c.op('ARRAY.COPY', this.listValue(x, this.value(x)).a, out);
+        return out;
+      }
+      case 'builtin.sorted': {
+        const l = this.listValue(b.iterable!, this.value(b.iterable!));
+        const out = this.site(e, 'a');
+        c.op('ARRAY.COPY', l.a, out);
+        this.sort({ a: out, t: l.t }, b, e);
+        return out;
+      }
       // 목록
+      case 'list.sort':
+        return this.sort(this.value((e.f as ExprOf<'attr'>).o), b, e);
       case 'list.append': {
         const l = this.value((e.f as ExprOf<'attr'>).o);
-        const x = this.cell(this.value(b.x!), b.x!);
-        const n = this.tmp('w');
-        const m = this.tmp('w');
-        c.op('ARRAY.SIZE', l.a, n);
-        c.op('ADD32', n, 1, m);
-        c.op('ARRAY.RESIZE', l.a, m);
-        c.op('ARRAY_WRITE', l.a, n, x);
+        this.push(l.a as Var, this.cell(this.value(b.x!), b.x!));
         return;
       }
       case 'list.pop': {
@@ -2315,23 +2757,12 @@ class PyCompiler {
     const next = c.label();
     const end = c.label();
     if (this.isRange(s.it)) {
-      const a = s.it.args;
-      if (s.it.kw.length || !a.length || a.length > 3) this.fail(s.it, L('range( ) 에는 숫자를 1 ~ 3개 넣어 주세요', 'range( ) takes 1 to 3 numbers'));
-      for (const x of a) {
-        const t = this.infer(x);
-        if (t?.k === 'float') this.fail(x, L('range( ) 에는 정수만 넣을 수 있어요 — int( ) 로 바꿔 주세요', 'range( ) needs whole numbers — use int( )'));
-      }
-      const vs = this.nums(a, 'w');
-      const step = vs[2] ?? 1;
-      if (typeof step !== 'number') this.fail(a[2], L('range( ) 의 간격에는 숫자를 바로 적어 주세요', 'Write a plain number for the range( ) step'));
-      if (step === 0) this.fail(a[2], L('range( ) 의 간격은 0 이 될 수 없어요', 'The range( ) step cannot be 0'));
       const i = this.slot('w');
       const hi = this.slot('w');
-      this.move(vs.length > 1 ? vs[0] : 0, i);
-      this.move(vs.length > 1 ? vs[1] : vs[0], hi);
+      const step = this.rangeOf(s.it, i, hi);
       this.release();
       c.mark(top);
-      c.op((step as number) > 0 ? 'JR_GTEQ32' : 'JR_LTEQ32', i, hi, { lab: end });
+      c.op(step > 0 ? 'JR_GTEQ32' : 'JR_LTEQ32', i, hi, { lab: end });
       this.setTo(s.to, { a: i, t: INT }, s);
       this.release();
       this.loop(s.body, end, next);
@@ -2382,10 +2813,17 @@ class PyCompiler {
     c.mark(end);
   }
 
+  /** 글 안의 모든 글자(소리 · 그림 이름 후보) */
+  private gather(ss: Stmt[]): void {
+    for (const s of eachStmt(ss)) {
+      if (s.t === 'def') this.gather(s.body);
+      for (const e of stmtExprs(s)) eachExpr(e, (x) => x.t === 'str' && this.texts.push(x));
+    }
+  }
   compile(src: string): PyResult {
     const done = (rbf?: Uint8Array): PyResult => {
       const by = (a: PyProblem, b: PyProblem) => a.line - b.line || a.col - b.col;
-      return { rbf, errors: this.errors.sort(by), warnings: this.warnings.sort(by), sensors: this.sensors };
+      return { rbf, errors: this.errors.sort(by), warnings: this.warnings.sort(by), sensors: this.sensors, media: this.files };
     };
     let ast: Stmt[];
     try {
@@ -2394,15 +2832,21 @@ class PyCompiler {
       this.report(e);
       return done();
     }
+    this.gather(ast);
     this.collect(ast);
     if (this.errors.length) return done();
     this.inferAll(ast);
+    this.multi = [...this.globals.values()].some((i) => (i.t?.k === 'cls' && i.t.n === 'Thread') || (i.t?.k === 'mod' && i.t.n === 'threading'));
     const main: ObjDef = { kind: 'thread', code: this.c, locals: 0 };
     this.objs.push(main);
     this.body(ast);
-    for (const f of this.fns) if (!f.called) this.warn(f.def, L(`함수 '${f.def.n}' 을(를) 부르는 곳이 없어요 — 실행 파일에 넣지 않았어요`, `Function '${f.def.n}' is never called, so it is left out`));
+    for (const f of this.fns) if (!f.called && !f.def.n.startsWith('lambda#')) this.warn(f.def, L(`함수 '${f.def.n}' 을(를) 부르는 곳이 없어요 — 실행 파일에 넣지 않았어요`, `Function '${f.def.n}' is never called, so it is left out`));
+    // 동시에 도는 일이 다 끝나기를 기다림(서로를 시작할 수 있어 두 번 봄)
+    const ths = [...this.threads.values()];
+    for (let i = 0; i < Math.min(2, ths.length); i++) for (const t of ths) if (!t.daemon) this.c.op('OBJECT_WAIT', t.id);
     // Pybricks 처럼 프로그램이 끝나면 모터를 멈춤
     if (this.usesMotor) this.c.op('OUTPUT_STOP', 0, 15, 0);
+    if (ths.some((t) => t.daemon)) this.c.op('PROGRAM_STOP', -1);
     this.c.op('OBJECT_END');
     if (this.errors.length) return done();
     try {
@@ -2418,6 +2862,6 @@ class PyCompiler {
   }
 }
 
-export function compilePython(src: string): PyResult {
-  return new PyCompiler().compile(src);
+export function compilePython(src: string, opt?: PyOptions): PyResult {
+  return new PyCompiler(opt).compile(src);
 }

@@ -96,6 +96,59 @@ for name in ['up', 'down']:
 for v in [1.5, 2.5, 4.0]:
     print(v * 2)
 `,
+  '자르기 · 더하기': `a = [5, 1, 4, 2, 3]
+print(a[1:3], a[:2], a[2:], a[:], a[-2:], a[:-1], a[::2], a[::-1], a[4:0:-2], a[3:1], a[1:99], a[-99:2], a[9:], a[-9:-7])
+a = a[1:]
+print(a, len(a[1:3]), sum(a[:2]), a[1:][0:2][1])
+b = a + [9, 8]
+b += [1.5]
+print(len(b), b[-1], max(b) > 8)
+i = 1
+j = -1
+print(a[i:j], (a + a)[2:5])
+s = 'hello ev3'
+print(s[0], s[-1], s[1:4], s[:5], s[6:], s[::-1], s[i:j], 'abc'[2], s[20:])
+w = ''
+for k in range(len(s)):
+    if s[k] != 'l':
+        w += s[k]
+print(w)
+`,
+  '한 줄 목록': `print([x * x for x in range(5)], [x for x in range(10) if x % 2 if x > 3])
+a = [3, 1, 2]
+x = 100
+b = [x + 1 for x in a]
+print(b, x)
+print([i * 10 + j for i in range(3) for j in range(i)], sum(x * 2 for x in a), max([abs(v) for v in [-5, 3]]))
+def twice(n):
+    return n * 2
+def f(l, k):
+    x = 1
+    r = [twice(x) + k for x in l if x != 2]
+    return r[0] + r[1] + x
+print(f(a, 5), any(v > 2 for v in a), any([v > 5 for v in a]))
+c = [[p for p in range(q + 1)][-1] for q in range(3)]
+print(c, list(range(2, 6)), list(a))
+a = [v for v in a if v > 1]
+print(a, [True for _ in a])
+for v in [k + 0.5 for k in a]:
+    print(v)
+`,
+  'lambda · 정렬': `double = lambda x: x * 2
+add = lambda a, b=10: a + b
+print(double(4), add(1), add(1, 2), (lambda: 7)())
+a = [5, -1, 4, -2, 3]
+print(sorted(a), sorted(a, reverse=True), a)
+print(sorted(a, key=lambda v: abs(v)))
+a.sort()
+print(a)
+a.sort(key=lambda v: v % 3, reverse=True)
+print(a)
+def near(l, target):
+    return sorted(l, key=lambda v: abs(v - target))
+print(near(a, 4), near(a, -1), sorted([2.5, 1.5]), sorted([]+[1]))
+print(sorted([3, 1, 2])[0], [double(v) for v in sorted(a)[:2]])
+`,
   '목록': `a = [3, 1, 2]
 a.append(10)
 a[0] = 7
@@ -379,6 +432,65 @@ print(w.time())
     expect(a('SOUND.TONE')[2][1]).toBe(440);
     expect(a('UI_WRITE.LED')).toEqual([[2], [0]]);
   });
+  it('동시 실행 — 같은 함수를 함께 불러도 값이 섞이지 않고 줄도 온전함', () => {
+    const T = 'from threading import Thread\n' + HEAD;
+    const o = out(T + `total = 0
+def sq(n):
+    wait(3)
+    return n * n
+def work(name, k):
+    global total
+    for i in range(5):
+        v = sq(i + k)
+        total += v
+        print(name, i, sq(i + k))
+        wait(5)
+a = Thread(target=work, args=('a', 1))
+b = Thread(target=work, args=('b', 10))
+a.start()
+b.start()
+work('m', 100)
+a.join()
+b.join()
+print(a.is_alive(), total)
+`);
+    const want = ([['a', 1], ['b', 10], ['m', 100]] as const).flatMap(([n, k]) => [0, 1, 2, 3, 4].map((i) => `${n} ${i} ${(i + k) ** 2}`));
+    expect(o.length).toBe(16);
+    expect([...o.slice(0, 15)].sort()).toEqual([...want].sort());
+    expect(o[15]).toBe('False ' + (1 + 4 + 9 + 16 + 25 + 100 + 121 + 144 + 169 + 196 + 10000 + 10201 + 10404 + 10609 + 10816));
+  });
+  it('동시 실행 — 본문이 먼저 끝나면 기다리고, 다시 시작 · daemon 도 됨', () => {
+    const T = 'from threading import Thread\n' + HEAD;
+    const m = vm(T + `def go():\n    wait(500)\n    print('end')\nm = Motor(Port.A)\nm.run(100)\nThread(target=go).start()\n`).hw;
+    const i = (n: string) => m.findIndex((x) => x.name === n);
+    expect(i('UI_DRAW.TEXT')).toBeLessThan(i('OUTPUT_STOP'));
+    expect(out(T + `def go():\n    print('x')\nt = Thread(target=go)\nfor i in range(3):\n    t.start()\n    t.join()\n`)).toEqual(['x', 'x', 'x']);
+    const r = compilePython(T + `def go():\n    while True:\n        wait(10)\nThread(target=go, daemon=True).start()\nprint('bye')\n`);
+    expect(r.errors).toEqual([]);
+    const v = new Vm(r.rbf!);
+    v.run(1e5);
+    expect(v.stopped).toBe(true);
+  });
+  it('소리 · 그림 — 파일 목록 · 가운데 놓기 · 변수로 넘긴 이름', () => {
+    const M = 'from pybricks.media.ev3dev import SoundFile, ImageFile\n' + HEAD;
+    const src = M + `ev3.speaker.set_volume(30)
+ev3.speaker.play_file(SoundFile.HELLO)
+ev3.speaker.play_file('Good job.rsf')
+ev3.screen.load_image(ImageFile.SMILE)
+ev3.screen.draw_image(5, 6, 'Dot')
+for f in ['One', 'Two']:
+    ev3.screen.load_image(f)
+`;
+    const r = compilePython(src, { media: (_, n) => (n === 'SMILE' ? new Uint8Array([78, 28]) : undefined) });
+    expect(r.errors).toEqual([]);
+    const key = (x: { kind: string; name: string }) => x.name + '.' + x.kind;
+    expect(r.media.filter((x) => !x.maybe).map(key)).toEqual(['HELLO.rsf', 'Good job.rsf', 'SMILE.rgf', 'Dot.rgf']);
+    expect(r.media.filter((x) => x.maybe).map(key)).toEqual(expect.arrayContaining(['One.rgf', 'Two.rgf']));
+    const v = new Vm(r.rbf!);
+    v.run();
+    expect(v.hw.filter((x) => x.name === 'SOUND.PLAY').map((x) => x.args)).toEqual([[30, 'HELLO'], [30, 'Good job']]);
+    expect(v.hw.filter((x) => x.name === 'UI_DRAW.BMPFILE').map((x) => x.args)).toEqual([[1, 50, 50, 'SMILE'], [1, 5, 6, 'Dot'], [1, 0, 0, 'One'], [1, 0, 0, 'Two']]);
+  });
   it('펌웨어 코드로 다시 풀림 · 첫 오브젝트가 본문', () => {
     const r = compilePython(HEAD + `def f(x):\n    print(x)\nf(1)\n`);
     const img = disasm(r.rbf!);
@@ -409,6 +521,13 @@ describe('잘못 알려 주기', () => {
     ['range 실수', `for i in range(2.5):\n    pass\n`, /정수/],
     ['없는 모듈', `import numpy\n`, /numpy/],
     ['return 밖', `return 1\n`, /def/],
+    ['자르기 간격', `a = [1]\ni = 2\nprint(a[::i])\n`, /간격/],
+    ['자른 자리에 넣기', `a = [1]\na[0:1] = [2]\n`, /^2: .*자른/],
+    ['글자 목록', `a = [str(x) for x in range(3)]\n`, /^1: .*글자/],
+    ['Thread 괄호', HEAD + `from threading import Thread\ndef f():\n    pass\nThread(target=f()).start()\n`, /괄호/],
+    ['Thread 값 빠짐', HEAD + `from threading import Thread\ndef f(x):\n    print(x)\nThread(target=f).start()\n`, /'x'/],
+    ['그림 자리에 소리', HEAD + `from pybricks.media.ev3dev import SoundFile\nev3.screen.load_image(SoundFile.A)\n`, /ImageFile/],
+    ['lambda 안의 모르는 이름', `f = lambda x: x + zz\nprint(f(1))\n`, /^1: .*'zz'/],
     ['숫자 되풀이', `for i in 10:\n    pass\n`, /range/],
   ];
   for (const [n, src, re] of cases) {

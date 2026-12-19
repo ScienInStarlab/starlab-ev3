@@ -23,6 +23,8 @@ export interface Obj {
   start: number;
   /** SUBCALL 파라미터 꼴 */
   params: number[];
+  /** 글 파라미터 길이(그 밖은 0) */
+  sizes: number[];
   code: Ins[];
 }
 
@@ -144,6 +146,7 @@ export function disasm(img: Uint8Array): Image {
       sub: dv.getUint16(h + 6, true) === 1 && dv.getUint16(h + 4, true) === 0,
       locals: dv.getUint32(h + 8, true),
       params: [],
+      sizes: [],
       code: [],
     });
   }
@@ -156,7 +159,7 @@ export function disasm(img: Uint8Array): Image {
       for (let j = 0; j < cnt; j++) {
         const t = img[p++];
         o.params.push(t);
-        if ((t & 0x0f) === 4) p++;
+        o.sizes.push((t & 0x0f) === 4 ? img[p++] : 0);
       }
     }
     while (p < end) {

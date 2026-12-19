@@ -10,6 +10,7 @@ import { EditorView, hoverTooltip, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { L } from '../i18n';
 import type { Brick } from '../protocol/brick';
+import { mediaCached, mediaList } from '../media/library';
 import { brickSafe, sendAndRun } from '../protocol/upload';
 import { VirtualBrick } from '../sim/virtual-brick';
 import type { Support } from '../support';
@@ -18,9 +19,11 @@ import type { TransportKind } from '../transport/types';
 import { connFailBox, NOT_PICKED_RE } from '../ui/conn-fail';
 import { brick, connect, onBrick } from '../ui/connection';
 import { h, put } from '../ui/dom';
-import { API, BUILTINS, ENUMS, MODULES } from './api';
+import { importButton, importGuide, mediaPicker } from '../ui/media-picker';
+import { API, BUILTINS, ENUMS, MEDIA, MODULES } from './api';
 import { compilePython, type PyProblem, type PyResult } from './compile';
 import { GUIDE, type GuideItem, insertItem, itemFor, searchGuide } from './guide';
+import { findMedia, resolveMedia, type Resolved } from './media';
 import './python.css';
 
 const KEY = 'ev3-python';
@@ -94,6 +97,8 @@ export function complete(c: CompletionContext): CompletionResult | null {
     const kind = kindsIn(src).get(dot[1]);
     const from = c.pos - dot[3].length;
     const cls = dot[2] ? PARTS[dot[2]] : (kind ?? (MODULES[dot[1]] && !dot[1].includes('.') ? dot[1] : ''));
+    if (MEDIA[dot[1]])
+      return { from, options: mediaCached().filter((x) => x.kind === MEDIA[dot[1]]).map((x) => x.file.replace(/\.\w+$/, '').replace(/ /g, '_').toUpperCase()).filter((n) => /^[A-Z]\w*$/.test(n)).map((label) => ({ label, type: 'constant' })) };
     if (ENUMS[dot[1]]) return { from, options: Object.keys(ENUMS[dot[1]]).map((label) => ({ label, type: 'constant' })) };
     if (cls === 'EV3Brick') return { from, options: Object.keys(PARTS).map((label) => ({ label, type: 'property' })) };
     const ks = Object.keys(API).filter((k) => k.startsWith(cls + '.'));
@@ -104,7 +109,7 @@ export function complete(c: CompletionContext): CompletionResult | null {
   const names = new Set([...src.matchAll(/(?<![\w.'"])[A-Za-z_]\w*/g)].filter((m) => m.index !== w?.from).map((m) => m[0]));
   const options: Completion[] = [];
   for (const m of Object.keys(MODULES))
-    if (m.startsWith('pybricks'))
+    if (m.startsWith('pybricks') || m === 'threading')
       for (const [n, k] of Object.entries(MODULES[m])) {
         names.delete(n);
         options.push(API[k] ? callOption(k, n) : { label: n, type: 'enum' });
@@ -113,7 +118,7 @@ export function complete(c: CompletionContext): CompletionResult | null {
     names.delete(b);
     options.push(callOption('builtin.' + b, b));
   }
-  for (const k of ['if', 'elif', 'else', 'while', 'for', 'in', 'def', 'return', 'break', 'continue', 'and', 'or', 'not', 'True', 'False', 'None', 'import', 'from', 'global', 'pass']) {
+  for (const k of ['if', 'elif', 'else', 'while', 'for', 'in', 'def', 'return', 'break', 'continue', 'and', 'or', 'not', 'True', 'False', 'None', 'import', 'from', 'global', 'pass', 'lambda']) {
     names.delete(k);
     options.push({ label: k, type: 'keyword' });
   }
@@ -185,11 +190,20 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
     tabR.setAttribute('aria-pressed', String(t === 'run'));
   }
   function card(i: GuideItem): HTMLElement {
+    const pickBox = h('div', { class: 'py-pick', hidden: true });
+    const kind = i.media;
+    const choose = kind && h('button', { type: 'button', class: 'btn btn-sm btn-ghost', 'aria-expanded': 'false', title: L('이 컴퓨터의 EV3 Lab 에 있는 것에서 골라 넣기', 'Choose from the files in EV3 Lab on this computer'), onclick: () => {
+      pickBox.hidden = !pickBox.hidden;
+      choose!.setAttribute('aria-expanded', String(!pickBox.hidden));
+      if (pickBox.hidden) return put(pickBox);
+      put(pickBox, mediaPicker(kind, '', { projectFiles: () => [], pick: (n) => insert({ ...i, code: i.code.replace(/"[^"]*"/, JSON.stringify(n)) }) }));
+    } }, kind === 'rsf' ? L('🔊 소리 고르기', '🔊 Pick a sound') : L('🖼 그림 고르기', '🖼 Pick an image'));
     return h('article', { class: 'py-item' },
       h('h4', {}, i.sig),
       h('p', {}, i.text),
       h('pre', {}, i.code),
       h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('커서 자리에 넣기 — 필요한 준비 줄도 함께 들어가요', 'Insert at the cursor, with any setup lines it needs'), onclick: () => insert(i) }, L('＋ 코드 넣기', '＋ Insert code')),
+      choose ?? null, pickBox,
     );
   }
   function drawGuide() {
@@ -219,7 +233,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   const errBox = h('div', { class: 'py-errs' });
   let last: { src: string; res: PyResult } | null = null;
   const check = (src: string): PyResult => {
-    if (last?.src !== src) last = { src, res: compilePython(src) };
+    if (last?.src !== src) last = { src, res: compilePython(src, { media: findMedia }) };
     return last.res;
   };
   const diag = linter((v): Diagnostic[] => {
@@ -269,6 +283,8 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   const title = () => name.value.trim() || 'main';
 
   let keepT: number | undefined;
+  // 보관함을 읽어 두면 그림 크기를 알 수 있음(가운데 놓기)
+  void mediaList().then(() => (last = null));
   function keep(now = false) {
     clearTimeout(keepT);
     const f = () => {
@@ -394,7 +410,21 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   }
   async function go(run: boolean) {
     if (busy) return;
-    const res = check(text());
+    let res = check(text());
+    let md: Resolved = { files: new Map(), missing: [] };
+    if (res.rbf && res.media.length) {
+      busy = true;
+      refresh();
+      try {
+        md = await resolveMedia(res.media);
+      } finally {
+        busy = false;
+        refresh();
+      }
+      if (!el.isConnected) return;
+      last = null; // 새로 들어온 그림의 크기로 다시
+      res = check(text());
+    }
     problems = res.errors;
     drawErrs();
     if (!res.rbf) {
@@ -402,13 +432,19 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
       if (res.errors[0]) jump(res.errors[0]);
       return;
     }
-    const warns = res.warnings.length ? h('ul', { class: 'errs warn-list' }, ...res.warnings.map((w) => h('li', {}, L(`${w.line}줄 `, `Line ${w.line} `) + w.text))) : null;
+    const notes = [
+      ...res.warnings,
+      ...md.missing.map((m) => ({ line: m.line, text: m.kind === 'rsf' ? L(`소리 '${m.name}' 을(를) 찾지 못했어요 — 그 소리는 나오지 않아요.`, `Sound '${m.name}' was not found, so it will not play.`) : L(`그림 '${m.name}' 을(를) 찾지 못했어요 — 그 그림은 나오지 않아요.`, `Image '${m.name}' was not found, so it will not show.`) })),
+    ].sort((a, b) => a.line - b.line);
+    const warns = notes.length ? h('div', {},
+      h('ul', { class: 'errs warn-list' }, ...notes.map((w) => h('li', {}, L(`${w.line}줄 `, `Line ${w.line} `) + w.text))),
+      md.missing.length ? h('div', { class: 'py-import' }, importButton(() => void go(run), 'btn btn-sm btn-ghost'), importGuide()) : null) : null;
     vb?.stop();
     vb = null;
     tab('run');
     const b = brick();
     if (!b) {
-      if (run) virtual(res, warns);
+      if (run) virtual(res, warns, md.files);
       else {
         say(L('브릭이 연결되지 않았어요', 'No brick connected'), 'err');
         put(runBox, h('h3', {}, L('브릭을 연결하세요', 'Connect a brick')), h('p', { class: 'muted' }, L('다운로드는 EV3 브릭에 프로그램을 보내 두는 일이라 브릭이 있어야 해요.', 'Download stores the program on the EV3 brick, so a brick must be connected.')), connectRow());
@@ -421,7 +457,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
     try {
       const n = brickSafe(title());
       const folder = `../prjs/${n}/`;
-      await sendAndRun(b, { folder, rbfPath: `${folder}${n}.rbf`, rbf: res.rbf, files: [], missing: [] }, (s) => say(s.k === 'send' ? L('보내는 중…', 'Sending…') : s.k === 'stop' ? L('브릭 준비 중…', 'Preparing the brick…') : L('실행 시작…', 'Starting…'), 'busy'), run);
+      await sendAndRun(b, { folder, rbfPath: `${folder}${n}.rbf`, rbf: res.rbf, files: [...md.files].map(([n, bytes]) => ({ path: folder + n, bytes })), missing: [] }, (s) => say(s.k === 'send' ? L('보내는 중…', 'Sending…') : s.k === 'stop' ? L('브릭 준비 중…', 'Preparing the brick…') : L('실행 시작…', 'Starting…'), 'busy'), run);
       say(run ? L('브릭에서 실행 중', 'Running on the brick') : L('다운로드 완료', 'Downloaded'), 'ok');
       put(runBox,
         h('h3', {}, run ? L('브릭에서 실행 중이에요', 'Running on the brick') : L('다운로드했어요', 'Downloaded')),
@@ -437,10 +473,10 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
       refresh();
     }
   }
-  function virtual(res: PyResult, warns: HTMLElement | null) {
+  function virtual(res: PyResult, warns: HTMLElement | null, files: Map<string, Uint8Array>) {
     const v = new VirtualBrick({
       rbf: res.rbf!,
-      files: new Map(),
+      files,
       sensors: res.sensors,
       onEnd: (why, msg) => {
         if (vb !== v) return;
@@ -450,7 +486,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
       },
     });
     vb = v;
-    put(runBox, h('h3', {}, L('가상 브릭', 'Virtual brick')), h('p', { class: 'muted' }, L('EV3 가 연결되지 않아 가상 브릭에서 돌려요. 센서 값은 아래에서 바꿔요.', 'No EV3 is connected, so it runs on a virtual brick. Change sensor values below.')), v.el, warns, connectRow());
+    put(runBox, h('h3', {}, L('가상 브릭', 'Virtual brick')), h('p', { class: 'muted' }, L('EV3 가 연결되지 않아 가상 브릭에서 돌려요. 센서 값은 아래에서 바꿔요.', 'No EV3 is connected, so it runs on a virtual brick. Change sensor values below.')), warns, v.el, connectRow());
     v.start();
     say(L('가상 브릭에서 실행 중', 'Running on the virtual brick'), 'ok');
   }

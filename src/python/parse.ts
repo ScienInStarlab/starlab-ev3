@@ -25,7 +25,8 @@ export type Expr = Pos &
     | { t: 'fstr'; parts: (string | { e: Expr; spec: string })[] }
     | { t: 'bool'; v: boolean }
     | { t: 'none' }
-    | { t: 'name'; n: string }
+    /** lam — lambda 식이 있던 자리(이름은 지어 붙임) */
+    | { t: 'name'; n: string; lam?: FnDef }
     | { t: 'list'; items: Expr[]; tuple: boolean }
     | { t: 'neg'; e: Expr }
     | { t: 'not'; e: Expr }
@@ -35,8 +36,16 @@ export type Expr = Pos &
     | { t: 'call'; f: Expr; args: Expr[]; kw: { n: string; e: Expr }[] }
     | { t: 'attr'; o: Expr; n: string }
     | { t: 'idx'; o: Expr; i: Expr }
+    | { t: 'slice'; o: Expr; a?: Expr; b?: Expr; c?: Expr }
+    /** [e for to in it if …] — to 의 이름은 겹치지 않게 x#3 꼴로 바꿔 둠 */
+    | { t: 'comp'; e: Expr; fors: CompFor[] }
     | { t: 'cond'; c: Expr; a: Expr; b: Expr }
   );
+export interface CompFor {
+  to: Expr;
+  it: Expr;
+  ifs: Expr[];
+}
 export type ExprOf<T extends Expr['t']> = Extract<Expr, { t: T }>;
 
 export interface Param {
@@ -191,7 +200,6 @@ const NOT_YET: Record<string, [string, string]> = {
   try: ['try / except 는 지원하지 않아요', 'try / except is not supported'],
   raise: ['raise 는 지원하지 않아요', 'raise is not supported'],
   with: ['with 는 지원하지 않아요', 'with is not supported'],
-  lambda: ['lambda 는 지원하지 않아요 — def 로 함수를 만들어 주세요', 'lambda is not supported — define a function with def'],
   del: ['del 은 지원하지 않아요', 'del is not supported'],
   assert: ['assert 는 지원하지 않아요', 'assert is not supported'],
   yield: ['yield 는 지원하지 않아요', 'yield is not supported'],
@@ -199,6 +207,25 @@ const NOT_YET: Record<string, [string, string]> = {
   await: ['await 는 지원하지 않아요', 'await is not supported'],
   nonlocal: ['nonlocal 은 지원하지 않아요', 'nonlocal is not supported'],
 };
+
+/** 지어 붙인 이름의 번호(x#1 · lambda#2) — 화면에 보일 때는 # 뒤를 뗌 */
+let made = 0;
+export const plainName = (s: string): string => s.replace(/#\d+/g, '');
+/** 식 안의 이름 바꾸기 */
+function rename(e: unknown, from: Map<string, string>): void {
+  if (Array.isArray(e)) return e.forEach((x) => rename(x, from));
+  if (!e || typeof e !== 'object') return;
+  const o = e as Record<string, unknown>;
+  if (o.t === 'name' && from.has(o.n as string)) o.n = from.get(o.n as string)!;
+  if (o.t === 'def') {
+    // lambda 의 자기 칸은 그대로
+    const own = new Set((o.ps as Param[]).map((p) => p.n));
+    (o.ps as Param[]).forEach((p) => rename(p.def, from));
+    from = new Map([...from].filter(([k]) => !own.has(k)));
+    return rename(o.body, from);
+  }
+  for (const k of Object.keys(o)) if (typeof o[k] === 'object') rename(o[k], from);
+}
 
 const PREC: Record<string, number> = { '|': 1, '^': 2, '&': 3, '<<': 4, '>>': 4, '+': 5, '-': 5, '*': 6, '/': 6, '//': 6, '%': 6, '@': 6 };
 
@@ -407,7 +434,8 @@ class Parser {
     return s;
   }
   asTarget(e: Expr): Expr {
-    if (e.t === 'name' || e.t === 'idx') return e;
+    if ((e.t === 'name' && !e.lam) || e.t === 'idx') return e;
+    if (e.t === 'slice') throw new PyError(e.line, e.col, L('자른 자리에 값을 넣는 것은 지원하지 않아요 — 순번으로 하나씩 넣어 주세요', 'Assigning to a slice is not supported — set items one by one'), e.end);
     if (e.t === 'list') {
       e.items.forEach((x) => this.asTarget(x));
       return e;
@@ -439,13 +467,52 @@ class Parser {
   }
   expr(): Expr {
     const s = this.p;
-    if (s.k === 'name' && s.v === 'lambda') this.fail(L(NOT_YET.lambda[0], NOT_YET.lambda[1]));
+    if (this.eat('lambda')) return this.lambda(s);
     const a = this.or();
     if (!this.eat('if')) return a;
     const c = this.or();
     this.need('else');
     const b = this.expr();
     return { t: 'cond', c, a, b, ...this.pos(s) };
+  }
+  lambda(s: Tok): Expr {
+    const ps: Param[] = [];
+    while (!this.is(':')) {
+      if (this.is('*') || this.is('**')) this.fail(L('*args · **kwargs 는 지원하지 않아요', '*args / **kwargs are not supported'));
+      const t = this.ident();
+      if (ps.some((x) => x.n === t.v)) this.fail(L(`'${t.v}' 이(가) 두 번 있어요`, `'${t.v}' appears twice`), t);
+      const def = this.eat('=') ? this.expr() : undefined;
+      if (!def && ps.some((x) => x.def)) this.fail(L('기본값이 있는 칸 뒤에는 기본값이 없는 칸을 둘 수 없어요', 'A parameter without a default cannot follow one with a default'), t);
+      ps.push({ n: t.v, def });
+      if (!this.eat(',')) break;
+    }
+    this.need(':');
+    const e = this.expr();
+    const p = this.pos(s);
+    const n = 'lambda#' + ++made;
+    return { t: 'name', n, lam: { t: 'def', n, ps, body: [{ t: 'return', e, line: e.line, col: e.col, end: e.end }], ...p }, ...p };
+  }
+  /** 값 뒤의 for … in … if … 를 읽어 한 줄 목록으로 */
+  comp(e: Expr, s: Tok): Expr {
+    const fors: CompFor[] = [];
+    const from = new Map<string, string>();
+    while (this.eat('for')) {
+      const to = this.target();
+      this.need('in');
+      const it = this.or();
+      rename(it, from); // 앞 for 의 변수는 쓸 수 있음
+      for (const x of to.t === 'list' ? to.items : [to]) {
+        const name = x as ExprOf<'name'>;
+        from.set(name.n, `${name.n}#${++made}`);
+      }
+      rename(to, from);
+      const ifs: Expr[] = [];
+      while (this.eat('if')) ifs.push(this.or());
+      rename(ifs, from);
+      fors.push({ to, it, ifs });
+    }
+    rename(e, from);
+    return { t: 'comp', e, fors, ...this.pos(s) };
   }
   or(): Expr {
     const s = this.p;
@@ -528,18 +595,26 @@ class Parser {
             kw.push({ n: t.v, e: this.expr() });
           } else {
             if (kw.length) this.fail(L('이름을 붙인 값(a=1) 뒤에는 이름 없는 값을 둘 수 없어요', 'A positional value cannot follow a named one (a=1)'));
-            args.push(this.expr());
+            const x = this.expr();
+            args.push(this.is('for') ? this.comp(x, t) : x);
           }
           if (!this.eat(',')) break;
         }
         this.need(')');
         e = { t: 'call', f: e, args, kw, ...this.pos(s) };
       } else if (this.eat('[')) {
-        if (this.is(':')) this.fail(SLICE());
-        const i = this.expr();
-        if (this.is(':')) this.fail(SLICE());
+        const part = () => (this.is(':') || this.is(']') ? undefined : this.expr());
+        const a = part();
+        if (this.eat(':')) {
+          const b = part();
+          const c = this.eat(':') ? part() : undefined;
+          this.need(']');
+          e = { t: 'slice', o: e, a, b, c, ...this.pos(s) };
+          continue;
+        }
+        if (!a) this.fail(L('[ ] 안에 순번을 적어 주세요', 'Write an index inside [ ]'));
         this.need(']');
-        e = { t: 'idx', o: e, i, ...this.pos(s) };
+        e = { t: 'idx', o: e, i: a!, ...this.pos(s) };
       } else return e;
     }
   }
@@ -580,7 +655,11 @@ class Parser {
       let comma = false;
       while (!this.is(close)) {
         items.push(this.expr());
-        if (this.is('for')) this.fail(L('[… for … in …] 은 아직 지원하지 않아요 — for 문과 append 를 써 주세요', 'Comprehensions are not supported yet — use a for loop with append'));
+        if (this.is('for') && items.length === 1 && !comma) {
+          const c = this.comp(items[0], s);
+          this.need(close);
+          return c;
+        }
         if (!this.eat(',')) break;
         comma = true;
       }
@@ -593,7 +672,6 @@ class Parser {
     this.fail(L(`'${s.v}' 자리에 값이 있어야 해요`, `Expected a value instead of '${s.v}'`), s);
   }
 }
-const SLICE = () => L('목록 · 글자 자르기([a:b])는 아직 지원하지 않아요', 'Slicing ([a:b]) is not supported yet');
 
 /** f'…{식:꼴}…' 나누기 */
 function fparts(t: Tok): (string | { e: Expr; spec: string })[] {
@@ -653,5 +731,6 @@ function relocate(e: unknown, p: Pos): void {
 }
 
 export function parsePython(src: string): Stmt[] {
+  made = 0;
   return new Parser(tokenize(src)).file();
 }
