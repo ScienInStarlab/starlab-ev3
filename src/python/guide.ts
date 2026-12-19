@@ -390,9 +390,16 @@ export const GUIDE: GuideGroup[] = [
       {
         sig: L('def 이름(값):', 'def name(value):'),
         keys: [],
-        text: L('자주 쓰는 일을 묶어 이름을 붙여요(내 블록과 같음). return 으로 값 하나를 돌려줘요. 자기 자신을 다시 부르는 함수는 EV3 에서 안 돼요.', 'Gives a name to steps you use often, like a My Block. return gives back one value. A function cannot call itself on the EV3.'),
+        text: L('자주 쓰는 일을 묶어 이름을 붙여요(내 블록과 같음). return 으로 값 하나를 돌려줘요.', 'Gives a name to steps you use often, like a My Block. return gives back one value.'),
         code: 'def double(x):\n    return x * 2\n\nprint(double(21))',
         tags: '함수 내블록 마이블록',
+      },
+      {
+        sig: L('재귀 — 자기를 다시 부르기', 'Recursion: a function that calls itself'),
+        keys: [],
+        text: L('함수가 자기 자신을 다시 불러요. 멈추는 조건(if)을 꼭 넣어요. 너무 깊어지면 화면에 RecursionError 가 나오고 프로그램이 멈춰요. while 이나 for 보다 느려요.', 'A function that calls itself. Always include a condition that stops it. If it goes too deep, the screen shows RecursionError and the program stops. It is slower than while or for.'),
+        code: 'def fact(n):\n    if n <= 1:\n        return 1\n    return n * fact(n - 1)\n\nprint(fact(5))',
+        tags: '재귀 함수 되부르기 recursion 팩토리얼 하노이 피보나치',
       },
       {
         sig: 'lambda x: …',

@@ -124,9 +124,27 @@ interface Fn {
   /** 만들 때(def 를 지날 때) 셈해 둔 기본값 */
   dv?: (Info | undefined)[];
   own?: Own;
+  /** 자기 자신을 다시 부름(재귀) */
+  rec?: boolean;
+  deep?: Deep;
   /** 메서드 — 이 객체의, 이 class 에 적힌 */
   inst?: Inst;
   cls?: Cls;
+}
+/**
+ * 재귀 — 펌웨어는 함수마다 변수 자리가 하나뿐이라, 다시 부르기 전에 살아 있는 값을 쌓아 두고
+ * 함수 처음으로 뛰었다가 끝나면 되돌린다. 목록은 손잡이만 쌓고 깊이마다 새 배열을 씀.
+ */
+interface Deep {
+  top: Label;
+  exit: Label;
+  /** 어느 자리에서 다시 불렀나(0 = 밖에서) */
+  cur: Var;
+  /** 이 함수가 쓰는 자리 */
+  mine: Set<Var>;
+  /** 다시 부를 때 넘길 값 */
+  next: (Var | undefined)[];
+  calls: { go: Label; back: Label; live: Var[] }[];
 }
 /** 메서드를 객체마다 만들 때 붙는 것 */
 interface Own {
@@ -746,6 +764,7 @@ class PyCompiler {
       if (l?.k === 'list' && l.e && f.f.ps[0]) this.grow(f.f.ps[0], l.e, e);
       return;
     }
+    if (t?.k === 'fn' && this.at(t.f, e) === this.fn) this.fn.rec = true;
     const f = t?.k === 'fn' ? this.at(t.f, e) : t?.k === 'class' ? this.initOf(this.instance(t.c, e)) : undefined;
     if (!f) return;
     this.use(f);
@@ -1028,14 +1047,21 @@ class PyCompiler {
   }
   /** 계속 쓰는 자리 */
   private slot(ty: Ty, name?: string): Var {
+    const v = this.place(ty, name);
+    this.mine?.add(v);
+    return v;
+  }
+  private place(ty: Ty, name?: string): Var {
     const v = this.G.alloc(ty, ty === 's' ? STR : undefined, name);
     if (ty === 'a') this.init.op('ARRAY.CREATEF', 0, v);
     return v;
   }
+  /** 지금 만드는 재귀 함수가 쓰는 자리 */
+  private mine: Set<Var> | undefined;
   private keep = new Map<string, Var>();
   private state(key: string, ty: Ty): Var {
     let v = this.keep.get(key);
-    if (!v) this.keep.set(key, (v = this.slot(ty, key)));
+    if (!v) this.keep.set(key, (v = key.startsWith('site') ? this.slot(ty, key) : this.place(ty, key)));
     return v;
   }
   /** 식이 있는 곳마다 하나씩 두는 자리(목록 만들기) — 동시에 도는 일은 서로 다른 자리 */
@@ -1056,7 +1082,7 @@ class PyCompiler {
     return t.k in BASIC || isArr(t);
   }
   private varOf(i: Info): Var {
-    if (!i.v) i.v = i.alias ? this.G.alloc('a', undefined, i.n) : this.slot(this.ty(i.t!), i.n);
+    if (!i.v) i.v = i.alias ? this.G.alloc('a', undefined, i.n) : this.place(this.ty(i.t!), i.n);
     return i.v;
   }
 
@@ -1165,6 +1191,7 @@ class PyCompiler {
   }
   private numText(a: Arg, float: boolean): Arg {
     const c = this.c;
+    if (typeof a === 'number' && !float && Number.isInteger(a)) return { str: String(a) };
     if (typeof a === 'number') {
       const s = String(Number(Math.fround(a).toFixed(4)));
       return { str: float && Number.isInteger(Number(s)) ? s + '.0' : s };
@@ -1172,7 +1199,19 @@ class PyCompiler {
     const f = this.as(a, 'f');
     const t = this.tmp('s');
     c.op('STRINGS.VALUE_TO_STRING', f, -62, float ? 4 : 2, t);
-    if (!float) return t;
+    if (!float) {
+      // 실수로는 정확히 못 나타내는 큰 정수
+      if (isVar(a) && a.ty === 'w') {
+        const big = c.label();
+        const ok = c.label();
+        c.op('JR_GT32', a, 1 << 24, { lab: big });
+        c.op('JR_GTEQ32', a, -(1 << 24), { lab: ok });
+        c.mark(big);
+        c.op('STRINGS.NUMBER_FORMATTED', a, { str: '%d' }, 16, t);
+        c.mark(ok);
+      }
+      return t;
+    }
     // 파이썬처럼 3.0 은 '3.0'
     const fl = this.tmp('f');
     const r = this.tmp('f');
@@ -2441,6 +2480,7 @@ class PyCompiler {
     if (f.t.k === 'fn') return this.callFn(this.at(f.t.f, e), e);
     if (f.t.k === 'cls') {
       const o = this.make(f.t.n, e, true)!;
+      if (f.t.n === 'Thread' || f.t.n === 'StopWatch') this.noNew(e);
       this.construct(o, e);
       return { a: 0, t: { k: 'obj', o } };
     }
@@ -2449,8 +2489,12 @@ class PyCompiler {
     const a = this.callApi(key, e);
     return { a: a ?? 0, t: this.callType(e) ?? NONE };
   }
+  private noNew(e: Pos): void {
+    if (this.fn?.rec) this.fail(e, L(`자기를 다시 부르는 함수(${this.fn.def.n}) 안에서는 객체를 만들 수 없어요 — 함수 밖에서 만들어 주세요`, `Objects cannot be created inside a recursive function (${this.fn.def.n}) — create them outside`));
+  }
   /** 객체 만들기 — class 변수를 물려받은 칸을 처음 값으로 두고 __init__ */
   private create(cls: Cls, e: ExprOf<'call'>): Val {
+    this.noNew(e);
     const o = this.instance(cls, e);
     if (!o) return this.fail(e, L(`'${cls.def.n}' 을(를) 만들 수 없어요`, `Cannot create '${cls.def.n}'`));
     for (const [n, i] of o.inst!.fields) {
@@ -2464,7 +2508,9 @@ class PyCompiler {
   }
   private callFn(f: Fn, e: ExprOf<'call'>): Val {
     const n = f.def.n;
-    if (f.busy) this.fail(e, L(`함수 '${n}' 이(가) 자기 자신을 다시 불러요 — EV3 에서는 안 돼요. while 이나 for 로 바꿔 주세요`, `Function '${n}' calls itself — this does not work on the EV3. Use while or for instead`));
+    if (f.busy && !(f.deep && f === this.fn)) this.fail(e, L(`함수 '${n}' 이(가) 다른 함수를 거쳐 자기 자신을 다시 불러요 — 자기 안에서 바로 부르는 재귀만 돼요`, `Function '${n}' calls itself through another function — only direct recursion works`));
+    if (f.busy && !f.ret && this.hasReturn(f)) this.fail(e, L(`함수 '${n}' 에 멈추는 조건이 없어요 — 자기를 부르지 않고 값을 돌려주는 return 이 있어야 해요 (예: if n == 0: return 0)`, `Function '${n}' never stops — it needs a return that does not call itself (for example, if n == 0: return 0)`));
+    const mark = this.used.length;
     const slots: (Expr | undefined)[] = f.ps.map(() => undefined);
     if (e.args.length > f.ps.length) this.fail(e.args[f.ps.length], L(`'${n}' 함수에 넣은 값이 너무 많아요 (${f.ps.length}개까지)`, `Too many values for '${n}' (it takes ${f.ps.length})`));
     e.args.forEach((a, i) => (slots[i] = a));
@@ -2490,7 +2536,7 @@ class PyCompiler {
       const a = this.conv(v, t, s!);
       return this.guard(a, slots.slice(i + 1) as Expr[]);
     });
-    return this.run(f, vals);
+    return this.run(f, vals, mark);
   }
   /** 기본값은 파이썬처럼 함수를 만드는 때의 값 — 바로 적은 값이 아니면 셈해 둠 */
   private defaults(d: FnDef): void {
@@ -2501,10 +2547,12 @@ class PyCompiler {
       if (!p.def || fixed(p.def) || !t || !this.store(t) || isArr(t)) return;
       const to = ((f.dv ??= [])[i] ??= { n: p.n, t });
       this.move(this.conv(this.value(p.def), t, p.def), this.varOf(to));
+      this.mine?.add(this.varOf(to));
     });
   }
   /** 칸에 값을 넣고 부름(null = 모터처럼 이름만인 것) */
-  private run(f: Fn, vals: (Arg | null)[]): Val {
+  private run(f: Fn, vals: (Arg | null)[], mark = this.used.length): Val {
+    if (f.deep && f.busy && f === this.fn) return this.again(f, f.deep, vals, mark);
     if (f.busy) this.fail(f.def, L(`함수 '${f.def.n}' 이(가) 자기 자신을 다시 불러요`, `Function '${f.def.n}' calls itself`));
     if (!f.id) this.emitFn(f);
     vals.forEach((a, i) => {
@@ -2519,17 +2567,158 @@ class PyCompiler {
     this.move(f.retV, out);
     return { a: out, t: f.ret };
   }
+  /** 자기 자신을 다시 부름 */
+  private again(f: Fn, d: Deep, vals: (Arg | null)[], mark: number): Val {
+    const c = this.c;
+    vals.forEach((a, i) => {
+      if (a === null) return;
+      const arr = isArr(f.ps[i].t);
+      const to = (d.next[i] ??= this.place(arr ? 'h' : this.ty(f.ps[i].t!)));
+      if (arr) c.op('MOVE16_16', a, to);
+      else this.move(a, to);
+    });
+    // 넘길 값을 셈하느라 쓴 자리는 이제 필요 없음(목록은 부른 함수가 씀)
+    const dead = new Set([...[...this.free.values()].flat(), ...this.used.slice(mark).filter((v) => v.ty !== 'a')]);
+    const call = { go: c.label(), back: c.label(), live: [...d.mine].filter((v) => !dead.has(v)) };
+    d.calls.push(call);
+    c.op('JR', { lab: call.go });
+    c.mark(call.back);
+    if (!f.ret || !f.retV) return { a: 0, t: f.ret ?? NONE };
+    const out = this.tmp(f.retV.ty);
+    this.move(f.retV, out);
+    return { a: out, t: f.ret };
+  }
+  /** 재귀 함수의 끝 — 쌓기 · 되돌리기 */
+  private unwind(f: Fn, d: Deep): void {
+    const c = this.c;
+    const st = this.G.alloc('a', undefined, 'stack');
+    this.init.op('ARRAY.CREATE32', 0, st);
+    const [sp, cap, depth, x] = ['sp', 'cap', 'depth', 'x'].map((n) => this.G.alloc('w', undefined, n));
+    let text: { st: Var; sp: Var; cap: Var } | undefined;
+    const locals = [...f.vars.values()].flatMap((i) => (i.v ? [i.v] : []));
+    const alias = new Set([...f.vars.values()].flatMap((i) => (i.v && i.alias ? [i.v] : [])));
+    const all = d.calls.map((k) => ({ ...k, live: [...new Set([...locals, ...k.live])] }));
+    const own = (v: Var) => v.ty === 'a' && !alias.has(v);
+    // 펌웨어의 배열은 프로그램마다 250개까지
+    const most = (g: (v: Var) => boolean) => Math.max(0, ...all.map((k) => k.live.filter(g).length));
+    const limit = Math.floor(Math.min(1000, 150 / (most(own) || 0.1), 2e5 / (most((v) => v.ty !== 's') * 4 + most((v) => v.ty === 's') * STR + 4)));
+    const over = c.label();
+    c.mark(d.exit);
+    const outs = all.map(() => c.label());
+    all.forEach((_, i) => c.op('JR_EQ32', d.cur, i + 1, { lab: outs[i] }));
+    c.op('RETURN');
+    const room = (at: Var, size: Var, arr: Var, n: number) => {
+      const ok = c.label();
+      c.op('ADD32', at, n, x);
+      c.op('JR_LTEQ32', x, size, { lab: ok });
+      c.op('ADD32', x, n * 7, size);
+      c.op('ARRAY.RESIZE', arr, size);
+      c.mark(ok);
+    };
+    all.forEach((k, i) => {
+      const words = k.live.filter((v) => v.ty !== 's');
+      const strs = k.live.filter((v) => v.ty === 's');
+      // 쌓기
+      c.mark(k.go);
+      c.op('JR_GTEQ32', depth, limit, { lab: over });
+      c.op('ADD32', depth, 1, depth);
+      room(sp, cap, st, words.length + 1);
+      for (const v of [d.cur, ...words]) {
+        // 실수도 비트 그대로
+        if (v.ty === 'w' || v.ty === 'f') c.op('ARRAY_WRITE', st, sp, { ...v, ty: 'w' });
+        else {
+          c.op(v.ty === 'b' ? 'MOVE8_32' : 'MOVE16_32', v, x);
+          c.op('ARRAY_WRITE', st, sp, x);
+        }
+        c.op('ADD32', sp, 1, sp);
+        if (own(v)) c.op('ARRAY.CREATEF', 0, v);
+      }
+      if (strs.length) {
+        if (!text) {
+          text = { st: this.G.alloc('a', undefined, 'texts'), sp: this.G.alloc('w'), cap: this.G.alloc('w') };
+          this.init.op('ARRAY.CREATE8', 0, text.st);
+        }
+        room(text.sp, text.cap, text.st, strs.length * STR);
+        for (const v of strs) {
+          c.op('CALL', this.textPush(), text.st, text.sp, v);
+          c.op('ADD32', text.sp, STR, text.sp);
+        }
+      }
+      f.ps.forEach((p, j) => {
+        const from = d.next[j];
+        if (!from) return;
+        if (isArr(p.t)) c.op('MOVE16_16', from, this.varOf(p));
+        else this.move(from, this.varOf(p));
+      });
+      c.op('MOVE32_32', i + 1, d.cur);
+      c.op('JR', { lab: d.top });
+      // 되돌리기
+      c.mark(outs[i]);
+      for (const v of [...strs].reverse()) {
+        c.op('SUB32', text!.sp, STR, text!.sp);
+        c.op('CALL', this.textPop(), text!.st, text!.sp, v);
+      }
+      for (const v of [d.cur, ...words].reverse()) {
+        if (own(v)) c.op('ARRAY.DELETE', v);
+        c.op('SUB32', sp, 1, sp);
+        if (v.ty === 'w' || v.ty === 'f') c.op('ARRAY_READ', st, sp, { ...v, ty: 'w' });
+        else {
+          c.op('ARRAY_READ', st, sp, x);
+          c.op(v.ty === 'b' ? 'MOVE32_8' : 'MOVE32_16', x, v);
+        }
+      }
+      c.op('SUB32', depth, 1, depth);
+      c.op('JR', { lab: k.back });
+    });
+    c.mark(over);
+    c.op('OUTPUT_STOP', 0, 15, 0);
+    this.printLine({ str: 'RecursionError' });
+    const t = this.G.alloc('w');
+    c.op('TIMER_WAIT', 5000, t);
+    c.op('TIMER_READY', t);
+    c.op('PROGRAM_STOP', -1);
+  }
+  private textPush(): number {
+    return this.helper('textpush', [{ dir: 'in', ty: 'h' }, { dir: 'in', ty: 'w' }, { dir: 'in', ty: 's', size: STR }], (F, [a, at, s]) => this.letters(F, at, (kb, x) => {
+      this.c.op('READ8', s, kb, x);
+      this.c.op('ARRAY_WRITE', a, at, x);
+    }));
+  }
+  private textPop(): number {
+    return this.helper('textpop', [{ dir: 'in', ty: 'h' }, { dir: 'in', ty: 'w' }, { dir: 'out', ty: 's', size: STR }], (F, [a, at, s]) => this.letters(F, at, (kb, x) => {
+      this.c.op('ARRAY_READ', a, at, x);
+      this.c.op('WRITE8', x, kb, s);
+    }));
+  }
+  /** 글자 하나씩 끝(0)까지 */
+  private letters(F: Frame, at: Var, f: (kb: Var, x: Var) => void): void {
+    const c = this.c;
+    const k = F.alloc('w');
+    const [kb, x] = [F.alloc('b'), F.alloc('b')];
+    const top = c.label();
+    c.op('MOVE32_32', 0, k);
+    c.mark(top);
+    c.op('MOVE32_8', k, kb);
+    f(kb, x);
+    c.op('ADD32', k, 1, k);
+    c.op('ADD32', at, 1, at);
+    c.op('JR_NEQ8', x, 0, { lab: top });
+  }
   private emitFn(f: Fn): void {
     const code = new Code();
     const obj: ObjDef = { kind: 'sub', code, locals: 0, params: [] };
     this.objs.push(obj);
     f.id = this.objs.length;
-    const keep = { c: this.c, fn: this.fn, loops: this.loops, free: this.free, used: this.used };
-    Object.assign(this, { c: code, fn: f, loops: [], free: new Map(), used: [] });
+    const keep = { c: this.c, fn: this.fn, loops: this.loops, free: this.free, used: this.used, mine: this.mine };
+    Object.assign(this, { c: code, fn: f, loops: [], free: new Map(), used: [], mine: undefined });
     f.busy = true;
     for (const p of f.ps) if (isArr(p.t)) p.alias = true;
     if (f.ret && this.store(f.ret)) f.retV = this.slot(this.ty(f.ret), f.def.n + '()');
+    f.deep = f.rec ? { top: code.label(), exit: code.label(), cur: this.G.alloc('w', undefined, 'cur'), mine: (this.mine = new Set()), next: [], calls: [] } : undefined;
+    if (f.deep) code.mark(f.deep.top);
     this.body(f.def.body);
+    this.mine = undefined;
+    if (f.deep) this.unwind(f, f.deep);
     code.op('RETURN');
     code.op('OBJECT_END');
     f.busy = false;
@@ -2574,11 +2763,11 @@ class PyCompiler {
       this.threads.set(o.id, th);
       // 안쪽 함수를 맡기면 바깥 함수의 변수는 함께 씀
       const fns = new Set(this.around(f.outer));
-      const was = this.fns.map((x) => ({ x, id: x.id, retV: x.retV, busy: x.busy, vs: fns.has(x) ? [] : [...x.vars.values()].map((v) => [v, v.v] as const) }));
+      const was = this.fns.map((x) => ({ x, id: x.id, retV: x.retV, busy: x.busy, deep: x.deep, vs: fns.has(x) ? [] : [...x.vars.values()].map((v) => [v, v.v] as const) }));
       this.outs.push({ ctx: this.objs.length, fns });
       const mine = [...this.insts.values()].filter((x) => !this.shared(x)).flatMap((x) => [...x.inst!.fields.values()].map((v) => [v, v.v] as const));
       for (const [v] of mine) v.v = undefined;
-      const keep = { c: this.c, fn: this.fn, loops: this.loops, free: this.free, used: this.used, ctx: this.ctx };
+      const keep = { c: this.c, fn: this.fn, loops: this.loops, free: this.free, used: this.used, ctx: this.ctx, mine: this.mine };
       for (const w of was) {
         Object.assign(w.x, { id: undefined, retV: undefined, busy: false });
         for (const [v] of w.vs) v.v = undefined;
@@ -2590,7 +2779,7 @@ class PyCompiler {
       code.op('OBJECT_END');
       for (const p of f.ps) if (p.t && this.store(p.t)) th.args.push({ from: this.slot(isArr(p.t) ? 'h' : this.ty(p.t)), to: this.varOf(p) });
       for (const w of was) {
-        Object.assign(w.x, { id: w.id, retV: w.retV, busy: w.busy });
+        Object.assign(w.x, { id: w.id, retV: w.retV, busy: w.busy, deep: w.deep });
         for (const [v, at] of w.vs) v.v = at;
       }
       for (const [v, at] of mine) v.v = at;
@@ -2620,7 +2809,8 @@ class PyCompiler {
     this.objs.push(obj);
     id = this.objs.length;
     this.helpers.set(name, id);
-    const c = this.c;
+    const { c, mine } = this;
+    this.mine = undefined;
     this.c = code;
     const F = new Frame(false);
     make(F, params.map((p) => F.alloc(p.ty, p.size)));
@@ -2628,6 +2818,7 @@ class PyCompiler {
     code.op('OBJECT_END');
     obj.locals = F.size;
     this.c = c;
+    this.mine = mine;
     return id;
   }
 
@@ -3665,7 +3856,8 @@ class PyCompiler {
           if (v.t.k === 'fn' && v.t.f.outer && !this.fn.maker) this.fail(s.e, L('안에서 만든 함수는 return 이름 꼴로 바로 돌려줘야 해요', 'Return an inner function directly by its name'));
           if (this.fn.ret && this.fn.retV) this.move(this.conv(v, this.fn.ret, s.e), this.fn.retV);
         }
-        c.op('RETURN');
+        if (this.fn.deep) c.op('JR', { lab: this.fn.deep.exit });
+        else c.op('RETURN');
         return;
       }
     }

@@ -38,6 +38,172 @@ try {
 }
 
 const SAME: Record<string, string> = {
+  '재귀 — 숫자': `def fact(n):
+    if n <= 1:
+        return 1
+    return n * fact(n - 1)
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+def gcd(a, b):
+    if b == 0:
+        return a
+    return gcd(b, a % b)
+def power(x, n):
+    if n == 0:
+        return 1.0
+    half = power(x, n // 2)
+    if n % 2:
+        return half * half * x
+    return half * half
+def ack(m, n):
+    if m == 0:
+        return n + 1
+    if n == 0:
+        return ack(m - 1, 1)
+    return ack(m - 1, ack(m, n - 1))
+def big(n):
+    if n == 0:
+        return 2000000011
+    return big(n - 1) + n
+def deep(n):
+    if n == 0:
+        return 0
+    return 1 + deep(n - 1)
+print(2000000011, str(-5 - fact(12)))
+print(fact(5), fact(12), fib(15), gcd(84, 36))
+print(power(2, 10), power(1.5, 3), ack(2, 3), big(3), deep(900))
+moves = 0
+def hanoi(n, a, b, c):
+    global moves
+    if n == 0:
+        return
+    hanoi(n - 1, a, c, b)
+    moves += 1
+    if n == 3:
+        print(n, a + '->' + b)
+    hanoi(n - 1, c, b, a)
+hanoi(5, 'A', 'B', 'C')
+print(moves)
+f = lambda n: 0 if n == 0 else n + f(n - 1)
+print(f(10))
+def tree(n, flag=True):
+    total = 0
+    if n == 0:
+        return 1 if flag else 0
+    for i in range(n):
+        x = i * 0.5
+        total += tree(n - 1, i % 2 == 0)
+        if x != i * 0.5:
+            print('bad')
+    k = 2
+    while k > 0:
+        k -= 1
+        total += tree(n - 1, not flag)
+    return total
+print(tree(4), tree(3, False))
+def odd(n):
+    return n > 0 and not odd(n - 1)
+print(odd(7), odd(8), max(fact(3), fib(6)), fact(fact(3)))
+def cost(a, b=2, c=3):
+    if a == 0:
+        return b * 10 + c
+    return cost(a - 1, c=b, b=c) + (cost(0) if a == 2 else 0)
+print(cost(3), cost(2, 5))
+`,
+  '재귀 — 글자 · 목록 · 안쪽 함수 · 메서드': `def rev(s):
+    if len(s) == 0:
+        return ''
+    return rev(s[1:]) + s[0]
+def binary(n):
+    if n < 2:
+        return str(n)
+    return binary(n // 2) + str(n % 2)
+def down(name, n):
+    tag = name + str(n)
+    if n > 0:
+        down(name + '.', n - 1)
+    print(tag, name)
+print(rev('robot'), binary(10))
+down('x', 2)
+def total(l):
+    if not l:
+        return 0
+    return l[0] + total(l[1:])
+def search(l, x, lo, hi):
+    if lo > hi:
+        return -1
+    mid = (lo + hi) // 2
+    if l[mid] == x:
+        return mid
+    if l[mid] < x:
+        return search(l, x, mid + 1, hi)
+    return search(l, x, lo, mid - 1)
+def quick(l):
+    if len(l) < 2:
+        return l
+    p = l[0]
+    a = [x for x in l[1:] if x < p]
+    b = [x for x in l[1:] if x >= p]
+    return quick(a) + [p] + quick(b)
+def sort_in(l, lo, hi):
+    if lo >= hi:
+        return
+    i = lo
+    for j in range(lo, hi):
+        if l[j] < l[hi]:
+            l[i], l[j] = l[j], l[i]
+            i += 1
+    l[i], l[hi] = l[hi], l[i]
+    sort_in(l, lo, i - 1)
+    sort_in(l, i + 1, hi)
+def add_all(n):
+    mine = [n]
+    for x in [1, 2]:
+        if n > 0:
+            mine.append(add_all(n - 1))
+        mine.append(x)
+    return sum(mine)
+print(total([1, 2, 3, 4]), search([1, 3, 5, 7, 9], 7, 0, 4), search([1, 3], 4, 0, 1))
+print(quick([5, 2, 8, 1, 9, 2]), quick([]))
+q = [3, 1, 2, 9, 0]
+sort_in(q, 0, 4)
+print(q, add_all(3))
+def perms(n):
+    count = 0
+    now = []
+    def go():
+        nonlocal count
+        if len(now) == n:
+            count += 1
+            if count < 4:
+                print(now)
+            return
+        for i in range(n):
+            if i not in now:
+                now.append(i)
+                go()
+                now.pop()
+    go()
+    return count
+print(perms(3), perms(4))
+class Tree:
+    def __init__(self):
+        self.seen = 0
+    def walk(self, n):
+        self.seen += 1
+        if n == 0:
+            return 1
+        left = self.walk(n - 1)
+        return left + self.walk(n - 1)
+t = Tree()
+print(t.walk(4), t.seen)
+memo = {0: 0, 1: 1}
+def fib(n):
+    if n not in memo:
+        memo[n] = fib(n - 1) + fib(n - 2)
+    return memo[n]
+print(fib(30), len(memo))
+`,
   '함수 안의 함수': `x = 1
 def outer(a):
     x = 10
@@ -951,6 +1117,32 @@ y.start()
 y.join()
 `)).toEqual(['35 [3, 5] True', 'True', 'x', 'y']);
   });
+  it('재귀 — 동시에 돌아도 섞이지 않고, 너무 깊으면 모터를 멈추고 알림', () => {
+    const T = 'from threading import Thread\n' + HEAD;
+    const o = out(T + `def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+def work(n):
+    print(n, fib(n))
+a = Thread(target=work, args=(10,))
+b = Thread(target=fib, args=(12,))
+a.start()
+b.start()
+work(9)
+a.join()
+work(8)
+`);
+    expect(o.sort()).toEqual(['10 55', '8 21', '9 34']);
+    const r = compilePython(HEAD + `def f(n):\n    return f(n + 1) + 1 if n >= 0 else 0\nprint(f(0))\nprint('no')\n`);
+    expect(r.errors).toEqual([]);
+    const v = new Vm(r.rbf!);
+    v.run(3e6);
+    expect(v.stopped).toBe(true);
+    const hw = v.hw.filter((x) => x.name === 'UI_DRAW.TEXT' || x.name === 'OUTPUT_STOP');
+    expect(hw[0].name).toBe('OUTPUT_STOP');
+    expect(hw.slice(1).map((x) => x.args[3])).toEqual(['RecursionError']);
+  });
   it('동시 실행 — 본문이 먼저 끝나면 기다리고, 다시 시작 · daemon 도 됨', () => {
     const T = 'from threading import Thread\n' + HEAD;
     const m = vm(T + `def go():\n    wait(500)\n    print('end')\nm = Motor(Port.A)\nm.run(100)\nThread(target=go).start()\n`).hw;
@@ -1006,7 +1198,9 @@ describe('잘못 알려 주기', () => {
     ['센서 포트', HEAD + `t = TouchSensor(Port.A)\n`, /Port\.S1/],
     ['없는 명령', HEAD + `m = Motor(Port.A)\nm.rum(100)\n`, /'run'/],
     ['값 빠짐', HEAD + `m = Motor(Port.A)\nm.run()\n`, /'speed'/],
-    ['되부르기', `def f(n):\n    return f(n - 1)\nf(3)\n`, /자기 자신/],
+    ['멈추는 조건이 없는 재귀', `def f(n):\n    return n * f(n - 1)\nprint(f(3))\n`, /^2: .*멈추는 조건/],
+    ['번갈아 부르는 재귀', `def a(n):\n    if n > 0:\n        b(n - 1)\ndef b(n):\n    a(n)\na(3)\n`, /^5: .*다른 함수를 거쳐/],
+    ['재귀 함수 안의 객체', `class A:\n    def hi(self):\n        print(1)\ndef f(n):\n    a = A()\n    if n > 0:\n        f(n - 1)\n    a.hi()\nf(3)\n`, /^5: .*객체를 만들 수 없어요/],
     ['집합에 순번', `s = {1, 2}\nprint(s[0])\n`, /^2: .*차례/],
     ['집합에 다른 꼴', `s = {1, 2}\nprint('a' in s)\n`, /^2: /],
     ['집합과 사전 섞음', `s = {1, 'a': 2}\n`, /^1: .*섞여/],

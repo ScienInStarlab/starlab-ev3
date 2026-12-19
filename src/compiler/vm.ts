@@ -64,7 +64,7 @@ export class Vm {
   hw: HwCall[] = [];
   /** 가짜 시계(ms) */
   now = 0;
-  arrays = new Map<number, { f: boolean; v: number[] }>();
+  arrays = new Map<number, { f: boolean; w?: boolean; v: number[] }>();
   private nextHandle = 1;
   steps = 0;
   sensor: (port: number, mode: number) => number = () => 0;
@@ -375,13 +375,13 @@ export class Vm {
         const a = this.arr(I(0, 'h'));
         const v = a.v[I(1)] ?? 0;
         if (a.f) this.setFloat(f, P[2], v);
-        else this.setInt(f, P[2], 'b', v);
+        else this.setInt(f, P[2], a.w ? 'w' : 'b', v);
         return;
       }
       case 'ARRAY_WRITE': {
         const a = this.arr(I(0, 'h'));
         const i = I(1);
-        a.v[i] = a.f ? F(2) : I(2, 'b');
+        a.v[i] = a.f ? F(2) : I(2, a.w ? 'w' : 'b');
         for (let k = 0; k < i; k++) a.v[k] ??= 0;
         return;
       }
@@ -450,11 +450,12 @@ export class Vm {
     }
     if (n.startsWith('ARRAY.')) {
       const s = n.slice(6);
-      if (s === 'CREATEF' || s === 'CREATE8') {
+      if (s === 'CREATEF' || s === 'CREATE8' || s === 'CREATE32') {
         const h = this.nextHandle++;
-        this.arrays.set(h, { f: s === 'CREATEF', v: new Array(I(0)).fill(0) });
+        this.arrays.set(h, { f: s === 'CREATEF', w: s === 'CREATE32', v: new Array(I(0)).fill(0) });
         this.setInt(f, P[1], 'h', h);
-      } else if (s === 'SIZE') this.setInt(f, P[1], 'w', this.arr(I(0, 'h')).v.length);
+      } else if (s === 'DELETE') this.arrays.delete(I(0, 'h'));
+      else if (s === 'SIZE') this.setInt(f, P[1], 'w', this.arr(I(0, 'h')).v.length);
       else if (s === 'RESIZE') {
         const a = this.arr(I(0, 'h'));
         const len = I(1);
@@ -481,6 +482,7 @@ export class Vm {
       else if (s === 'DUPLICATE') this.setStr(f, P[1], this.str(f, P[0]));
       else if (s === 'COMPARE') this.setInt(f, P[2], 'b', this.str(f, P[0]) === this.str(f, P[1]) ? 1 : 0);
       else if (s === 'STRING_TO_VALUE') this.setFloat(f, P[1], parseFloat(this.str(f, P[0]).replace(',', '.')) || 0);
+      else if (s === 'NUMBER_FORMATTED') this.setStr(f, P[3], this.str(f, P[1]).replace('%d', String(I(0))));
       else if (s === 'VALUE_TO_STRING') {
         // 펌웨어: snprintf("%.*f") 뒤 0 지우기(소수 자리가 있을 때)
         const v = F(0);
@@ -597,7 +599,7 @@ export class Vm {
     throw new Error(L('모르는 명령 ', 'Unknown opcode ') + n);
   }
 
-  arr(h: number): { f: boolean; v: number[] } {
+  arr(h: number): { f: boolean; w?: boolean; v: number[] } {
     const a = this.arrays.get(h);
     if (!a) throw new Error(L(`배열 핸들 ${h} 없음`, `No array handle ${h}`));
     return a;
