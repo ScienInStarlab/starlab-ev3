@@ -38,6 +38,53 @@ try {
 }
 
 const SAME: Record<string, string> = {
+  '집합': `s = {3, 1, 3}
+s.add(2)
+s.add(1)
+print(len(s), 2 in s, 9 in s, 9 not in s, sorted(s), sum(s), max(s))
+s.remove(3)
+s.discard(77)
+print(sorted(s), bool(s))
+a = {1, 2, 3, 4}
+b = {3, 4, 5}
+print(sorted(a | b), sorted(a & b), sorted(a - b), sorted(a ^ b))
+print(a == {4, 3, 2, 1}, a != b, {3, 4} <= a, a <= a, a < a, a >= b, a > {1})
+a |= {10}
+a -= {1, 2}
+print(sorted(a), a == b)
+e = set()
+print(e, len(e), bool(e), {5}, {'x'})
+e.update([7, 7, 8])
+e.update(range(2))
+e.update({8, 9})
+print(sorted(e))
+e.clear()
+print(e)
+w = {'red', 'blue', 'red'}
+w.add('gre' + 'en')
+w.add('green')
+print(len(w), 'green' in w, 'pink' in w)
+n = 0
+for x in w:
+    n += len(x)
+print(n, sorted(w, key=lambda t: len(t)))
+print(len(set([1, 1, 2])), sorted(set(range(4))), len({k % 3 for k in range(10)}), len(set(w)))
+d = {'p': 1, 'q': 2}
+print(sorted([d[k] for k in set(d)]), any({0}), 4 in {1, 4})
+def mark(t, v):
+    t.add(v)
+    return len(t)
+print(mark(b, 99), mark(b, 99), 99 in b)
+class Seen:
+    def __init__(self):
+        self.s = set()
+    def see(self, c):
+        new = c not in self.s
+        self.s.add(c)
+        return new
+k = Seen()
+print(k.see('a'), k.see('b'), k.see('a'), len(k.s))
+`,
   '객체 — 동시에 도는 일마다 따로 · 밖의 것은 함께': `from threading import Thread
 import time
 class Sum:
@@ -781,7 +828,11 @@ describe('잘못 알려 주기', () => {
     ['없는 명령', HEAD + `m = Motor(Port.A)\nm.rum(100)\n`, /'run'/],
     ['값 빠짐', HEAD + `m = Motor(Port.A)\nm.run()\n`, /'speed'/],
     ['되부르기', `def f(n):\n    return f(n - 1)\nf(3)\n`, /자기 자신/],
-    ['집합', `s = {1, 2}\n`, /키: 값/],
+    ['집합에 순번', `s = {1, 2}\nprint(s[0])\n`, /^2: .*차례/],
+    ['집합에 다른 꼴', `s = {1, 2}\nprint('a' in s)\n`, /^2: /],
+    ['집합과 사전 섞음', `s = {1, 'a': 2}\n`, /^1: .*섞여/],
+    ['사전에 값 빠짐', `s = {'a': 2, 3}\n`, /^1: .*키: 값/],
+    ['빈 사전에 add', `s = {}\ns.add(3)\n`, /^2: .*set\(/],
     ['사전에 다른 꼴', `d = {'a': 1}\nd['b'] = 'x'\n`, /^2: /],
     ['사전 키가 다른 꼴', `d = {'a': 1}\nprint(d[3])\n`, /^2: .*키는 글자/],
     ['items 에 변수 하나', `d = {'a': 1}\nfor x in d.items():\n    print(x)\n`, /^2: .*두 개/],

@@ -115,6 +115,7 @@ export const API: Record<string, [string, Ret]> = {
   'builtin.range': ['*', 'special'],
   'builtin.list': ['x', 'special'],
   'builtin.dict': ['', 'special'],
+  'builtin.set': ['x=', 'special'],
   'builtin.sorted': ['iterable,key=,reverse=', 'special'],
 
   'list.append': ['x', 'none'],
@@ -129,6 +130,12 @@ export const API: Record<string, [string, Ret]> = {
   'dict.pop': ['key,default=', 'special'],
   'dict.update': ['other', 'none'],
   'dict.clear': ['', 'none'],
+
+  'set.add': ['x', 'none'],
+  'set.remove': ['x', 'none'],
+  'set.discard': ['x', 'none'],
+  'set.update': ['other', 'none'],
+  'set.clear': ['', 'none'],
 };
 
 /** 모듈 → 가져올 수 있는 이름(짧은 이름 → 표 안 이름) */

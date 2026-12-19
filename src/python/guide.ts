@@ -500,6 +500,13 @@ export const GUIDE: GuideGroup[] = [
         tags: '딕셔너리 되풀이 반복 키 값 색 이름',
       },
       {
+        sig: '{a, b, …} · set()',
+        keys: ['builtin.set', 'set.add', 'set.remove', 'set.discard', 'set.update', 'set.clear'],
+        text: L("같은 값을 한 번만 담는 집합이에요. 중복을 없애거나 이미 나온 값인지 볼 때 써요. add 로 넣고 discard 로 빼요. 빈 집합은 set() 이에요({ } 는 빈 사전). a | b 는 합친 것, a & b 는 둘 다 있는 것, a - b 는 a 에만 있는 것. 차례가 없어서 순번은 못 쓰고, 차례대로 보려면 sorted(s) 를 써요.", 'A set keeps each value only once. Use it to drop repeats or to check whether a value was already seen. add puts one in and discard takes it out. An empty set is set() ({ } is an empty dictionary). a | b joins two sets, a & b keeps what is in both, and a - b what is only in a. A set has no order, so there is no index; use sorted(s) to go in order.'),
+        code: 'found = set()\nfor n in [3, 1, 3, 2, 1]:\n    found.add(n)\nprint(len(found), 3 in found)\nprint(sorted(found | {7, 8}))',
+        tags: '집합 셋 set 중복 없애기 합집합 교집합 차집합',
+      },
+      {
         sig: 'random.randint(a, b)',
         keys: ['random.randint', 'random.random', 'random.choice'],
         text: L('a 부터 b 까지 정수 하나를 아무렇게나 골라요(둘 다 −32768 ~ 32767). random() 은 0 ~ 1 사이 소수, choice(목록)은 목록에서 하나.', 'Picks a random whole number from a to b (both within -32768 to 32767). random() gives a decimal from 0 to 1 and choice(list) picks an item.'),

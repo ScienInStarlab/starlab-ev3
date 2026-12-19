@@ -32,6 +32,9 @@ describe('자동 완성', () => {
   });
   it('사전 · 목록', () => {
     expect(at(`d = {'a': 1}\nd.|`)).toEqual(['get', 'keys', 'values', 'items', 'pop', 'update', 'clear']);
+    expect(at(`s = {'a:', 'b'}\ns.|`)).toEqual(['add', 'remove', 'discard', 'update', 'clear']);
+    expect(at('s = set()\ns.|')).toContain('add');
+    expect(at('s = {}\ns.|')).toContain('items');
     expect(at('a = []\na.|')).toContain('append');
   });
 });

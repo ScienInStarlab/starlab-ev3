@@ -39,7 +39,9 @@ export type Expr = Pos &
     | { t: 'slice'; o: Expr; a?: Expr; b?: Expr; c?: Expr }
     /** [e for to in it if …] — to 의 이름은 겹치지 않게 x#3 꼴로 바꿔 둠 */
     /** k 가 있으면 {k: e for …} */
-    | { t: 'comp'; k?: Expr; e: Expr; fors: CompFor[] }
+    /** set 이면 {e for …} */
+    | { t: 'comp'; k?: Expr; set?: boolean; e: Expr; fors: CompFor[] }
+    | { t: 'set'; items: Expr[] }
     | { t: 'dict'; items: { k: Expr; v: Expr }[] }
     | { t: 'cond'; c: Expr; a: Expr; b: Expr }
   );
@@ -720,7 +722,20 @@ class Parser {
       const items: { k: Expr; v: Expr }[] = [];
       while (!this.is('}')) {
         const k = this.expr();
-        if (!this.is(':')) this.fail(L('{ } 안에는  키: 값  을 적어 주세요 — 집합({1, 2})은 지원하지 않아요', 'Write  key: value  inside { } — sets ({1, 2}) are not supported'));
+        if (!items.length && !this.is(':')) {
+          // 집합 {1, 2} · {x for …}
+          if (this.is('for')) {
+            const c = this.comp(k, s);
+            this.need('}');
+            return { ...c, set: true } as Expr;
+          }
+          const vs = [k];
+          while (this.eat(',') && !this.is('}')) vs.push(this.expr());
+          if (this.is(':')) this.fail(L("{ } 안에 '키: 값' 과 값만 적은 것이 섞여 있어요", "Do not mix 'key: value' and plain values inside { }"));
+          this.need('}');
+          return { t: 'set', items: vs, ...this.pos(s) };
+        }
+        if (!this.is(':')) this.fail(L("사전의 { } 안에는  키: 값  을 적어 주세요", 'Write  key: value  inside a dictionary { }'));
         this.i++;
         const v = this.expr();
         if (this.is('for') && !items.length) {
