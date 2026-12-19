@@ -68,7 +68,7 @@ export type Stmt = Pos &
     | { t: 'class'; n: string; base?: Expr; body: Stmt[] }
     | { t: 'del'; to: Expr[] }
     | { t: 'return'; e?: Expr }
-    | { t: 'global'; ns: string[] }
+    | { t: 'global' | 'nonlocal'; ns: string[] }
     | { t: 'import'; mod: string; as?: string }
     | { t: 'from'; mod: string; names: { n: string; as?: string }[] }
     | { t: 'break' | 'continue' | 'pass' }
@@ -210,7 +210,6 @@ const NOT_YET: Record<string, [string, string]> = {
   yield: ['yield 는 지원하지 않아요', 'yield is not supported'],
   async: ['async 는 지원하지 않아요', 'async is not supported'],
   await: ['await 는 지원하지 않아요', 'await is not supported'],
-  nonlocal: ['nonlocal 은 지원하지 않아요', 'nonlocal is not supported'],
 };
 
 /** 지어 붙인 이름의 번호(x#1 · lambda#2) — 화면에 보일 때는 # 뒤를 뗌 */
@@ -430,11 +429,12 @@ class Parser {
       for (const x of to) if (x.t !== 'idx') throw new PyError(x.line, x.col, L('del 은 사전 · 목록의 한 칸에만 쓸 수 있어요 — del d[키]', 'del only works on one item of a dictionary or list — del d[key]'), x.end);
       return { t: 'del', to, ...this.pos(s) };
     }
-    if (this.eat('global')) {
-      const ns = [this.ident().v];
-      while (this.eat(',')) ns.push(this.ident().v);
-      return { t: 'global', ns, ...this.pos(s) };
-    }
+    for (const t of ['global', 'nonlocal'] as const)
+      if (this.eat(t)) {
+        const ns = [this.ident().v];
+        while (this.eat(',')) ns.push(this.ident().v);
+        return { t, ns, ...this.pos(s) };
+      }
     if (this.eat('import')) {
       const mod = this.dotted();
       const as = this.eat('as') ? this.ident().v : undefined;

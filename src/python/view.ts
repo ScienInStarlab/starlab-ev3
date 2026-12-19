@@ -153,7 +153,7 @@ export function complete(c: CompletionContext): CompletionResult | null {
     names.delete(b);
     options.push(callOption('builtin.' + b, b));
   }
-  for (const k of ['if', 'elif', 'else', 'while', 'for', 'in', 'def', 'return', 'break', 'continue', 'and', 'or', 'not', 'True', 'False', 'None', 'import', 'from', 'global', 'pass', 'lambda', 'class', 'self', 'super', 'del']) {
+  for (const k of ['if', 'elif', 'else', 'while', 'for', 'in', 'def', 'return', 'break', 'continue', 'and', 'or', 'not', 'True', 'False', 'None', 'import', 'from', 'global', 'nonlocal', 'pass', 'lambda', 'class', 'self', 'super', 'del']) {
     names.delete(k);
     options.push({ label: k, type: 'keyword' });
   }

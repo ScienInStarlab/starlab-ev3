@@ -38,6 +38,139 @@ try {
 }
 
 const SAME: Record<string, string> = {
+  '함수 안의 함수': `x = 1
+def outer(a):
+    x = 10
+    l = [a]
+    def add(b, c=2):
+        return a + b + c + x
+    def push(v):
+        l.append(v)
+        def deep():
+            return len(l) + x
+        return deep()
+    print(add(1), add(1, 5), push(7), l)
+    x = 20
+    return add(0)
+print(outer(3), outer(100), x)
+def count():
+    n = 0
+    s = ''
+    def up(k=1):
+        nonlocal n, s
+        n += k
+        s += 'x'
+        def twice():
+            nonlocal n
+            n *= 2
+        if n > 4:
+            twice()
+    for i in range(4):
+        up()
+    up(3)
+    print(n, s)
+count()
+count()
+def same():
+    def add(a):
+        return a * 100
+    return add(2)
+def other():
+    def add(a, b):
+        return a - b
+    return add(2, 1)
+print(same(), other())
+def g():
+    global x
+    def h():
+        return x + 1
+    x = 50
+    return h()
+print(g(), x)
+def total(l):
+    t = 0
+    def each(v):
+        nonlocal t
+        t += v
+    for v in l:
+        each(v)
+    return t
+print(total([1, 2, 3]), total([4]))
+def far(l, to):
+    def d(v):
+        return abs(v - to)
+    return sorted(l, key=d)
+print(far([1, 5, 9], 8), far([1, 5, 9], 0))
+`,
+  '함수를 돌려주는 함수': `def times(k):
+    def f(x):
+        return x * k
+    return f
+a = times(2)
+b = times(10)
+print(a(3), b(3), a(4), times(5)(6))
+def counter(start=0):
+    n = start
+    def step():
+        nonlocal n
+        n += 1
+        return n
+    return step
+c = counter()
+d = counter(100)
+print(c(), c(), d(), c(), d())
+def power(k):
+    return lambda x: x ** k
+sq = power(2)
+cu = power(3)
+print(sq(5), cu(5), sq(6))
+def both(k):
+    u = times(k)
+    v = times(k + 1)
+    def f(x):
+        return u(x) + v(x)
+    return f
+p = both(1)
+q = both(10)
+print(p(2), q(2), p(3))
+def pick(l, n):
+    f = lambda v: abs(v - n)
+    return f
+print(sorted([1, 5, 9], key=pick([], 6)))
+class Gain:
+    def __init__(self, k):
+        self.k = k
+        def show():
+            return self.k * 2
+        self.two = show()
+    def make(self, add):
+        def f(x):
+            return x * self.k + add
+        return f
+g1 = Gain(2)
+g2 = Gain(3)
+f1 = g1.make(1)
+f2 = g2.make(1)
+f3 = g1.make(5)
+g1.k = 4
+print(f1(10), f2(10), f3(10), g1.two, g2.two)
+n = 5
+def late(x=n, y=n + 1):
+    return x + y
+n = 100
+print(late(), late(1))
+def loop():
+    n = 1
+    def f(n=n):
+        return n
+    n = 9
+    return f() + n
+print(loop())
+m = 3
+h = lambda v, m=m: v * m
+m = 7
+print(h(2), h(2, 5))
+`,
   '집합': `s = {3, 1, 3}
 s.add(2)
 s.add(1)
@@ -772,6 +905,52 @@ print(a.is_alive(), total)
     expect([...o.slice(0, 15)].sort()).toEqual([...want].sort());
     expect(o[15]).toBe('False ' + (1 + 4 + 9 + 16 + 25 + 100 + 121 + 144 + 169 + 196 + 10000 + 10201 + 10404 + 10609 + 10816));
   });
+  it('동시 실행 — 안쪽 함수가 바깥 함수의 변수 · 객체를 함께 씀', () => {
+    const T = 'from threading import Thread\n' + HEAD;
+    expect(out(T + `def go(k):
+    n = 0
+    l = []
+    sw = StopWatch()
+    def work(step, times=k):
+        nonlocal n
+        mine = 0
+        for i in range(times):
+            n += step
+            mine += 1
+            wait(3)
+        l.append(mine)
+    wait(50)
+    a = Thread(target=work, args=(1,))
+    b = Thread(target=work, args=(10, 3))
+    a.start()
+    b.start()
+    a.join()
+    b.join()
+    print(n, sorted(l), sw.time() >= 50)
+go(5)
+def timer():
+    sw = StopWatch()
+    wait(100)
+    def look():
+        print(sw.time() >= 100)
+    t = Thread(target=look)
+    t.start()
+    t.join()
+u = Thread(target=timer)
+u.start()
+u.join()
+def say(w):
+    def f():
+        print(w)
+    return f
+x = Thread(target=say('x'))
+y = Thread(target=say('y'))
+x.start()
+x.join()
+y.start()
+y.join()
+`)).toEqual(['35 [3, 5] True', 'True', 'x', 'y']);
+  });
   it('동시 실행 — 본문이 먼저 끝나면 기다리고, 다시 시작 · daemon 도 됨', () => {
     const T = 'from threading import Thread\n' + HEAD;
     const m = vm(T + `def go():\n    wait(500)\n    print('end')\nm = Motor(Port.A)\nm.run(100)\nThread(target=go).start()\n`).hw;
@@ -861,6 +1040,16 @@ describe('잘못 알려 주기', () => {
     ['Thread 괄호', HEAD + `from threading import Thread\ndef f():\n    pass\nThread(target=f()).start()\n`, /괄호/],
     ['Thread 값 빠짐', HEAD + `from threading import Thread\ndef f(x):\n    print(x)\nThread(target=f).start()\n`, /'x'/],
     ['그림 자리에 소리', HEAD + `from pybricks.media.ev3dev import SoundFile\nev3.screen.load_image(SoundFile.A)\n`, /ImageFile/],
+    ['안쪽 함수 — nonlocal 빠짐', `def a():\n    n = 0\n    def b():\n        n += 1\n    b()\na()\n`, /^4: .*nonlocal n/],
+    ['함수 — global 빠짐', `n = 0\ndef b():\n    n += 1\nb()\n`, /^3: .*global n/],
+    ['nonlocal — 바깥 함수에 없음', `n = 0\ndef a():\n    def b():\n        nonlocal n\n        n = 1\n    b()\na()\n`, /^4: .*바깥 함수에 'n'.*global n/],
+    ['nonlocal — 함수 밖', `def a():\n    nonlocal n\n    n = 1\na()\n`, /^2: .*바깥 함수에 'n'/],
+    ['안쪽 함수 두 번', `def a():\n    def b():\n        pass\n    def b():\n        pass\n    b()\na()\n`, /^4: .*두 번/],
+    ['안쪽 함수를 밖에서', `def a():\n    def inner():\n        pass\n    inner()\na()\ninner()\n`, /^6: .*'inner'/],
+    ['안쪽 함수가 바깥 함수를 다시 부름', `def a():\n    def b():\n        a()\n    b()\na()\n`, /^3: .*자기 자신/],
+    ['함수를 돌려주는 함수가 자기를 부름', `def a(n):\n    def b():\n        return 1\n    a(n)\n    return b\na(1)()\n`, /^4: .*자기 자신/],
+    ['만든 함수를 다시 돌려줌', `def a(n):\n    def b():\n        return n\n    return b\ndef c(n):\n    return a(n)\nprint(c(1)())\n`, /^6: .*바로 돌려줘야/],
+    ['한 이름에 함수 두 개', `def t(k):\n    def f(x):\n        return x * k\n    return f\na = t(1)\na = t(2)\nprint(a(1))\n`, /^6: .*서로 다른 함수 두 개/],
     ['lambda 안의 모르는 이름', `f = lambda x: x + zz\nprint(f(1))\n`, /^1: .*'zz'/],
     ['숫자 되풀이', `for i in 10:\n    pass\n`, /range/],
   ];

@@ -408,6 +408,20 @@ export const GUIDE: GuideGroup[] = [
         code: 'score = 0\n\ndef add():\n    global score\n    score += 1\n\nadd()\nprint(score)',
         tags: '전역 변수',
       },
+      {
+        sig: L('함수 안의 함수 · nonlocal', 'Function inside a function, nonlocal'),
+        keys: [],
+        text: L('함수 안에서만 쓰는 작은 함수를 그 안에 만들어요. 바깥 함수의 변수를 그대로 읽을 수 있고, 바꾸려면 nonlocal 로 적어 줘요.', 'Makes a small helper that only its outer function uses. It can read the outer variables; write nonlocal to change them.'),
+        code: 'def count_up(times):\n    n = 0\n    def add():\n        nonlocal n\n        n += 1\n    for i in range(times):\n        add()\n    return n\n\nprint(count_up(3))',
+        tags: '중첩 함수 내부 함수 안쪽 함수 nested',
+      },
+      {
+        sig: L('함수를 돌려주는 함수', 'Function that returns a function'),
+        keys: [],
+        text: L('안에서 만든 함수를 return 이름 으로 돌려줘요(괄호 없이). 돌려받은 함수는 만들 때 받은 값을 기억해요.', 'Returns the inner function by its name, without parentheses. It remembers the values it was made with.'),
+        code: 'def times(k):\n    def f(x):\n        return x * k\n    return f\n\ntriple = times(3)\nten = times(10)\nprint(triple(4), ten(4))',
+        tags: '클로저 closure 중첩 함수',
+      },
     ],
   },
   {

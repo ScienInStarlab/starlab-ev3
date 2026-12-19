@@ -113,11 +113,26 @@ interface Fn {
   called: boolean;
   id?: number;
   busy?: boolean;
-  /** lambda 를 만든 함수 — 그 변수도 보임 */
+  /** 이 함수(lambda)를 만든 바깥 함수 — 그 변수도 보임 */
   outer?: Fn | null;
+  /** nonlocal 로 적은 이름 — 바깥 함수의 변수를 씀 */
+  up?: Set<string>;
+  /** 안에서 만든 함수를 돌려줌 — 변수 자리가 겹치지 않게 부르는 자리마다 한 벌씩 만듦 */
+  maker?: boolean;
+  /** maker 를 부르는 자리마다 만든 것이 겹친 깊이 */
+  depth?: number;
+  /** 만들 때(def 를 지날 때) 셈해 둔 기본값 */
+  dv?: (Info | undefined)[];
+  own?: Own;
   /** 메서드 — 이 객체의, 이 class 에 적힌 */
   inst?: Inst;
   cls?: Cls;
+}
+/** 메서드를 객체마다 만들 때 붙는 것 */
+interface Own {
+  inst: Inst;
+  cls: Cls;
+  vars: Map<string, Info>;
 }
 interface ThreadInfo {
   id: number;
@@ -261,6 +276,19 @@ function eachExpr(e: Expr | undefined, f: (e: Expr) => void): void {
       return go(e.b);
   }
 }
+/** 안에서 만든 함수나 lambda 를 돌려주는 함수인가 */
+function givesFn(d: FnDef): boolean {
+  const ns = new Set<string>();
+  const isFn = (e: Expr): boolean => e.t === 'name' && (!!e.lam || ns.has(e.n));
+  for (const s of eachStmt(d.body)) {
+    if (s.t === 'def') ns.add(s.n);
+    else if (s.t === 'assign' && isFn(s.e)) s.to.flatMap(targets).forEach((n) => ns.add(n));
+    else if (s.t === 'return' && s.e && isFn(s.e)) return true;
+  }
+  return false;
+}
+/** 언제 셈해도 같은 값 */
+const fixed = (e: Expr): boolean => ['num', 'str', 'bool', 'none'].includes(e.t) || (e.t === 'neg' && fixed(e.e));
 /** 한 문장 + 그 안의 문장들(함수 안은 빼고) */
 function* eachStmt(ss: Stmt[]): Generator<Stmt> {
   for (const s of ss) {
@@ -356,11 +384,23 @@ class PyCompiler {
     if (BUILTINS.includes(n)) return { n, t: { k: 'api', n: 'builtin.' + n } };
     return undefined;
   }
+  /** 바깥 변수를 바꾸려던 것 같으면 global · nonlocal 을 알려 줌 */
+  private outside(n: string): string {
+    if (!this.fn?.vars.has(n)) return '';
+    const k = this.around(this.fn.outer).some((f) => f.vars.get(n)?.t) ? 'nonlocal' : this.globals.get(n)?.t ? 'global' : '';
+    return k && L(` — 바깥 변수를 바꾸려면 함수 첫 줄에  ${k} ${n}  을 적어 주세요`, ` — to change the outside variable, add  ${k} ${n}  as the first line of the function`);
+  }
+  /** 이 함수와 그 바깥 함수들 */
+  private around(f: Fn | null | undefined): Fn[] {
+    const out: Fn[] = [];
+    for (; f; f = f.outer) out.push(f);
+    return out;
+  }
   private noName(e: ExprOf<'name'>): never {
     const m = moduleOf(e.n);
     if (m) this.fail(e, L(`'${e.n}' 을(를) 쓰려면 맨 위에  from ${m} import ${e.n}  을 적어 주세요`, `To use '${e.n}', add  from ${m} import ${e.n}  at the top`));
     if (MODULES[e.n]) this.fail(e, L(`'${e.n}' 을(를) 쓰려면 맨 위에  import ${e.n}  을 적어 주세요`, `To use '${e.n}', add  import ${e.n}  at the top`));
-    const hint = near(e.n, [...(this.fn?.vars.keys() ?? []), ...this.globals.keys(), ...BUILTINS, 'True', 'False', 'None']);
+    const hint = near(e.n, [...this.around(this.fn).flatMap((f) => [...f.vars.keys()]), ...this.globals.keys(), ...BUILTINS, 'True', 'False', 'None']);
     this.fail(e, L(`'${e.n}' 이(가) 무엇인지 몰라요`, `'${e.n}' is not defined`) + (hint ? L(` — 혹시 '${hint}' 인가요?`, ` — did you mean '${hint}'?`) : ''));
   }
 
@@ -380,20 +420,40 @@ class PyCompiler {
           if (x.t === 'comp') for (const c of x.fors) for (const n of targets(c.to)) f ? f.vars.set(n, { n }) : put(n);
         });
     };
-    const addFn: typeof this.addFn = (this.addFn = (s, outer, own) => {
-      const fn: Fn = { def: s, ps: s.ps.map((p) => ({ n: p.n })), vars: new Map(), globals: new Set(), called: false, outer, ...own };
+    const later: (() => void)[] = [];
+    const addFn: typeof this.addFn = (this.addFn = (s, outer, own, hide) => {
+      const fn: Fn = { def: s, ps: s.ps.map((p) => ({ n: p.n })), globals: new Set(), called: false, outer, own, up: new Set(), maker: givesFn(s), inst: own?.inst, cls: own?.cls, vars: new Map() };
       for (const p of fn.ps) fn.vars.set(p.n, p);
       if (own?.vars) for (const [n, i] of own.vars) fn.vars.set(n, i);
-      inside(s.ps.flatMap((p) => p.def ?? []), null);
+      inside(s.ps.flatMap((p) => p.def ?? []), outer);
       for (const b of eachStmt(s.body)) if (b.t === 'global') b.ns.forEach((n) => (fn.globals.add(n), put(n)));
+      for (const b of eachStmt(s.body))
+        if (b.t === 'nonlocal')
+          this.safely(() => {
+            for (const n of b.ns) {
+              if (fn.globals.has(n) || fn.vars.has(n)) this.fail(b, L(`'${n}' 은(는) 이 함수의 칸이거나 global 이라 nonlocal 로 쓸 수 없어요`, `'${n}' is a parameter or global here, so it cannot be nonlocal`));
+              fn.up!.add(n);
+              // 바깥 함수를 다 읽은 뒤에 봄
+              later.push(() => {
+                if (!this.around(outer).some((f) => f.vars.has(n) && !f.up!.has(n))) this.fail(b, L(`바깥 함수에 '${n}' 이(가) 없어요${this.globals.has(n) ? ` — 맨 바깥 변수는 global ${n} 로 적어요` : ''}`, `The outer function has no '${n}'${this.globals.has(n) ? ` — use global ${n} for a variable outside all functions` : ''}`));
+              });
+            }
+          });
       for (const b of eachStmt(s.body)) {
         const ns = b.t === 'assign' ? b.to.flatMap(targets) : b.t === 'aug' || b.t === 'for' ? targets(b.to) : [];
-        for (const n of ns) if (!fn.globals.has(n) && !fn.vars.has(n)) fn.vars.set(n, { n });
+        for (const n of ns) if (!fn.globals.has(n) && !fn.up!.has(n) && !fn.vars.has(n)) fn.vars.set(n, { n });
         if (b.t === 'def' || b.t === 'class' || b.t === 'import' || b.t === 'from') this.safely(() => visit(b, fn));
         inside(stmtExprs(b), fn);
       }
       this.fns.push(fn);
-      if (!own) put(s.n, { k: 'fn', f: fn });
+      if (hide || own) return fn;
+      const t: T = { k: 'fn', f: fn };
+      if (!outer || /^lambda#/.test(s.n) || outer.globals.has(s.n)) put(s.n, t);
+      else {
+        const i = outer.vars.get(s.n);
+        if (i) i.t = t;
+        else outer.vars.set(s.n, { n: s.n, t });
+      }
       return fn;
     });
     const visit = (s: Stmt, f: Fn | null) => {
@@ -418,9 +478,9 @@ class PyCompiler {
           if (/^math\.(pi|e)$/.test(m[x.n])) this.consts.set(x.as ?? x.n, m[x.n] === 'math.pi' ? Math.PI : Math.E);
         }
       } else if (s.t === 'def') {
-        if (f) this.fail(s, L('함수 안에 또 함수를 만드는 것은 지원하지 않아요', 'Functions inside functions are not supported'));
-        if (this.globals.get(s.n)?.t?.k === 'fn') this.fail(s, L(`함수 '${s.n}' 을(를) 두 번 만들었어요`, `Function '${s.n}' is defined twice`));
-        addFn(s, null);
+        if (f?.ps.some((p) => p.n === s.n) || f?.up!.has(s.n)) this.fail(s, L(`'${s.n}' 이름은 이미 쓰고 있어요`, `The name '${s.n}' is already used`));
+        if ((f && !f.globals.has(s.n) ? f.vars : this.globals).get(s.n)?.t?.k === 'fn') this.fail(s, L(`함수 '${s.n}' 을(를) 두 번 만들었어요`, `Function '${s.n}' is defined twice`));
+        addFn(s, f);
       } else if (s.t === 'class') {
         if (f) this.fail(s, L('함수 안에 class 를 만드는 것은 지원하지 않아요 — 밖에 적어 주세요', 'A class inside a function is not supported — put it outside'));
         if (this.globals.get(s.n)?.t) this.fail(s, L(`'${s.n}' 이름은 이미 쓰고 있어요`, `The name '${s.n}' is already used`));
@@ -448,9 +508,29 @@ class PyCompiler {
       }
     };
     for (const s of eachStmt(ss)) this.safely(() => visit(s, null));
+    for (const f of later) this.safely(f);
   }
   private classes: Cls[] = [];
-  private addFn!: (s: FnDef, outer: Fn | null, own?: { inst: Inst; cls: Cls; vars: Map<string, Info> }) => Fn;
+  /** hide — 이름을 붙이지 않음(한 벌 더 만든 것) */
+  private addFn!: (s: FnDef, outer: Fn | null, own?: Own, hide?: boolean) => Fn;
+  /** 함수를 돌려주는 함수(maker)는 부르는 자리마다 따로 — make(1) 과 make(10) 의 변수가 섞이지 않게 */
+  private makers = new Map<object, Fn>();
+  private at(f: Fn, e: ExprOf<'call'>): Fn {
+    if (!f.maker) return f;
+    const had = this.makers.get(e);
+    if (had) return had;
+    const depth = Math.max(0, ...this.around(this.fn).map((x) => x.depth ?? 0)) + 1;
+    if (depth > 8) {
+      f.maker = false;
+      this.report(new PyError(e.line, e.col, L(`함수 '${f.def.n}' 이(가) 자기 자신을 다시 불러요 — EV3 에서는 안 돼요`, `Function '${f.def.n}' calls itself — this does not work on the EV3`), e.end));
+      return f;
+    }
+    const m = this.addFn(cloneDef(f.def), f.outer ?? null, f.own, true);
+    m.depth = depth;
+    this.makers.set(e, m);
+    this.changed = true;
+    return m;
+  }
 
   // ── class ─────────────────────────────
   /** 물려받은 것까지 차례로 */
@@ -470,7 +550,7 @@ class PyCompiler {
   private instance(c: Cls, e: ExprOf<'call'>): ObjInfo | undefined {
     const had = this.insts.get(e);
     if (had) return had;
-    const depth = (this.fn?.inst?.depth ?? 0) + 1;
+    const depth = Math.max(0, ...this.around(this.fn).map((f) => f.inst?.depth ?? 0)) + 1;
     if (depth > 8) {
       this.report(new PyError(e.line, e.col, L(`'${c.def.n}' 이(가) 만들어지면서 자기 자신을 또 만들어요`, `Creating '${c.def.n}' creates itself again`), e.end));
       return undefined;
@@ -534,6 +614,10 @@ class PyCompiler {
         this.report(new PyError(p.line, p.col, L(`'${i.n}' 에 객체 두 개(${a} · ${b})를 번갈아 담을 수 없어요 — 객체마다 다른 변수를 쓰고, 함께 하는 일은 메서드로 만들어 주세요`, `'${i.n}' cannot hold two different objects (${a}, ${b}) — use one variable per object and put shared work in a method`), p.end));
         return;
       }
+      if (i.t?.k === 'fn' && t.k === 'fn') {
+        this.report(new PyError(p.line, p.col, L(`'${i.n}' 에 서로 다른 함수 두 개를 담을 수 없어요 — 함수마다 다른 이름을 쓰세요`, `'${i.n}' cannot hold two different functions — use a different name for each`), p.end));
+        return;
+      }
       this.report(new PyError(p.line, p.col, L(`변수 '${i.n}' 에 ${a} 을(를) 담다가 ${b} 을(를) 넣었어요 — 다른 이름의 변수를 쓰세요`, `Variable '${i.n}' held ${a} but is now given ${b} — use a different variable`), p.end));
       return;
     }
@@ -554,8 +638,9 @@ class PyCompiler {
       }
       for (const f of this.fns) {
         if (!f.called) continue;
-        this.fn = f;
+        this.fn = f.inst ? f : (f.outer ?? null);
         f.def.ps.forEach((p, i) => p.def && this.grow(f.ps[i], this.infer(p.def), p.def));
+        this.fn = f;
         this.inferBody(f.def.body);
       }
       this.fn = null;
@@ -661,7 +746,7 @@ class PyCompiler {
       if (l?.k === 'list' && l.e && f.f.ps[0]) this.grow(f.f.ps[0], l.e, e);
       return;
     }
-    const f = t?.k === 'fn' ? t.f : t?.k === 'class' ? this.initOf(this.instance(t.c, e)) : undefined;
+    const f = t?.k === 'fn' ? this.at(t.f, e) : t?.k === 'class' ? this.initOf(this.instance(t.c, e)) : undefined;
     if (!f) return;
     this.use(f);
     const give = (i: Info | undefined, a: Expr) => {
@@ -795,7 +880,10 @@ class PyCompiler {
       const o = this.instance(f.c, e);
       return o && { k: 'obj', o };
     }
-    if (f?.k === 'fn') return f.f.ret ?? (this.hasReturn(f.f) ? undefined : NONE);
+    if (f?.k === 'fn') {
+      const g = this.at(f.f, e);
+      return g.ret ?? (this.hasReturn(g) ? undefined : NONE);
+    }
     if (f?.k === 'cls') {
       const o = this.make(f.n, e, false);
       return o ? { k: 'obj', o } : undefined;
@@ -1800,6 +1888,7 @@ class PyCompiler {
     if (b.key) {
       const k = this.infer(b.key);
       if (k?.k !== 'fn') this.fail(b.key, L('key 에는 함수 이름이나 lambda 를 넣어 주세요', 'Give key a function name or a lambda'));
+      this.value(b.key);
       key = (k as Extract<T, { k: 'fn' }>).f;
       if (key.ps.length !== 1) this.fail(b.key, L('key 함수는 값 하나를 받아야 해요', 'The key function must take one value'));
       if (!isNum(key.ret)) this.fail(b.key, L('key 함수는 숫자를 돌려줘야 해요', 'The key function must return a number'));
@@ -1877,9 +1966,10 @@ class PyCompiler {
       case 'name': {
         const k = this.consts.get(e.n);
         const i = this.look(e.n);
+        if (e.lam) this.defaults(e.lam);
         if (k !== undefined && i === this.globals.get(e.n)) return { a: k, t: FLOAT };
         if (!i) return this.noName(e);
-        if (!i.t) return this.fail(e, i.bad ? L(`'${e.n}' 의 값 종류가 정해지지 않았어요`, `The kind of '${e.n}' could not be decided`) : L(`'${e.n}' 에 값을 넣은 적이 없어요`, `'${e.n}' never gets a value`));
+        if (!i.t) return this.fail(e, i.bad ? L(`'${e.n}' 의 값 종류가 정해지지 않았어요`, `The kind of '${e.n}' could not be decided`) : L(`'${e.n}' 에 값을 넣은 적이 없어요`, `'${e.n}' never gets a value`) + this.outside(e.n));
         return { a: this.store(i.t) ? this.varOf(i) : 0, t: i.t };
       }
       case 'attr':
@@ -2348,7 +2438,7 @@ class PyCompiler {
     if (e.f.t === 'attr' && e.f.n === '__init__' && this.isSuper(e.f.o) && !this.infer(e.f) && !e.args.length && !e.kw.length) return { a: 0, t: NONE };
     const f = this.value(e.f);
     if (f.t.k === 'class') return this.create(f.t.c, e);
-    if (f.t.k === 'fn') return this.callFn(f.t.f, e);
+    if (f.t.k === 'fn') return this.callFn(this.at(f.t.f, e), e);
     if (f.t.k === 'cls') {
       const o = this.make(f.t.n, e, true)!;
       this.construct(o, e);
@@ -2388,14 +2478,30 @@ class PyCompiler {
       if (!slots[i]) this.fail(e, L(`'${n}' 함수에 '${p.n}' 값이 빠졌어요`, `'${n}' is missing a value for '${p.n}'`));
     });
     const vals = slots.map((s, i) => {
-      const v = this.value(s!);
       const t = f.ps[i].t;
+      const d = s === f.def.ps[i].def;
+      if (d && f.dv?.[i]) return this.varOf(f.dv[i]!);
+      const fn = this.fn;
+      if (d) this.fn = f.inst ? f : (f.outer ?? null);
+      const v = this.value(s!);
+      this.fn = fn;
       if (!t) return null;
       if (!this.store(t)) return null;
       const a = this.conv(v, t, s!);
       return this.guard(a, slots.slice(i + 1) as Expr[]);
     });
     return this.run(f, vals);
+  }
+  /** 기본값은 파이썬처럼 함수를 만드는 때의 값 — 바로 적은 값이 아니면 셈해 둠 */
+  private defaults(d: FnDef): void {
+    const f = this.fns.find((x) => x.def === d);
+    if (!f?.called) return;
+    d.ps.forEach((p, i) => {
+      const t = f.ps[i].t;
+      if (!p.def || fixed(p.def) || !t || !this.store(t) || isArr(t)) return;
+      const to = ((f.dv ??= [])[i] ??= { n: p.n, t });
+      this.move(this.conv(this.value(p.def), t, p.def), this.varOf(to));
+    });
   }
   /** 칸에 값을 넣고 부름(null = 모터처럼 이름만인 것) */
   private run(f: Fn, vals: (Arg | null)[]): Val {
@@ -2430,17 +2536,21 @@ class PyCompiler {
     Object.assign(this, keep);
   }
   /** 함수 밖에서도 보이는 객체인가 — 전역 변수나, 그런 객체의 칸에 담긴 것 */
-  private shared(o: ObjInfo, seen = new Set<string>()): boolean {
-    if (!o.home) return true;
+  private shared(o: ObjInfo, seen = new Set<string>(), around = this.outs[this.outs.length - 1]?.fns): boolean {
+    if (!o.home || around?.has(o.home)) return true;
     if (seen.has(o.id)) return false;
     seen.add(o.id);
     const holds = (is: Iterable<Info>) => [...is].some((i) => i.t?.k === 'obj' && i.t.o.id === o.id);
-    return holds(this.globals.values()) || [...this.insts.values()].some((x) => holds(x.inst!.fields.values()) && this.shared(x, seen));
+    return holds(this.globals.values()) || [...this.insts.values()].some((x) => holds(x.inst!.fields.values()) && this.shared(x, seen, around));
   }
   /** 상태를 담는 이름 — 함수 안에서만 쓰는 객체는 동시에 도는 일마다 따로 */
   private own(o: ObjInfo): string {
-    return this.ctx && !this.shared(o) ? `${o.id}~${this.ctx}` : o.id;
+    // 바깥 함수의 것이면 그 함수가 도는 일의 것
+    for (let i = this.outs.length - 1; i >= 0; i--) if (!this.shared(o, undefined, this.outs[i].fns)) return `${o.id}~${this.outs[i].ctx}`;
+    return o.id;
   }
+  /** 지금 만드는 일들(안쪽이 뒤) — fns 는 그 일의 함수를 감싼 바깥 함수들 */
+  private outs: { ctx: number; fns: Set<Fn> }[] = [];
   /** Thread 를 쓰는 글인가 */
   private multi = false;
   private threads = new Map<string, ThreadInfo>();
@@ -2451,6 +2561,7 @@ class PyCompiler {
   private thread(o: ObjInfo, b: Record<string, Expr | undefined>, e: ExprOf<'call'>): void {
     const f = o.fn!;
     const n = f.def.n;
+    this.value(b.target!);
     if (b.daemon && b.daemon.t !== 'bool') this.fail(b.daemon, L('daemon 에는 True 나 False 를 바로 적어 주세요', 'Write True or False for daemon'));
     if (b.args && b.args.t !== 'list') this.fail(b.args, L('args 에는 (1, 2) 처럼 묶어 넣어 주세요 — 하나면 (1,)', 'Give args as a tuple like (1, 2), or (1,) for one value'));
     const given = b.args?.t === 'list' ? b.args.items : [];
@@ -2461,7 +2572,10 @@ class PyCompiler {
       this.objs.push({ kind: 'thread', code, locals: 0 });
       th = { id: this.objs.length, on: this.slot('b'), args: [], daemon: b.daemon?.t === 'bool' && b.daemon.v };
       this.threads.set(o.id, th);
-      const was = this.fns.map((x) => ({ x, id: x.id, retV: x.retV, busy: x.busy, vs: [...x.vars.values()].map((v) => [v, v.v] as const) }));
+      // 안쪽 함수를 맡기면 바깥 함수의 변수는 함께 씀
+      const fns = new Set(this.around(f.outer));
+      const was = this.fns.map((x) => ({ x, id: x.id, retV: x.retV, busy: x.busy, vs: fns.has(x) ? [] : [...x.vars.values()].map((v) => [v, v.v] as const) }));
+      this.outs.push({ ctx: this.objs.length, fns });
       const mine = [...this.insts.values()].filter((x) => !this.shared(x)).flatMap((x) => [...x.inst!.fields.values()].map((v) => [v, v.v] as const));
       for (const [v] of mine) v.v = undefined;
       const keep = { c: this.c, fn: this.fn, loops: this.loops, free: this.free, used: this.used, ctx: this.ctx };
@@ -2481,12 +2595,14 @@ class PyCompiler {
       }
       for (const [v, at] of mine) v.v = at;
       Object.assign(this, keep);
+      this.outs.pop();
     }
     let k = 0;
     f.ps.forEach((p, i) => {
       const x = given[i] ?? f.def.ps[i].def;
       if (!x) this.fail(e, L(`'${n}' 함수에 '${p.n}' 값이 빠졌어요 — args=( ) 에 넣어 주세요`, `'${n}' is missing a value for '${p.n}' — put it in args=( )`));
-      const v = this.value(x);
+      const dv = given[i] ? undefined : f.dv?.[i];
+      const v = dv ? { a: this.varOf(dv), t: dv.t! } : this.value(x);
       if (!p.t || !this.store(p.t)) return;
       const to = th.args[k++].from;
       const a = this.conv(v, p.t, x);
@@ -3469,10 +3585,12 @@ class PyCompiler {
     switch (s.t) {
       case 'pass':
       case 'global':
+      case 'nonlocal':
       case 'import':
       case 'from':
-      case 'def':
         return;
+      case 'def':
+        return this.defaults(s);
       case 'class': {
         const c = this.classes.find((x) => x.def === s);
         if (!c) return;
@@ -3544,6 +3662,7 @@ class PyCompiler {
           if (s.e.t === 'list' && s.e.tuple) this.fail(s.e, L('한 번에 값 하나만 돌려줄 수 있어요', 'A function can only return one value'));
           const v = this.value(s.e);
           if (v.t.k === 'obj' && v.t.o.inst && v.t.o.home === this.fn) this.fail(s.e, L('함수 안에서 만든 객체는 돌려줄 수 없어요 — 객체는 함수 밖에서 만들어 주세요', 'An object made inside a function cannot be returned — create it outside the function'));
+          if (v.t.k === 'fn' && v.t.f.outer && !this.fn.maker) this.fail(s.e, L('안에서 만든 함수는 return 이름 꼴로 바로 돌려줘야 해요', 'Return an inner function directly by its name'));
           if (this.fn.ret && this.fn.retV) this.move(this.conv(v, this.fn.ret, s.e), this.fn.retV);
         }
         c.op('RETURN');
@@ -3700,7 +3819,9 @@ class PyCompiler {
     const main: ObjDef = { kind: 'thread', code: this.c, locals: 0 };
     this.objs.push(main);
     this.body(ast);
-    for (const f of this.fns) if (!f.called && !f.inst && !f.def.n.startsWith('lambda#')) this.warn(f.def, L(`함수 '${f.def.n}' 을(를) 부르는 곳이 없어요 — 실행 파일에 넣지 않았어요`, `Function '${f.def.n}' is never called, so it is left out`));
+    const spot = (f: Fn) => `${f.def.line}:${f.def.col}`;
+    const used = new Set(this.fns.filter((f) => f.called).map(spot));
+    for (const f of this.fns) if (!used.has(spot(f)) && this.around(f.outer).every((x) => used.has(spot(x))) && !f.inst && !f.def.n.startsWith('lambda#')) this.warn(f.def, L(`함수 '${f.def.n}' 을(를) 부르는 곳이 없어요 — 실행 파일에 넣지 않았어요`, `Function '${f.def.n}' is never called, so it is left out`));
     for (const c of this.classes) if (!c.made && c.methods.size && !this.classes.some((x) => x.made && [...this.line(x)].includes(c))) this.warn(c.def, L(`class '${c.def.n}' 로 만든 객체가 없어요 — 실행 파일에 넣지 않았어요`, `No object of class '${c.def.n}' is created, so it is left out`));
     // 동시에 도는 일이 다 끝나기를 기다림(서로를 시작할 수 있어 두 번 봄)
     const ths = [...this.threads.values()];
