@@ -66,9 +66,33 @@ function load(): Saved {
 /** 글에서 변수마다 무엇인지(Motor · ColorSensor …) — 자동 완성용 */
 export function kindsIn(src: string): Map<string, string> {
   const m = new Map<string, string>();
-  for (const x of src.matchAll(/^[ \t]*([A-Za-z_]\w*)\s*=\s*([A-Z]\w*)\(/gm)) if (API[x[2]]) m.set(x[1], x[2]);
-  for (const x of src.matchAll(/^[ \t]*([A-Za-z_]\w*)\s*=\s*\[/gm)) m.set(x[1], 'list');
+  const mine = classesIn(src);
+  // self.arm = Motor(…) 도 — 이름은 마지막 낱말로
+  for (const x of src.matchAll(/^[ \t]*(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\(/gm)) {
+    if (/^[A-Z]/.test(x[2]) && API[x[2]]) m.set(x[1], x[2]);
+    else if (mine.has(x[2])) m.set(x[1], 'class ' + x[2]);
+    else if (x[2] === 'dict') m.set(x[1], 'dict');
+  }
+  for (const x of src.matchAll(/^[ \t]*(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)\s*=\s*([[{])/gm)) m.set(x[1], x[2] === '[' ? 'list' : 'dict');
   return m;
+}
+/** 내가 만든 class → 그 안의 메서드 · 칸(물려받은 것까지) */
+export function classesIn(src: string): Map<string, { label: string; type: string; line: number }[]> {
+  const out = new Map<string, { label: string; type: string; line: number }[]>();
+  let cur: { label: string; type: string; line: number }[] | null = null;
+  src.split('\n').forEach((l, line) => {
+    const c = /^class\s+([A-Za-z_]\w*)\s*(?:\(\s*(\w*)\s*\))?\s*:/.exec(l);
+    if (c) out.set(c[1], (cur = [...(out.get(c[2] ?? '') ?? [])]));
+    else if (/^[^\s#]/.test(l)) cur = null;
+    if (!cur || c) return;
+    const add = (label: string, type: string) => {
+      if (!label.startsWith('__') && !cur!.some((x) => x.label === label)) cur!.push({ label, type, line });
+    };
+    const d = /^\s+def\s+([A-Za-z_]\w*)/.exec(l);
+    if (d) add(d[1], 'function');
+    for (const f of l.matchAll(/\bself\.([A-Za-z_]\w*)\s*[-+*/%]?=(?!=)/g)) add(f[1], 'property');
+  });
+  return out;
 }
 const PARTS: Record<string, string> = { screen: 'Screen', speaker: 'Speaker', light: 'Light', buttons: 'Buttons' };
 
@@ -94,7 +118,18 @@ export function complete(c: CompletionContext): CompletionResult | null {
   if (mod) return { from: c.pos - mod[1].length, options: Object.keys(MODULES).map((label) => ({ label, type: 'namespace' })) };
   const dot = /([A-Za-z_]\w*)(?:\.(screen|speaker|light|buttons))?\.(\w*)$/.exec(before);
   if (dot) {
-    const kind = kindsIn(src).get(dot[1]);
+    let kind = kindsIn(src).get(dot[1]);
+    if (dot[1] === 'self') {
+      const up = src.slice(0, line.from).match(/^class\s+[A-Za-z_]\w*/gm);
+      if (up) kind = 'class ' + up[up.length - 1].split(/\s+/)[1];
+    }
+    if (kind?.startsWith('class ') && !dot[2]) {
+      const here = c.state.doc.lineAt(c.pos).number - 1;
+      const options = (classesIn(src).get(kind.slice(6)) ?? [])
+        .filter((x) => x.line !== here || x.label !== dot[3])
+        .map(({ label, type }) => (type === 'function' ? snippetCompletion(label + '(${})', { label, type }) : { label, type }));
+      return { from: c.pos - dot[3].length, options };
+    }
     const from = c.pos - dot[3].length;
     const cls = dot[2] ? PARTS[dot[2]] : (kind ?? (MODULES[dot[1]] && !dot[1].includes('.') ? dot[1] : ''));
     if (MEDIA[dot[1]])
@@ -118,7 +153,7 @@ export function complete(c: CompletionContext): CompletionResult | null {
     names.delete(b);
     options.push(callOption('builtin.' + b, b));
   }
-  for (const k of ['if', 'elif', 'else', 'while', 'for', 'in', 'def', 'return', 'break', 'continue', 'and', 'or', 'not', 'True', 'False', 'None', 'import', 'from', 'global', 'pass', 'lambda']) {
+  for (const k of ['if', 'elif', 'else', 'while', 'for', 'in', 'def', 'return', 'break', 'continue', 'and', 'or', 'not', 'True', 'False', 'None', 'import', 'from', 'global', 'pass', 'lambda', 'class', 'self', 'super', 'del']) {
     names.delete(k);
     options.push({ label: k, type: 'keyword' });
   }

@@ -434,7 +434,7 @@ export const GUIDE: GuideGroup[] = [
   },
   {
     id: 'data',
-    name: L('숫자 · 글자 · 목록', 'Numbers, text, lists'),
+    name: L('숫자 · 글자 · 목록 · 사전', 'Numbers, text, lists, dictionaries'),
     items: [
       {
         sig: '+  −  *  /  //  %  **',
@@ -460,7 +460,7 @@ export const GUIDE: GuideGroup[] = [
       {
         sig: '[a, b, …]',
         keys: ['builtin.len', 'list.append', 'list.pop', 'list.clear', 'builtin.any'],
-        text: L('숫자 여러 개를 담는 목록이에요. 첫째가 0번, 마지막은 −1번. append 로 뒤에 더하고 pop() 으로 마지막을 꺼내요. len 은 개수.', 'A list that holds several numbers. The first is item 0 and the last is -1. append adds to the end, pop() takes the last one out, and len counts them.'),
+        text: L('숫자나 글자 여러 개를 담는 목록이에요(한 목록에는 한 종류만). 첫째가 0번, 마지막은 −1번. append 로 뒤에 더하고 pop() 은 마지막, pop(0) 은 첫째를 꺼내요. len 은 개수, 있는지는 in 으로 봐요.', 'A list that holds several numbers or pieces of text (one kind per list). The first is item 0 and the last is -1. append adds to the end, pop() takes out the last and pop(0) the first. len counts them and in checks whether something is there.'),
         code: 'values = [3, 1, 2]\nvalues.append(10)\nvalues[0] = 7\nfor v in values:\n    print(v)\nprint(len(values), values[-1])',
         tags: '리스트 배열',
       },
@@ -486,6 +486,20 @@ export const GUIDE: GuideGroup[] = [
         tags: '정렬 순서 가운데 값 중간값',
       },
       {
+        sig: "{'a': 1, 'b': 2}",
+        keys: ['builtin.dict', 'dict.get', 'dict.pop', 'dict.update', 'dict.clear'],
+        text: L("이름표를 붙여 값을 담는 사전이에요. d['키'] 로 꺼내고 d['키'] = 값 으로 넣거나 바꿔요. 있는지는 '키' in d, 없을 수도 있으면 d.get('키', 0) 처럼 대신 쓸 값을 적어요. 지우기는 del d['키']. 키끼리, 값끼리는 같은 종류여야 해요.", "A dictionary stores values under labels. Read one with d['key'] and add or change it with d['key'] = value. Check with 'key' in d, or use d.get('key', 0) to give a fallback. Remove one with del d['key']. All keys must be one kind, and all values one kind."),
+        code: "speeds = {'slow': 100, 'fast': 500}\nspeeds['mid'] = 300\nprint(speeds['fast'], speeds.get('none', 0))\nif 'slow' in speeds:\n    print(len(speeds))",
+        tags: '딕셔너리 딕트 dict 사전 키 값 이름표',
+      },
+      {
+        sig: 'for k, v in d.items()',
+        keys: ['dict.items', 'dict.keys', 'dict.values'],
+        text: L('사전에서 키와 값을 하나씩 꺼내요. 키만이면 for k in d, 값만이면 d.values() 를 써요.', 'Goes through a dictionary one key and value at a time. Use for k in d for the keys only, or d.values() for the values only.'),
+        code: "names = {Color.RED: 'stop', Color.GREEN: 'go'}\nfor key, text in names.items():\n    print(key, text)",
+        tags: '딕셔너리 되풀이 반복 키 값 색 이름',
+      },
+      {
         sig: 'random.randint(a, b)',
         keys: ['random.randint', 'random.random', 'random.choice'],
         text: L('a 부터 b 까지 정수 하나를 아무렇게나 골라요(둘 다 −32768 ~ 32767). random() 은 0 ~ 1 사이 소수, choice(목록)은 목록에서 하나.', 'Picks a random whole number from a to b (both within -32768 to 32767). random() gives a decimal from 0 to 1 and choice(list) picks an item.'),
@@ -500,6 +514,35 @@ export const GUIDE: GuideGroup[] = [
         code: 'print(math.sqrt(16), math.sin(math.radians(30)))',
         needs: ['import math'],
         tags: '수학 제곱근 사인 코사인 파이',
+      },
+    ],
+  },
+  {
+    id: 'class',
+    name: L('클래스(class)', 'Classes'),
+    items: [
+      {
+        sig: L('class 이름:', 'class Name:'),
+        keys: [],
+        text: L('값과 할 일을 한데 묶어요. __init__ 은 만들 때 한 번 실행되고, self.이름 이 그 객체의 값이에요. 메서드의 첫 칸에는 늘 self 를 적어요. 객체마다 변수를 하나씩 두세요 — 목록에 담거나 한 변수에 두 객체를 번갈아 넣을 수는 없어요.', 'Bundles values and actions together. __init__ runs once when the object is made, and self.name is a value that belongs to it. Always put self first in a method. Keep each object in its own variable — objects cannot go in lists, and one variable cannot switch between two objects.'),
+        code: 'class Lamp:\n    def __init__(self, times):\n        self.times = times\n        self.count = 0\n\n    def blink(self):\n        for i in range(self.times):\n            ev3.light.on(Color.ORANGE)\n            wait(200)\n            ev3.light.off()\n            wait(200)\n        self.count += 1\n\nlamp = Lamp(3)\nlamp.blink()\nprint(lamp.count)',
+        needs: [EV3],
+        tags: '클래스 객체 물체 메서드 init self 오브젝트',
+      },
+      {
+        sig: L('모터를 담은 class', 'A class with motors'),
+        keys: [],
+        text: L('모터 · 센서를 self 에 담으면 로봇의 일부를 이름으로 부를 수 있어요.', 'Put motors and sensors in self to control a part of your robot by name.'),
+        code: 'class Arm:\n    def __init__(self, port):\n        self.motor = Motor(port)\n        self.is_up = False\n\n    def up(self):\n        if not self.is_up:\n            self.motor.run_angle(300, 90)\n            self.is_up = True\n\n    def down(self):\n        if self.is_up:\n            self.motor.run_angle(300, -90)\n            self.is_up = False\n\narm = Arm(Port.A)\narm.up()\narm.down()',
+        needs: [],
+        tags: '클래스 로봇 팔 집게',
+      },
+      {
+        sig: L('class 새것(원래것):', 'class New(Base):'),
+        keys: [],
+        text: L('이미 만든 내 class 를 물려받아 다른 부분만 새로 적어요. super() 로 원래 메서드를 불러요. __str__ 이 돌려준 글자가 print 에 보여요.', 'Builds on one of your own classes and rewrites only what is different. super() calls the original method. The text returned by __str__ is what print shows.'),
+        code: "class Pet:\n    def __init__(self, name):\n        self.name = name\n\n    def sound(self):\n        return '...'\n\n    def __str__(self):\n        return self.name + ': ' + self.sound()\n\nclass Puppy(Pet):\n    def __init__(self, name, age):\n        super().__init__(name)\n        self.age = age\n\n    def sound(self):\n        return 'woof'\n\npet = Puppy('Rex', 2)\nprint(pet, pet.age)",
+        tags: '상속 물려받기 super str 클래스',
       },
     ],
   },

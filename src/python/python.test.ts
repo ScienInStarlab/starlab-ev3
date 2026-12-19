@@ -38,6 +38,272 @@ try {
 }
 
 const SAME: Record<string, string> = {
+  '객체 — 동시에 도는 일마다 따로 · 밖의 것은 함께': `from threading import Thread
+import time
+class Sum:
+    def __init__(self, n):
+        self.n = n
+        self.t = 0
+    def add(self, k):
+        self.t += k * self.n
+class Holder:
+    def __init__(self):
+        self.s = Sum(1)
+        self.r = {}
+h = Holder()
+out = [0, 0, 0]
+def job(i, n):
+    s = Sum(n)
+    for k in range(6):
+        s.add(k)
+        time.sleep(0.003)
+    out[i] = s.t
+def one():
+    h.s.add(5)
+    h.r['done'] = 1
+a = Thread(target=job, args=(0, 1))
+b = Thread(target=job, args=(1, 10))
+c = Thread(target=one)
+d = Thread(target=h.s.add, args=(2,))
+a.start()
+b.start()
+job(2, 100)
+a.join()
+b.join()
+c.start()
+c.join()
+d.start()
+d.join()
+print(out, h.s.t, h.r)
+g = h.s
+print(g == h.s, g is not None, h == h, g.n)
+`,
+  '사전': `d = {'left': 90, 'right': -90}
+print(d, len(d), d['left'], 'right' in d, 'up' in d, 'up' not in d)
+d['up'] = 5
+d['left'] += 10
+d['left'] = d['left'] * 2
+print(d)
+for k in d:
+    print(k, d[k])
+for k, v in d.items():
+    print(k + ':', v)
+print(d.get('up', 0), d.get('zz', -1), d.get('zz', 7) + 1)
+print(d.pop('right'), d)
+print(d.pop('none', 99))
+del d['up']
+print(d, bool(d))
+d.clear()
+print(d, bool(d), len(d))
+d['a'] = 1
+d.update({'b': 2, 'a': 3})
+print(list(d.keys()), list(d.values()), sum(d.values()), max(d.values()))
+print(list(d))
+`,
+  '사전 — 숫자 키 · 글자 값 · 실수 · 참거짓': `names = {1: 'one', 2: 'two', 30: 'thirty'}
+n = 2
+print(names[n], names[30], names)
+names[n] = names[1] + '!'
+print(names[2], len(names[2]), names.get(5, 'none'), names.get(30, 'none'))
+speed = {'slow': 1.5, 'fast': 2}
+speed['mid'] = 1.75
+print(speed['mid'], speed['slow'] * 2)
+seen = {}
+for x in [3, 1, 3, 3, 2, 1]:
+    if x in seen:
+        seen[x] += 1
+    else:
+        seen[x] = 1
+print(seen)
+for k in sorted(seen):
+    print(k, seen[k])
+on = {'a': True, 'b': False}
+for m in on:
+    if on[m]:
+        print(m)
+e = dict()
+for c in ['x', 'y', 'x']:
+    e[c] = e.get(c, 0) + 1
+print(e)
+`,
+  '사전 — 한 줄 · 함수 · 쌓은 글자 키': `sq = {x: x * x for x in range(5) if x != 2}
+print(sq)
+up = {k: v + 1 for k, v in sq.items() if v}
+print(up, [k for k in up], [v for v in up.values()])
+def add(d, k, n):
+    d[k] = d.get(k, 0) + n
+    return len(d)
+t = {}
+for i in range(3):
+    add(t, 'k' + str(i), i)
+    add(t, 'k' + str(i), 10)
+print(t)
+print(add(t, 'k1', 5), t['k1'])
+def total(d):
+    s = 0
+    for k, v in d.items():
+        s += v
+    return s
+print(total(t), total({'q': 1, 'r': 2}))
+a = 'k'
+print(a + '2' in t, a + '9' in t)
+`,
+  '글자 목록': `w = ['cat', 'horse', 'ox']
+print(w, w[1], len(w), w[-1], 'ox' in w, 'dog' in w, 'dog' not in w)
+w.append('dog' + '!')
+print(w, w[3])
+w[0] = w[0] + w[1]
+for x in w:
+    print(x, len(x))
+print(w.pop(), w.pop(0), w)
+print([x + '?' for x in w if len(x) > 2], w[::-1], w + ['z'])
+print(sorted(w, key=lambda s: len(s)))
+del w[0]
+print(w)
+n = [5, 6, 7, 8]
+print(n.pop(1), n.pop(-1), n)
+del n[0]
+print(n)
+a, b = ['p', 'q']
+a, b = b, a
+print(a, b)
+`,
+  'class': `class Counter:
+    """세는 것"""
+    step = 1
+    name: str = 'cnt'
+
+    def __init__(self, start=0, label='c'):
+        self.n = start
+        self.label = label
+        self.log = []
+
+    def up(self, by=1):
+        self.n += by * self.step
+        self.log.append(self.n)
+        return self.n
+
+    def twice(self):
+        self.up()
+        self.up(by=2)
+        return self.n * 2
+
+    def __str__(self):
+        return f'{self.label}={self.n}'
+
+a = Counter()
+b = Counter(10, label='b')
+print(a.up(), a.up(5), b.up())
+print(a.twice(), b.twice(), a.n, b.n)
+print(a, b, str(a) + '!', f'<{b}>')
+print(a.log, b.log, len(a.log))
+a.step = 10
+a.up()
+Counter.step = 3
+print(a.n, a.step, Counter.step, a.name)
+b.n = 100
+b.n -= 1
+b.label = 'changed'
+print(b, b.n > 50)
+b.log[0] = -5
+print(b.log)
+`,
+  'class — 물려받기': `class Animal:
+    legs = 4
+    def __init__(self, name):
+        self.name = name
+    def sound(self):
+        return '...'
+    def talk(self):
+        return self.name + ' ' + self.sound() + ' ' + str(self.legs)
+
+class Dog(Animal):
+    def sound(self):
+        return 'woof'
+
+class Bird(Animal):
+    legs = 2
+    def __init__(self, name, fly):
+        super().__init__(name)
+        self.fly = fly
+    def sound(self):
+        return 'tweet'
+    def talk(self):
+        s = super().talk()
+        return s + (' flies' if self.fly else ' walks')
+
+class Duck(Bird):
+    def sound(self):
+        return 'quack/' + super().sound()
+
+for_all = Animal('cow')
+d = Dog('rex')
+b = Bird('tit', True)
+k = Duck('don', False)
+print(for_all.talk())
+print(d.talk(), d.legs)
+print(b.talk())
+print(k.talk(), k.fly)
+`,
+  'class — 안에 객체 · 사전 · 함수에 넘기기': `class Wheel:
+    def __init__(self, size):
+        self.size = size
+        self.turns = 0
+    def roll(self, n):
+        self.turns += n
+        return self.size * n
+
+class Car:
+    def __init__(self, size):
+        self.left = Wheel(size)
+        self.right = Wheel(size + 1)
+        self.parts = {'door': 2}
+        self.dist = 0.0
+        self.f = lambda x: x * 2
+    def go(self, n):
+        self.dist += self.left.roll(n) / 2 + self.right.roll(n) / 2
+        self.parts['go'] = self.parts.get('go', 0) + 1
+        for k, v in self.parts.items():
+            if k == 'go':
+                print(k, v)
+
+c = Car(5)
+d = Car(50)
+c.go(2)
+c.go(3)
+d.go(1)
+print(c.dist, c.left.turns, c.right.turns, d.dist, d.left.turns)
+print(c.parts, d.parts, c.right.size)
+c.left.size = 9
+print(c.left.roll(1), c.left.size)
+
+class Box:
+    def __init__(self):
+        self.items = [1, 2]
+    def add(self, x):
+        self.items.append(x)
+    def total(self):
+        return sum(self.items)
+
+def fill(box, n):
+    for i in range(n):
+        box.add(i * 10)
+    return box.total()
+
+box = Box()
+print(fill(box, 3), box.items)
+class Point:
+    pass
+p = Point()
+p.x = 3
+p.y = p.x + 0.5
+p.x += 1
+print(p.x, p.y)
+for i in range(3):
+    t = Wheel(i)
+    t.roll(i)
+    print(t.size, t.turns)
+`,
   '정수 · 실수 계산': `a = 7
 b = -2
 print(a + b, a - b, a * b, a // b, a % b, -7 // 2, -7 % 2, 7 % -3)
@@ -515,7 +781,24 @@ describe('잘못 알려 주기', () => {
     ['없는 명령', HEAD + `m = Motor(Port.A)\nm.rum(100)\n`, /'run'/],
     ['값 빠짐', HEAD + `m = Motor(Port.A)\nm.run()\n`, /'speed'/],
     ['되부르기', `def f(n):\n    return f(n - 1)\nf(3)\n`, /자기 자신/],
-    ['class', `class A:\n    pass\n`, /class/],
+    ['집합', `s = {1, 2}\n`, /키: 값/],
+    ['사전에 다른 꼴', `d = {'a': 1}\nd['b'] = 'x'\n`, /^2: /],
+    ['사전 키가 다른 꼴', `d = {'a': 1}\nprint(d[3])\n`, /^2: .*키는 글자/],
+    ['items 에 변수 하나', `d = {'a': 1}\nfor x in d.items():\n    print(x)\n`, /^2: .*두 개/],
+    ['사전에 없는 명령', `d = {'a': 1}\nd.remove('a')\n`, /^2: .*get, keys/],
+    ['self 빠짐', `class A:\n    def go():\n        pass\n`, /^2: .*self/],
+    ['없는 메서드', `class A:\n    def go(self):\n        pass\na = A()\na.goo()\n`, /^5: .*'go'/],
+    ['없는 칸', `class A:\n    def __init__(self):\n        self.speed = 1\na = A()\nprint(a.sped)\n`, /^5: .*'speed'/],
+    ['값 빠진 객체', `class A:\n    def __init__(self, n):\n        self.n = n\na = A()\n`, /^4: .*'n'/],
+    ['__init__ 없는데 값', `class A:\n    pass\na = A(3)\n`, /^3: .*__init__/],
+    ['객체를 목록에', `class A:\n    pass\na = A()\nb = [a]\n`, /^4: .*목록/],
+    ['변수 하나에 객체 둘', `class A:\n    def go(self):\n        pass\na = A()\na = A()\na.go()\n`, /^5: .*객체 두 개/],
+    ['물려받을 수 없는 것', HEAD + `class A(Motor):\n    pass\n`, /내 class/],
+    ['자기를 또 만듦', `class A:\n    def __init__(self):\n        self.a = A()\na = A()\n`, /^3: .*또 만들/],
+    ['보여 줄 글 없는 객체', `class A:\n    pass\na = A()\nprint(a)\n`, /^4: .*__str__/],
+    ['객체 돌려주기', `class A:\n    pass\ndef f():\n    a = A()\n    return a\nb = f()\n`, /^5: /],
+    ['class 안의 문장', `class A:\n    print(1)\n`, /^2: /],
+    ['데코레이터', `class A:\n    @property\n    def x(self):\n        return 1\n`, /^2: /],
     ['괄호 빠진 조건', HEAD + `t = TouchSensor(Port.S1)\nif t.pressed:\n    pass\n`, /괄호/],
     ['0 으로 나누기', `print(1 / 0)\n`, /0/],
     ['range 실수', `for i in range(2.5):\n    pass\n`, /정수/],
@@ -523,7 +806,7 @@ describe('잘못 알려 주기', () => {
     ['return 밖', `return 1\n`, /def/],
     ['자르기 간격', `a = [1]\ni = 2\nprint(a[::i])\n`, /간격/],
     ['자른 자리에 넣기', `a = [1]\na[0:1] = [2]\n`, /^2: .*자른/],
-    ['글자 목록', `a = [str(x) for x in range(3)]\n`, /^1: .*글자/],
+    ['글자 목록을 그냥 정렬', `a = sorted(['b', 'a'])\n`, /^1: .*key/],
     ['Thread 괄호', HEAD + `from threading import Thread\ndef f():\n    pass\nThread(target=f()).start()\n`, /괄호/],
     ['Thread 값 빠짐', HEAD + `from threading import Thread\ndef f(x):\n    print(x)\nThread(target=f).start()\n`, /'x'/],
     ['그림 자리에 소리', HEAD + `from pybricks.media.ev3dev import SoundFile\nev3.screen.load_image(SoundFile.A)\n`, /ImageFile/],

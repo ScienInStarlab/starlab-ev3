@@ -114,12 +114,21 @@ export const API: Record<string, [string, Ret]> = {
   'builtin.any': ['x', 'bool'],
   'builtin.range': ['*', 'special'],
   'builtin.list': ['x', 'special'],
+  'builtin.dict': ['', 'special'],
   'builtin.sorted': ['iterable,key=,reverse=', 'special'],
 
   'list.append': ['x', 'none'],
-  'list.pop': ['', 'special'],
+  'list.pop': ['index=', 'special'],
   'list.clear': ['', 'none'],
   'list.sort': ['key=,reverse=', 'none'],
+
+  'dict.get': ['key,default', 'special'],
+  'dict.keys': ['', 'special'],
+  'dict.values': ['', 'special'],
+  'dict.items': ['', 'special'],
+  'dict.pop': ['key,default=', 'special'],
+  'dict.update': ['other', 'none'],
+  'dict.clear': ['', 'none'],
 };
 
 /** 모듈 → 가져올 수 있는 이름(짧은 이름 → 표 안 이름) */

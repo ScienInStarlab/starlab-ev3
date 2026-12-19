@@ -38,7 +38,9 @@ export type Expr = Pos &
     | { t: 'idx'; o: Expr; i: Expr }
     | { t: 'slice'; o: Expr; a?: Expr; b?: Expr; c?: Expr }
     /** [e for to in it if …] — to 의 이름은 겹치지 않게 x#3 꼴로 바꿔 둠 */
-    | { t: 'comp'; e: Expr; fors: CompFor[] }
+    /** k 가 있으면 {k: e for …} */
+    | { t: 'comp'; k?: Expr; e: Expr; fors: CompFor[] }
+    | { t: 'dict'; items: { k: Expr; v: Expr }[] }
     | { t: 'cond'; c: Expr; a: Expr; b: Expr }
   );
 export interface CompFor {
@@ -61,6 +63,8 @@ export type Stmt = Pos &
     | { t: 'while'; c: Expr; body: Stmt[] }
     | { t: 'for'; to: Expr; it: Expr; body: Stmt[] }
     | { t: 'def'; n: string; ps: Param[]; body: Stmt[] }
+    | { t: 'class'; n: string; base?: Expr; body: Stmt[] }
+    | { t: 'del'; to: Expr[] }
     | { t: 'return'; e?: Expr }
     | { t: 'global'; ns: string[] }
     | { t: 'import'; mod: string; as?: string }
@@ -68,6 +72,7 @@ export type Stmt = Pos &
     | { t: 'break' | 'continue' | 'pass' }
   );
 export type FnDef = Extract<Stmt, { t: 'def' }>;
+export type ClassDef = Extract<Stmt, { t: 'class' }>;
 
 interface Tok extends Pos {
   k: 'name' | 'num' | 'str' | 'fstr' | 'op' | 'nl' | 'in' | 'out' | 'eof';
@@ -196,11 +201,9 @@ function tokenize(src: string): Tok[] {
 }
 
 const NOT_YET: Record<string, [string, string]> = {
-  class: ['클래스(class)는 EV3 기본 펌웨어로 옮길 수 없어요 — 함수(def)로 나눠 주세요', 'Classes are not supported on the stock firmware — use functions (def) instead'],
   try: ['try / except 는 지원하지 않아요', 'try / except is not supported'],
   raise: ['raise 는 지원하지 않아요', 'raise is not supported'],
   with: ['with 는 지원하지 않아요', 'with is not supported'],
-  del: ['del 은 지원하지 않아요', 'del is not supported'],
   assert: ['assert 는 지원하지 않아요', 'assert is not supported'],
   yield: ['yield 는 지원하지 않아요', 'yield is not supported'],
   async: ['async 는 지원하지 않아요', 'async is not supported'],
@@ -225,6 +228,20 @@ function rename(e: unknown, from: Map<string, string>): void {
     return rename(o.body, from);
   }
   for (const k of Object.keys(o)) if (typeof o[k] === 'object') rename(o[k], from);
+}
+
+/** 함수 · 클래스를 한 벌 더 — 객체마다 메서드를 따로 만들 때. lambda 이름도 새로 지음 */
+export function cloneDef(d: FnDef): FnDef {
+  const c = structuredClone(d);
+  const go = (e: unknown): void => {
+    if (Array.isArray(e)) return e.forEach(go);
+    if (!e || typeof e !== 'object') return;
+    const o = e as Record<string, unknown>;
+    if (o.lam) o.n = (o.lam as FnDef).n = 'lambda#' + ++made;
+    for (const k of Object.keys(o)) if (typeof o[k] === 'object') go(o[k]);
+  };
+  go(c);
+  return c;
 }
 
 const PREC: Record<string, number> = { '|': 1, '^': 2, '&': 3, '<<': 4, '>>': 4, '+': 5, '-': 5, '*': 6, '/': 6, '//': 6, '%': 6, '@': 6 };
@@ -324,6 +341,10 @@ class Parser {
       out.push({ t: 'for', to, it, body, ...p });
       return;
     }
+    if (this.eat('class')) {
+      out.push(this.classDef(s));
+      return;
+    }
     if (this.eat('def')) {
       const n = this.ident().v;
       this.need('(');
@@ -345,6 +366,27 @@ class Parser {
       return;
     }
     this.simpleLine(out);
+  }
+  classDef(s: Tok): Stmt {
+    const n = this.ident().v;
+    let base: Expr | undefined;
+    if (this.eat('(')) {
+      if (!this.is(')')) base = this.expr();
+      if (this.is(',')) this.fail(L('물려받는 클래스는 하나만 쓸 수 있어요', 'A class can inherit from only one class'));
+      this.need(')');
+    }
+    const p = this.pos(s);
+    const body = this.block();
+    for (const b of body) {
+      const bad = (m: string): never => {
+        throw new PyError(b.line, b.col, m, b.end);
+      };
+      if (b.t === 'def') {
+        if (/^__\w+__$/.test(b.n) && !['__init__', '__str__', '__repr__'].includes(b.n)) bad(L(`${b.n} 은(는) 아직 지원하지 않아요 — __init__ · __str__ 만 돼요`, `${b.n} is not supported yet — only __init__ and __str__`));
+        if (!b.ps.length || b.ps[0].def) bad(L(`메서드 '${b.n}' 의 첫 칸에는 self 를 적어 주세요 — def ${b.n}(self):`, `Put self first in method '${b.n}' — def ${b.n}(self):`));
+      } else if (b.t === 'assign' ? b.to.some((x) => x.t !== 'name') : b.t !== 'pass' && !(b.t === 'expr' && b.e.t === 'str')) bad(L('class 바로 안에는 메서드(def)와 변수 = 값 만 둘 수 있어요', 'Only methods (def) and name = value lines can go directly inside a class'));
+    }
+    return { t: 'class', n, base, body, ...p };
   }
   private noElse(k: string): void {
     if (this.is('else')) this.fail(L(`${k} 뒤의 else 는 지원하지 않아요`, `else after ${k} is not supported`));
@@ -379,6 +421,12 @@ class Parser {
     if (this.eat('return')) {
       const e = this.p.k === 'nl' || this.is(';') ? undefined : this.exprList();
       return { t: 'return', e, ...this.pos(s) };
+    }
+    if (this.eat('del')) {
+      const e = this.exprList();
+      const to = e.t === 'list' ? e.items : [e];
+      for (const x of to) if (x.t !== 'idx') throw new PyError(x.line, x.col, L('del 은 사전 · 목록의 한 칸에만 쓸 수 있어요 — del d[키]', 'del only works on one item of a dictionary or list — del d[key]'), x.end);
+      return { t: 'del', to, ...this.pos(s) };
     }
     if (this.eat('global')) {
       const ns = [this.ident().v];
@@ -423,7 +471,7 @@ class Parser {
     const m = this.p.k === 'op' && /^(\*\*|\/\/|[-+*/%&|^]|<<|>>)=$/.exec(this.p.v);
     if (m) {
       this.i++;
-      if (e.t !== 'name' && e.t !== 'idx') throw new PyError(e.line, e.col, L('여기에는 변수가 와야 해요', 'Expected a variable here'), e.end);
+      if (e.t !== 'name' && e.t !== 'idx' && e.t !== 'attr') throw new PyError(e.line, e.col, L('여기에는 변수가 와야 해요', 'Expected a variable here'), e.end);
       return { t: 'aug', to: e, op: m[1], e: this.exprList(), ...this.pos(s) };
     }
     return { t: 'expr', e, ...this.pos(s) };
@@ -434,13 +482,13 @@ class Parser {
     return s;
   }
   asTarget(e: Expr): Expr {
-    if ((e.t === 'name' && !e.lam) || e.t === 'idx') return e;
+    if ((e.t === 'name' && !e.lam) || e.t === 'idx' || e.t === 'attr') return e;
     if (e.t === 'slice') throw new PyError(e.line, e.col, L('자른 자리에 값을 넣는 것은 지원하지 않아요 — 순번으로 하나씩 넣어 주세요', 'Assigning to a slice is not supported — set items one by one'), e.end);
     if (e.t === 'list') {
       e.items.forEach((x) => this.asTarget(x));
       return e;
     }
-    throw new PyError(e.line, e.col, e.t === 'attr' ? L('이 값에는 넣을 수 없어요', 'This value cannot be assigned') : L("'=' 왼쪽에는 변수 이름이 와야 해요 (같은지 볼 때는 ==)", "The left side of '=' must be a variable (use == to compare)"), e.end);
+    throw new PyError(e.line, e.col, L("'=' 왼쪽에는 변수 이름이 와야 해요 (같은지 볼 때는 ==)", "The left side of '=' must be a variable (use == to compare)"), e.end);
   }
   target(): Expr {
     const s = this.p;
@@ -493,7 +541,7 @@ class Parser {
     return { t: 'name', n, lam: { t: 'def', n, ps, body: [{ t: 'return', e, line: e.line, col: e.col, end: e.end }], ...p }, ...p };
   }
   /** 값 뒤의 for … in … if … 를 읽어 한 줄 목록으로 */
-  comp(e: Expr, s: Tok): Expr {
+  comp(e: Expr, s: Tok, k?: Expr): Expr {
     const fors: CompFor[] = [];
     const from = new Map<string, string>();
     while (this.eat('for')) {
@@ -512,7 +560,8 @@ class Parser {
       fors.push({ to, it, ifs });
     }
     rename(e, from);
-    return { t: 'comp', e, fors, ...this.pos(s) };
+    rename(k, from);
+    return { t: 'comp', k, e, fors, ...this.pos(s) };
   }
   or(): Expr {
     const s = this.p;
@@ -667,7 +716,24 @@ class Parser {
       if (s.v === '(' && items.length === 1 && !comma) return items[0];
       return { t: 'list', items, tuple: s.v === '(', ...this.pos(s) };
     }
-    if (s.k === 'op' && s.v === '{') this.fail(L('사전 · 집합({ })은 지원하지 않아요 — 목록([ ])이나 if 를 써 주세요', 'Dictionaries and sets ({ }) are not supported — use lists ([ ]) or if'), s);
+    if (s.k === 'op' && s.v === '{') {
+      const items: { k: Expr; v: Expr }[] = [];
+      while (!this.is('}')) {
+        const k = this.expr();
+        if (!this.is(':')) this.fail(L('{ } 안에는  키: 값  을 적어 주세요 — 집합({1, 2})은 지원하지 않아요', 'Write  key: value  inside { } — sets ({1, 2}) are not supported'));
+        this.i++;
+        const v = this.expr();
+        if (this.is('for') && !items.length) {
+          const c = this.comp(v, s, k);
+          this.need('}');
+          return c;
+        }
+        items.push({ k, v });
+        if (!this.eat(',')) break;
+      }
+      this.need('}');
+      return { t: 'dict', items, ...this.pos(s) };
+    }
     if (s.k === 'nl' || s.k === 'eof') this.fail(L('줄이 끝났는데 값이 빠졌어요', 'The line ended but a value is missing'), s);
     this.fail(L(`'${s.v}' 자리에 값이 있어야 해요`, `Expected a value instead of '${s.v}'`), s);
   }
