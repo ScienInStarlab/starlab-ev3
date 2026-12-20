@@ -216,7 +216,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   const runBox = h('div', { class: 'py-run' }, h('p', { class: 'muted' }, L('▶ 다운로드 후 실행을 누르면 여기에 나와요. EV3 가 연결되지 않았으면 가상 브릭에서 돌아요.', 'Click ▶ Download and run to see it here. Without an EV3 it runs on a virtual brick.')), connectRow());
   const tabG = h('button', { type: 'button', class: 'py-tab', onclick: () => tab('guide') }, L('📖 API 안내서', '📖 API guide'));
   const tabS = h('button', { type: 'button', class: 'py-tab', onclick: () => tab('sample') }, L('💡 샘플', '💡 Samples'));
-  const sampleBox = h('div', { class: 'py-samples' }, ...SAMPLES.map(sampleCard));
+  const sampleBox = h('div', { class: 'py-samples' }, h('p', { class: 'muted' }, L('쉬운 것부터 차례로 있어요. 쓰던 코드를 지우지 않고 보려면 코드 보기, 실행해 보려면 편집기로 열기를 누르세요.', 'Easiest first. Use View code to look without replacing your code, or Open in editor to run it.')), ...SAMPLES.map(sampleCard));
   const tabR = h('button', { type: 'button', class: 'py-tab', onclick: () => tab('run') }, L('▶ 실행', '▶ Run'));
   const fold = h('button', { type: 'button', class: 'py-tab py-fold', title: L('오른쪽 칸 접기 · 펴기', 'Hide or show this panel'), 'aria-label': L('오른쪽 칸 접기 · 펴기', 'Hide or show this panel'), onclick: () => side.classList.toggle('folded') }, '⇥');
   const side = h('aside', { class: 'py-side' }, h('div', { class: 'py-tabs' }, tabG, tabS, tabR, fold), guideBox, sampleBox, runBox);
@@ -230,12 +230,12 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   }
   function sampleCard(s: Sample): HTMLElement {
     return h('article', { class: 'py-item' },
-      h('h4', {}, s.name),
+      h('h4', {}, s.name, h('span', { class: 'py-level l' + s.level }, [L('쉬움', 'Easy'), L('보통', 'Medium'), L('어려움', 'Hard')][s.level - 1])),
       h('p', {}, s.text),
-      h('ul', {}, ...s.steps.map((t) => h('li', {}, t))),
+      s.steps.length ? h('ul', {}, ...s.steps.map((t) => h('li', {}, t))) : null,
       h('p', { class: 'hint' }, L('쓰인 기능: ', 'Uses: ') + s.uses.join(' · ')),
       h('button', { type: 'button', class: 'btn btn-sm', title: L('편집기에 열기 — 지금 글 대신 들어가요', 'Open in the editor, replacing the current code'), onclick: () => replace({ name: s.file, src: s.src }) }, L('편집기로 열기', 'Open in editor')),
-      h('pre', { tabindex: '0', 'aria-label': L('샘플 코드', 'Sample code') }, s.src),
+      h('details', {}, h('summary', {}, L('코드 보기', 'View code')), h('pre', { tabindex: '0', 'aria-label': L('샘플 코드', 'Sample code') }, s.src)),
     );
   }
   function card(i: GuideItem): HTMLElement {
