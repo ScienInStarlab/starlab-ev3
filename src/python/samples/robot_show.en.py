@@ -2,6 +2,7 @@
 #
 # Controls: pick with the Up / Down buttons, start with the center button.
 #           In Guard and Colors, press the touch sensor to go back.
+#           The Back button ends the program.
 # Ports: motors B and C (wheels), A (arm) / sensors 1 touch, 3 color, 4 ultrasonic
 import math
 import random

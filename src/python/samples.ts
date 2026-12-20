@@ -22,6 +22,7 @@ export const SAMPLES: Sample[] = [
     text: L('메뉴에서 골라 하는 다섯 가지 놀이예요. EV3 없이 가상 브릭에서 해 볼 수 있어요.', 'Five activities you pick from a menu. Works on the virtual brick, no EV3 needed.'),
     steps: [
       L('브릭의 위 · 아래 버튼으로 고르고 가운데 버튼으로 시작해요.', 'Pick with the Up / Down buttons on the brick and start with the center button.'),
+      L('브릭의 뒤로 버튼은 언제든 프로그램을 끝내요. 메뉴로 돌아가는 버튼이 아니에요.', 'The Back button ends the program at any time. It does not go back to the menu.'),
       L('Dance — 음악에 맞춰 움직여요. 모터 각도를 보세요.', 'Dance: moves to music. Watch the motor angles.'),
       L('Guard — 초음파 거리를 줄이면 삑 소리가 빨라져요. 터치 센서를 누르면 끝나요.', 'Guard: lower the ultrasonic distance and the beeps get faster. Press the touch sensor to end.'),
       L('Colors — 컬러 센서를 빨강 · 초록 · 파랑 · 노랑으로 바꿔 모두 찾아요.', 'Colors: set the color sensor to red, green, blue and yellow to find them all.'),

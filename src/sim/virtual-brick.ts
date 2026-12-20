@@ -113,6 +113,10 @@ export class VirtualBrick {
   private last = 0;
   private running = false;
   private status: HTMLElement;
+  /** 멈춘 뒤 브릭 화면을 덮는 안내 — 그대로 두면 버튼이 안 먹는 것처럼 보임 */
+  private ended = h('div', { class: 'vb-ended', hidden: true },
+    h('b', {}, L('프로그램을 멈췄어요', 'Program stopped')),
+    h('span', {}, L('다시 하려면 위의 ▶ 다운로드 후 실행', 'To run again, click ▶ Download and run above')));
 
   constructor(private o: VirtualBrickOptions) {
     this.vm = new Vm(o.rbf);
@@ -160,6 +164,7 @@ export class VirtualBrick {
       this.audio = null;
     }
     this.running = true;
+    this.ended.hidden = true;
     this.t0 = performance.now();
     this.last = 0;
     this.say(L('실행 중', 'Running'));
@@ -220,6 +225,7 @@ export class VirtualBrick {
     this.audio = null;
     this.led = 1;
     this.drawLed();
+    if (why === 'stop') this.ended.hidden = false;
     this.say(why === 'done'
         ? L('프로그램이 끝났어요', 'Program finished')
         : why === 'stop'
@@ -577,6 +583,7 @@ export class VirtualBrick {
         e.preventDefault();
         if (id === 6) {
           this.stop();
+          this.ended.hidden = false; // 이미 끝난 프로그램의 화면도 닫음(실제 브릭처럼)
           return;
         }
         this.pressed.add(id);
@@ -602,7 +609,7 @@ export class VirtualBrick {
         btn(3, 'down', L('아래', 'Down')),
       ),
     );
-    const body = h('div', { class: 'vb-body' }, h('div', { class: 'vb-screen' }, this.lcd), h('div', { class: 'vb-leds' }, ledL, pad, ledR));
+    const body = h('div', { class: 'vb-body' }, h('div', { class: 'vb-screen' }, this.lcd, this.ended), h('div', { class: 'vb-leds' }, ledL, pad, ledR));
 
     const sensorRows = h('div', { class: 'vb-sensors' });
     const drawSensors = () => {

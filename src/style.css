@@ -490,7 +490,7 @@ html.in-project #app { height: 100vh; }
 /* ── 가상 브릭 ── */
 .vbrick { margin: 8px 0 12px; }
 .vb-body { background: #e5e7eb; border: 2px solid #9ca3af; border-radius: 18px; padding: 12px 12px 10px; max-width: 300px; }
-.vb-screen { background: #c9d3b8; border: 3px solid #4b5563; border-radius: 6px; padding: 3px; }
+.vb-screen { position: relative; background: #c9d3b8; border: 3px solid #4b5563; border-radius: 6px; padding: 3px; }
 .vb-lcd { display: block; width: 100%; height: auto; aspect-ratio: 178 / 128; image-rendering: pixelated; background: #fff; mix-blend-mode: multiply; }
 .vb-leds { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
 .vb-led { width: 14px; height: 46px; border-radius: 7px; background: #9ca3af; box-shadow: inset 0 0 3px rgba(0,0,0,.3); }
@@ -501,6 +501,9 @@ html.in-project #app { height: 100vh; }
 .vb-led.pulse { animation: vb-pulse 1.2s ease-in-out infinite; }
 @keyframes vb-blink { to { opacity: .15; } }
 @keyframes vb-pulse { 50% { opacity: .25; } }
+.vb-ended { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; background: #c9d3b8; color: #1f2937; text-align: center; font-size: 13px; line-height: 1.5; }
+.vb-ended[hidden] { display: none; }
+.vb-ended b { font-size: 16px; margin-bottom: 4px; }
 .vb-pad { position: relative; width: 150px; height: 96px; }
 .vb-btn { position: absolute; border: 1px solid #6b7280; background: #4b5563; cursor: pointer; padding: 0; touch-action: none; }
 .vb-btn:active { background: #111827; }
