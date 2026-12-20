@@ -1,7 +1,7 @@
 # 로봇 쇼 — 여러 기능을 한꺼번에 쓰는 샘플 (시뮬레이터용)
 #
 # 조작: 브릭의 위 · 아래 버튼으로 고르고 가운데 버튼으로 시작.
-#       2번 · 3번은 터치 센서를 누르면 메뉴로 돌아와요.
+#       놀이 중에 왼쪽 버튼(또는 터치 센서)을 누르면 메뉴로 돌아와요.
 #       뒤로 버튼은 프로그램을 끝내요.
 # 꽂는 곳: 모터 B · C(바퀴), A(팔) / 센서 1 터치, 3 컬러, 4 초음파
 import math
@@ -24,6 +24,8 @@ sonar = UltrasonicSensor(Port.S4)
 watch = StopWatch()
 
 MENU = ["Dance", "Guard", "Colors", "Tree", "Dice", "Exit"]
+go_back = False             # 왼쪽 버튼을 누르면 True
+TUNE = [262, 330, 392, 523, 392, 330, 262]
 played = {}                 # 사전: 메뉴 이름 -> 해 본 횟수
 
 
@@ -55,10 +57,21 @@ dice = BestScore("Dice")
 
 
 # ── 여러 곳에서 쓰는 함수 ──────────────────
-def title(text):
+def title(text, back=True):
     ev3.screen.clear()
     ev3.screen.draw_text(4, 2, text)
+    if back:
+        ev3.screen.draw_text(128, 2, "< menu")
     ev3.screen.draw_line(0, 16, 177, 16)
+
+
+def watch_back():
+    """뒤에서 계속 돌면서 왼쪽 버튼 · 터치 센서를 지켜봄"""
+    global go_back
+    while True:
+        if touch.pressed() or Button.LEFT in ev3.buttons.pressed():
+            go_back = True
+        wait(10)
 
 
 def wait_button():
@@ -92,8 +105,10 @@ beep_gap = limiter(80, 1000)
 
 # ── 1. 춤: 음악과 움직임을 동시에 ───────────
 def music():
-    ev3.speaker.play_notes(["C4/4", "E4/4", "G4/4", "C5/4",
-                            "G4/4", "E4/4", "C4/2"], tempo=150)
+    for note in TUNE:
+        if go_back:
+            return
+        ev3.speaker.beep(note, 400)
 
 
 def lights():
@@ -113,14 +128,19 @@ def dance():
         ev3.screen.draw_box(4, 40, 170, 60, fill=True, color=Color.WHITE)
         ev3.screen.draw_text(4, 45, f"step {steps}: {distance}mm {angle}")
         robot.straight(distance)
-        robot.turn(angle)
+        if not go_back:
+            robot.turn(angle)
 
     song = Thread(target=music)
     song.start()
     robot.settings(150, 90)
     for i in range(2):
+        if go_back:
+            break
         arm.run_angle(500, 90, wait=False)
         step(100, 45)
+        if go_back:
+            break
         arm.run_angle(500, -90, wait=False)
         step(-100, -45)
     song.join()
@@ -130,9 +150,9 @@ def dance():
 
 # ── 2. 경비: 가까울수록 빨리 삑 ─────────────
 def guard():
-    title("2. Guard (touch=end)")
+    title("2. Guard")
     nearest = 2550
-    while not touch.pressed():
+    while not go_back:
         mm = sonar.distance()
         nearest = min(nearest, mm)
         ev3.screen.draw_box(0, 30, 177, 100, fill=True, color=Color.WHITE)
@@ -153,7 +173,9 @@ def guard():
             robot.drive(200, 0)
         if mm < 400:
             ev3.speaker.beep(1200 - mm * 2, 50)
-        wait(beep_gap(mm))
+        watch.reset()
+        while watch.time() < beep_gap(mm) and not go_back:
+            wait(10)
     robot.stop()
     total.add(1)
 
@@ -172,13 +194,13 @@ def color_name(c):
 
 
 def colors():
-    title("3. Colors (touch=end)")
+    title("3. Colors")
     goal = {"red", "green", "blue", "yellow"}
     found = set()
     count = {}
     last = ""
     watch.reset()
-    while not touch.pressed() and len(found) < len(goal):
+    while not go_back and len(found) < len(goal):
         name = color_name(eye.color())
         if name != last and name != "":
             found.add(name)
@@ -223,6 +245,8 @@ def roll_dice():
     title("5. Dice")
     rolls = []
     for i in range(5):
+        if go_back:
+            return
         n = 0
         for j in range(6):          # 굴러가는 것처럼
             n = random.randint(1, 6)
@@ -242,7 +266,7 @@ def roll_dice():
 
 # ── 메뉴 ──────────────────────────────────
 def show_menu(pos):
-    title("ROBOT SHOW")
+    title("ROBOT SHOW", back=False)
     for i in range(len(MENU)):
         mark = ">" if i == pos else " "
         n = played.get(MENU[i], 0)
@@ -252,8 +276,10 @@ def show_menu(pos):
 
 
 def main():
+    global go_back
     pos = 0
     Thread(target=lights, daemon=True).start()
+    Thread(target=watch_back, daemon=True).start()
     while True:
         show_menu(pos)
         move = wait_button()
@@ -261,6 +287,7 @@ def main():
             pos = (pos + move) % len(MENU)
         else:
             name = MENU[pos]
+            go_back = False
             if name == "Exit":
                 break
             elif name == "Dance":
@@ -274,9 +301,13 @@ def main():
             else:
                 roll_dice()
             played[name] = played.get(name, 0) + 1
-            ev3.screen.draw_text(4, 114, "press a button")
-            wait_button()
-    title("BYE!")
+            if not go_back:         # 끝까지 했으면 결과를 보여 주고 기다림
+                ev3.screen.draw_text(4, 114, "press a button")
+                while not go_back and len(ev3.buttons.pressed()) == 0:
+                    wait(10)
+            while len(ev3.buttons.pressed()) > 0:
+                wait(10)
+    title("BYE!", back=False)
     ev3.screen.draw_text(4, 30, total)
     ev3.screen.draw_text(4, 46, dice)
     ev3.speaker.beep()
