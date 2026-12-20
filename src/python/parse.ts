@@ -495,6 +495,12 @@ class Parser {
   target(): Expr {
     const s = this.p;
     const one = (): Expr => {
+      // for i, (a, b) in …
+      if (this.eat('(')) {
+        const t = this.target();
+        this.need(')');
+        return t;
+      }
       const t = this.ident();
       return { t: 'name', n: t.v, ...this.pos(t, t) };
     };
@@ -551,10 +557,11 @@ class Parser {
       this.need('in');
       const it = this.or();
       rename(it, from); // 앞 for 의 변수는 쓸 수 있음
-      for (const x of to.t === 'list' ? to.items : [to]) {
-        const name = x as ExprOf<'name'>;
-        from.set(name.n, `${name.n}#${++made}`);
-      }
+      const names = (x: Expr): void => {
+        if (x.t === 'list') x.items.forEach(names);
+        else if (x.t === 'name') from.set(x.n, `${x.n}#${++made}`);
+      };
+      names(to);
       rename(to, from);
       const ifs: Expr[] = [];
       while (this.eat('if')) ifs.push(this.or());
@@ -652,7 +659,7 @@ class Parser {
           if (!this.eat(',')) break;
         }
         this.need(')');
-        e = { t: 'call', f: e, args, kw, ...this.pos(s) };
+        e = this.sugar({ t: 'call', f: e, args, kw, ...this.pos(s) });
       } else if (this.eat('[')) {
         const part = () => (this.is(':') || this.is(']') ? undefined : this.expr());
         const a = part();
@@ -668,6 +675,60 @@ class Parser {
         e = { t: 'idx', o: e, i: a!, ...this.pos(s) };
       } else return e;
     }
+  }
+  /** map · filter 는 한 줄 목록으로, '…{}'.format( ) 은 f 글로 바꿔 둠 */
+  private sugar(e: ExprOf<'call'>): Expr {
+    const p: Pos = { line: e.line, col: e.col, end: e.end };
+    const f = e.f;
+    // key=len 처럼 바로 적은 내장 함수는 lambda 로
+    if ((f.t === 'name' && f.n === 'sorted') || (f.t === 'attr' && f.n === 'sort')) {
+      for (const k of e.kw) {
+        const b = k.e;
+        if (k.n !== 'key' || b.t !== 'name' || !['len', 'abs', 'int', 'float'].includes(b.n) || this.toks.some((t, i) => t.v === b.n && this.toks[i - 1]?.v === 'def')) continue;
+        const n = 'lambda#' + ++made;
+        const call: Expr = { t: 'call', f: b, args: [{ t: 'name', n: 'v', ...p }], kw: [], ...p };
+        k.e = { t: 'name', n, lam: { t: 'def', n, ps: [{ n: 'v' }], body: [{ t: 'return', e: call, ...p }], ...p }, ...p };
+      }
+    }
+    if (f.t === 'name' && (f.n === 'map' || f.n === 'filter') && e.args.length >= 2 && !e.kw.length && (f.n === 'map' || e.args.length === 2)) {
+      // 같은 이름으로 내 함수 · 변수를 만들었으면 그것
+      if (this.toks.some((t, i) => t.k === 'name' && t.v === f.n && (this.toks[i - 1]?.v === 'def' || this.toks[i + 1]?.v === '='))) return e;
+      const [fn, ...its] = e.args;
+      const xs = its.map((): Expr => ({ t: 'name', n: 'x#' + ++made, ...p }));
+      const to: Expr = xs.length > 1 ? { t: 'list', items: xs, tuple: true, ...p } : xs[0];
+      const it: Expr = its.length > 1 ? { t: 'call', f: { t: 'name', n: 'zip', ...p }, args: its, kw: [], ...p } : its[0];
+      const use = (): Expr[] => xs.map((x) => ({ ...x }));
+      const call: Expr = { t: 'call', f: fn, args: use(), kw: [], ...p };
+      if (f.n === 'map') return { t: 'comp', e: call, fors: [{ to, it, ifs: [] }], ...p };
+      return { t: 'comp', e: use()[0], fors: [{ to, it, ifs: [fn.t === 'none' ? use()[0] : call] }], ...p };
+    }
+    if (f.t === 'attr' && f.n === 'format' && f.o.t === 'str') {
+      const parts: (string | { e: Expr; spec: string })[] = [];
+      const src = f.o.v;
+      let auto = 0;
+      let last = 0;
+      const bad = (): never => {
+        throw new PyError(p.line, p.col, L("format( ) 의 { } 를 읽지 못했어요 — {} · {0} · {이름} · {:.2f} 꼴로 적어 주세요", 'Could not read the { } in format( ) — use {}, {0}, {name} or {:.2f}'), p.end);
+      };
+      const plain = (s: string): void => {
+        if (/[{}]/.test(s)) bad();
+        if (s) parts.push(s);
+      };
+      for (const m of src.matchAll(/\{\{|\}\}|\{([^{}:]*)(?::([^{}]*))?\}/g)) {
+        plain(src.slice(last, m.index));
+        last = m.index! + m[0].length;
+        if (m[0] === '{{' || m[0] === '}}') {
+          parts.push(m[0][0]);
+          continue;
+        }
+        const v = m[1] === '' ? e.args[auto++] : /^\d+$/.test(m[1]) ? e.args[Number(m[1])] : e.kw.find((k) => k.n === m[1])?.e;
+        if (!v) throw new PyError(p.line, p.col, L(`format( ) 에 ${m[0]} 자리에 넣을 값이 빠졌어요`, `format( ) is missing a value for ${m[0]}`), p.end);
+        parts.push({ e: v, spec: m[2] ?? '' });
+      }
+      plain(src.slice(last));
+      return { t: 'fstr', parts, ...p };
+    }
+    return e;
   }
   atom(): Expr {
     const s = this.p;

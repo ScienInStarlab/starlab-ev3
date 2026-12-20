@@ -36,5 +36,6 @@ describe('자동 완성', () => {
     expect(at('s = set()\ns.|')).toContain('add');
     expect(at('s = {}\ns.|')).toContain('items');
     expect(at('a = []\na.|')).toContain('append');
+    expect(at("s = 'go 1'\ns.|")).toContain('split');
   });
 });

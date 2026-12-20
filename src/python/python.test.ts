@@ -38,6 +38,284 @@ try {
 }
 
 const SAME: Record<string, string> = {
+  '값 여러 개 돌려주기 · 튜플': `def polar(x, y):
+    return x * x + y * y, x > y
+def info(n):
+    if n > 2:
+        return 'big', n, 1.5
+    return 'small', n, 0.5
+def swap(a, b):
+    return b, a
+def turn(a, b):
+    return b, a
+d, ok = polar(3, 2)
+print(d, ok)
+name, n, f = info(5)
+print(name, n, f, info(1))
+a, b = swap(1, 2)
+a, b = swap(a, b)
+print(a, b, turn('x', 'y'))
+r = info(3)
+print(r, r[0], r[-1] + 1, len(r), r == info(3), r != info(1))
+p = (1, 2, 3)
+i = 1
+print(p, p[i], p[0], sum(p), max(p), 2 in p, 5 in p, (7,), p + (4, 5), p[1:] == (2, 3), p[::-1], p[-2:], p[:-5], p[5:0:-1], p[::2], (1, 'a') * 2, 2 * (1,))
+for k in (4, 5):
+    print(k)
+x, y = 'ab'
+print(x, y, p.index(3), p.count(1), sorted((3, 1, 2)), list(p))
+c = (1, 2) if i else (3, 4)
+print(c)
+class Pos:
+    def __init__(self):
+        self.at = (0, 0)
+    def move(self, dx, dy):
+        x, y = self.at
+        self.at = (x + dx, y + dy)
+        return self.at
+q = Pos()
+q.move(1, 2)
+print(q.move(3, 4), q.at[0])
+def fibs(n):
+    if n == 0:
+        return 0, 1
+    a, b = fibs(n - 1)
+    return b, a + b
+print(fibs(10), fibs(10)[0])
+def mm(v):
+    return min(v), max(v)
+lo, hi = mm([3, 1, 2])
+print(lo, hi)
+u = [1, 2]
+w = [3, 4]
+u, w = w, u
+print(u, w)
+for name, t in [('a', 1), ('b', 2)]:
+    print(name, t)
+`,
+  'enumerate · zip · reversed': `names = ['go', 'left', 'stop']
+times = [100, 250, 5]
+for i, n in enumerate(names):
+    print(i, n)
+for i, n in enumerate(names, 1):
+    if i == 2:
+        continue
+    print(i, n)
+for n, t in zip(names, times):
+    print(n, t)
+for i, (n, t) in enumerate(zip(names, times), start=5):
+    print(i, n, t)
+for a, b, c in zip('abc', range(10, 0, -3), [True, False, True]):
+    print(a, b, c)
+for x in reversed(times):
+    print(x)
+for x in reversed(range(2, 11, 3)):
+    print(x)
+for x in reversed(range(9, 0, -4)):
+    print(x)
+for x in reversed(range(3, 3)):
+    print('no')
+for ch in reversed('abc'):
+    print(ch)
+print(list(reversed(times)), [i * t for i, t in enumerate(times)], [n + str(t) for n, t in zip(names, times)])
+d = dict(zip(names, times))
+print(d, {n: i for i, n in enumerate(names)})
+for p in enumerate('xy'):
+    print(p)
+for i, (k, v) in enumerate(d.items()):
+    print(i, k, v)
+for kv in d.items():
+    print(kv[0], kv[1])
+def two():
+    return [1, 2]
+for g in two():
+    for h in two():
+        print(g, h)
+for g in [n + 1 for n in two()]:
+    z = [0 for n in two()]
+    print(g, z)
+m = 0
+for i, x in enumerate(times):
+    for j, y in enumerate(times):
+        m += i * j
+print(m)
+`,
+  'map · filter': `print(list(map(int, ['1', '23', '-4'])), list(map(str, [1, 2])), sum(map(int, '1 2 3'.split())))
+def sq(x):
+    return x * x
+print(list(map(sq, range(4))), list(map(lambda a, b: a * b, [1, 2], [3, 4])), list(filter(lambda v: v > 1, [1, 2, 3])), list(filter(None, [0, 1, 2])))
+for v in map(sq, [5, 6]):
+    print(v)
+a, b = map(int, '12,34'.split(','))
+print(a + b, all([1, 1]), all([1, 0]), any([0, 0]), all(v > 0 for v in [1, 2]))
+`,
+  '목록 명령': `a = [1, 2, 3]
+a.insert(0, 9)
+a.insert(2, 8)
+a.insert(100, 7)
+a.insert(-1, 6)
+a.insert(-50, 5)
+print(a, a.index(8), a.count(3), a.count(100))
+a.remove(8)
+a.reverse()
+print(a)
+b = a.copy()
+b.append(1)
+print(a == b, a != b, a == a[:], a == [7, 6, 3, 2, 1, 9, 5], [] == [], a == [])
+a.extend([4, 4])
+a.extend(range(2))
+a.extend((8, 8))
+print(a, a.count(4))
+w = ['b', 'a']
+w.insert(1, 'c')
+w.extend(['d'])
+w.extend('ef')
+print(w, w.index('a'), w == ['b', 'c', 'a', 'd', 'e', 'f'], w != w)
+w.reverse()
+w.remove('a')
+print(w)
+e = []
+e.insert(0, 'x')
+print(e, [0] * 3, [1, 2] * 2, 2 * [5], a[:2] * 2, [0] * -1, ['a', 'b'] * 2, (1, 2) == (1, 2), (1, 2) == [1, 2])
+n = 3
+z = [0] * n
+z[1] = 4
+print(z, [n] * n)
+one = [5]
+one.reverse()
+print(one, (0,) * 2 == (0, 0))
+`,
+  '글자 명령': `s = '  Go Left 90  '
+print(s.strip() + '|', s.lstrip() + '|', s.rstrip() + '|', 'xxaxx'.strip('x'), '..a,'.rstrip(',.'))
+t = s.strip()
+print(t.upper(), t.lower(), t.split(), t.split(' '), t.replace('Left', 'R'), t.replace('o', ''), t.find('Left'), t.find('zz'), t.count('e'), 'aaaa'.count('aa'))
+print('a,b,,c'.split(','), ''.split(), ''.split(','), 'a--b'.split('--'), '   '.split())
+print(', '.join(['x', 'y', 'z']), ''.join(['a', 'b']), '-'.join('abc'), '+'.join([str(n) for n in range(4)]), '/'.join([]) + '.', '-'.join(['q']))
+print(t.startswith('Go'), t.startswith('go'), t.endswith('90'), t.endswith('longer than the text'), '12'.isdigit(), '1a'.isdigit(), ''.isdigit(), 'aZ'.isalpha(), 'a1'.isalpha())
+print('Left' in t, 'x' in t, 'x' not in t, '' in t)
+for c in 'abc':
+    print(c, c.upper())
+n = 0
+for c in t:
+    if c in 'aeiou':
+        n += 1
+print(n, [c for c in 'hey'], list('ab'), len(set('hello')))
+k = 3
+print('-' * 5, 'ab' * k, k * '.', 'x' * 0 + '|', '=' * (k - 5) + '|')
+line = 'left 90'
+cmd, num = line.split()
+print(cmd, int(num) + 1)
+w = t
+w = w.replace('G', 'N').lower()
+print(w, t.upper().lower().strip().split()[1])
+print('7'.zfill(3), '-7'.zfill(4), 'ab'.ljust(4) + '|', 'ab'.rjust(4), 'ab'.center(5) + '|', 'abc'.center(6, '*'), 'abc'.center(8, '*'), 'ab'.center(7, '*'))
+calls = 0
+def get():
+    global calls
+    calls += 1
+    return ' A b '
+print(get().strip().lower().split(), calls)
+for c in w:
+    w = 'changed'
+    print(c)
+    if c == 'o':
+        break
+`,
+  '너비 · 0 채우기 · format': `n = 7
+m = -42
+f = 3.14159
+s = 'go'
+print(f'{n:03d}|{n:03}|{n:3}|{n:3d}|{n:<3}|{n:>3}|{n:^4}|{m:05d}|{m:<5}|{m:6}|{n:d}')
+print(f'{s:5}|{s:>5}|{s:^5}|{s:*^7}|{s:-<4}|{s:1}|{s:s}')
+print(f'{f:.2f}|{f:6.1f}|{f:06.2f}|{f:<6.1f}|{-f:07.2f}|{n:+d}|{m:+d}|{f:+.1f}|{0:+d}|{n:+04d}|{0.25:.0%}|{0.125:6.1%}')
+print(f'{5:>4}|{"a":>3}|{1.5:>6}|{True:3}|{n:0>4}|{n:_>4}')
+print('{} {}'.format(n, s), '{1} {0}'.format('a', 'b'), '{x:.1f}{{}} {y}'.format(x=f, y='k'), '{:>4}|{:<4}|'.format(n, s))
+for i in range(8, 12):
+    print(f'{i:02d}:{i * 5:02d}')
+`,
+  '새 문법 섞어 쓰기': `def title(s):
+    return ' '.join([w[0].upper() + w[1:].lower() for w in s.split()])
+print(title('hello bIG robot'), title(''))
+def parse(line):
+    cmd, value = line.split(':')
+    return cmd.strip(), int(value)
+total = 0
+for line in 'left : 90;go:100;right: -45'.split(';'):
+    cmd, v = parse(line)
+    total += v
+    print(f'{cmd:<6}{v:>5}', cmd.upper() in ['LEFT', 'GO'])
+print(total)
+def walk(s, n):
+    r = ''
+    for i, c in enumerate(s):
+        if n > 0:
+            r += walk(s[:i], n - 1) + c
+        else:
+            r += c.upper()
+    return r
+print(walk('abc', 2))
+def perms(a, k):
+    if k == len(a):
+        return 1, sum(a)
+    n, t = 0, 0
+    for i in range(k, len(a)):
+        a[k], a[i] = a[i], a[k]
+        x, y = perms(a, k + 1)
+        n += x
+        t += y
+        a[k], a[i] = a[i], a[k]
+    return n, t
+print(perms([1, 2, 3], 0))
+class Log:
+    def __init__(self):
+        self.names = []
+        self.best = ('none', 0)
+    def add(self, name, score):
+        if name in self.names:
+            self.names.remove(name)
+        self.names.insert(0, name)
+        if score > self.best[1]:
+            self.best = (name, score)
+        return len(self.names), self.best[0]
+log = Log()
+for name, score in zip(['a', 'b', 'a'], [5, 9, 7]):
+    n, best = log.add(name, score)
+    print(n, best, log.names)
+a = [1, 2]
+a += [3]
+a.extend(a)
+a *= 2
+print(a, len(a), a[0:6] == a[6:], 'same' if a == [1] else 'not')
+s = 'x'
+s *= 4
+s += '-' * 2
+print(s, s.count('x') * 2, s.replace('x', 'xy'), s.replace('', '') == s)
+def edge(v, lo=0, hi=10):
+    if v < lo or v > hi:
+        return v, False
+    return v, True
+vals = [edge(n)[0] for n in [-1, 5, 11] if edge(n)[1]]
+print(vals, [x if ok else -x for x, ok in zip([1, 2], [True, False])])
+for i, w in enumerate('one two'.split()):
+    for j, c in enumerate(w):
+        if j == i:
+            print(i, j, c)
+        if j > 1:
+            break
+words = 'the cat the dog'.split()
+count = {}
+for w in words:
+    count[w] = count.get(w, 0) + 1
+print(count, sorted(words, key=len), sorted([3, -5, 1], key=abs, reverse=True), words.count('the'))
+grid = '#..#'
+print([i for i, c in enumerate(grid) if c == '#'], grid.find('..'), grid[::-1].replace('#', '1').replace('.', '0'))
+def pick(flag):
+    return (1, 'x') if flag else (2, 'y')
+n, t = pick(False)
+print(n, t, pick(True))
+b = None
+print('done'.center(10, '=') + '>')
+`,
   '재귀 — 숫자': `def fact(n):
     if n <= 1:
         return 1
@@ -885,6 +1163,17 @@ describe('파이썬 계산 · 흐름', () => {
     // 다른 점 — 한 변수에 정수와 실수를 섞으면 모두 실수
     expect(out(`def f(a, b=2):\n    return a * b\nprint(f(3), f(3, 0.5))\n`)).toEqual(['6.0 1.5']);
   });
+  it('글자 명령도 127자를 넘지 않음', () => {
+    const o = out(`s = 'ab' * 60\nprint(len(s), len(s.replace('a', 'xyz')), len(s.ljust(500)), len('x'.center(127)), len(','.join([s, s])))\nn = 300\nprint(len('x' * n), len(s.split('b')), s.endswith('ab'), s.find('zz'))\n`);
+    expect(o).toEqual(['120 127 127 127 121', '127 61 True -1']);
+  });
+  it('섞기 — 같은 값이 그대로, 차례만 바뀜', () => {
+    const o = out(`import random\na = [1, 2, 3, 4, 5]\nrandom.shuffle(a)\nprint(sorted(a), len(a))\nb = ['x']\nrandom.shuffle(b)\nprint(b)\n`);
+    expect(o).toEqual(['[1, 2, 3, 4, 5] 5', "['x']"]);
+  });
+  it('없는 값 — 오류 대신', () => {
+    expect(out(`a = [1]\na.remove(5)\nprint(a, a.index(5))\n`)).toEqual(['[1] -1']);
+  });
   it('긴 글은 넘치지 않음', () => {
     const r = out(`s = ''\nfor i in range(60):\n    s = s + 'abcde'\nprint(len(s))\n`);
     expect(Number(r[0])).toBeLessThanOrEqual(127);
@@ -1143,6 +1432,10 @@ work(8)
     expect(hw[0].name).toBe('OUTPUT_STOP');
     expect(hw.slice(1).map((x) => x.args[3])).toEqual(['RecursionError']);
   });
+  it('동시 실행 — 글자 명령 · 튜플도 섞이지 않음', () => {
+    const o = out(HEAD + `from threading import Thread\ndef job(name, n):\n    for i, w in enumerate((name + ' x y').split()):\n        a, b = w.upper(), i + n\n        wait(3)\n        print(f'{a}{b:03d}')\nt = Thread(target=job, args=('p', 10))\nu = Thread(target=job, args=('q', 20))\nt.start()\nu.start()\nt.join()\nu.join()\n`);
+    expect([...o].sort()).toEqual(['P010', 'Q020', 'X011', 'X021', 'Y012', 'Y022']);
+  });
   it('동시 실행 — 본문이 먼저 끝나면 기다리고, 다시 시작 · daemon 도 됨', () => {
     const T = 'from threading import Thread\n' + HEAD;
     const m = vm(T + `def go():\n    wait(500)\n    print('end')\nm = Motor(Port.A)\nm.run(100)\nThread(target=go).start()\n`).hw;
@@ -1208,7 +1501,21 @@ describe('잘못 알려 주기', () => {
     ['빈 사전에 add', `s = {}\ns.add(3)\n`, /^2: .*set\(/],
     ['사전에 다른 꼴', `d = {'a': 1}\nd['b'] = 'x'\n`, /^2: /],
     ['사전 키가 다른 꼴', `d = {'a': 1}\nprint(d[3])\n`, /^2: .*키는 글자/],
-    ['items 에 변수 하나', `d = {'a': 1}\nfor x in d.items():\n    print(x)\n`, /^2: .*두 개/],
+    ['묶음의 개수', `d = {'a': 1}\nfor x, y, z in d.items():\n    print(x)\n`, /^2: .*3개.*2개/],
+    ['돌려준 값의 개수', `def f():\n    return 1, 2\na, b, c = f()\n`, /^3: .*3개.*2개/],
+    ['튜플 바꾸기', `a = (1, 2)\na[0] = 3\n`, /^2: .*튜플/],
+    ['튜플에 append', `a = (1, 2)\na.append(3)\n`, /^2: .*append/],
+    ['튜플 순번', `a = (1, 2)\nprint(a[2])\n`, /^2: .*2개만/],
+    ['섞인 튜플을 되풀이', `a = (1, 'b')\nfor x in a:\n    print(x)\n`, /^2: .*섞인/],
+    ['섞인 목록', `a = [1, 'b']\n`, /^1: .*한 종류/],
+    ['for 밖의 enumerate', `a = enumerate([1])\n`, /^1: .*for/],
+    ['for 밖의 zip', `a = zip([1], [2])\n`, /^1: .*for/],
+    ['튜플의 목록', `a = list(zip([1], [2]))\n`, /^1: .*튜플/],
+    ['join 에 숫자', `print(','.join([1, 2]))\n`, /^1: .*str\(x\)/],
+    ['글자에 없는 명령', `a = 'x'\na.uper()\n`, /^2: .*'upper'/],
+    ['모르는 꼴', `print(f'{3:x}')\n`, /^1: .*:03d/],
+    ['format 값 모자람', `print('{} {}'.format(1))\n`, /^1: .*빠졌/],
+    ['목록에 없는 꼴 찾기', `a = [1]\na.remove('x')\n`, /^2: .*찾을 수 없/],
     ['사전에 없는 명령', `d = {'a': 1}\nd.remove('a')\n`, /^2: .*get, keys/],
     ['self 빠짐', `class A:\n    def go():\n        pass\n`, /^2: .*self/],
     ['없는 메서드', `class A:\n    def go(self):\n        pass\na = A()\na.goo()\n`, /^5: .*'go'/],

@@ -75,6 +75,7 @@ export function kindsIn(src: string): Map<string, string> {
     else if (x[2] === 'dict' || x[2] === 'set') m.set(x[1], x[2]);
   }
   for (const x of src.matchAll(/^[ \t]*(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)\s*=\s*([[{])(.*)/gm)) m.set(x[1], x[2] === '[' ? 'list' : /^\s*(\}|$)|:/.test(x[3].replace(/'[^']*'|"[^"]*"/g, '')) ? 'dict' : 'set');
+  for (const x of src.matchAll(/^[ \t]*(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)\s*=\s*(?:f?['"]|str\()/gm)) m.set(x[1], 'str');
   return m;
 }
 /** 내가 만든 class → 그 안의 메서드 · 칸(물려받은 것까지) */
