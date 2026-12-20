@@ -4,6 +4,7 @@
 
 - `src/python/parse.ts` 글 → AST · `compile.ts` 꼴 정하기 + 코드 만들기 · `api.ts` 쓸 수 있는 이름 표 · `guide.ts` API 안내서 · `view.ts` 화면
 - 새 명령을 더할 때: `api.ts` 에 이름 → `compile.ts` `callApi()` → `guide.ts` 에 설명 · 예시(빠지면 시험이 알려 줌)
+- 샘플: `samples/*.ko.py` · `*.en.py`(주석만 다름) → `samples.ts` 에 설명 → 오른쪽 💡 샘플 칸. `samples.test.ts` 가 끝까지 돌려 봄
 
 ## 파이썬과 다른 점
 - 변수 하나에는 한 가지 종류만(숫자 / 글자 / 목록 …). 정수와 실수를 섞으면 모두 실수(2 → 2.0).
