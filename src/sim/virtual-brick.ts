@@ -35,6 +35,8 @@ interface Sensor {
   v: number;
   color: number;
   bumps: number;
+  /** 적외선 리모컨에서 누르고 있는 버튼(펌웨어 번호) */
+  remote?: number;
 }
 
 interface Job {
@@ -441,7 +443,7 @@ export class VirtualBrick {
       case 'gyro':
         return mode === 1 || (mode === 3 && k === 1) ? 0 : s.v;
       case 'ir':
-        return mode === 1 ? (k === 0 ? 0 : s.v) : mode === 2 ? 0 : s.v;
+        return mode === 1 ? (k === 0 ? 0 : s.v) : mode === 2 ? (k === 0 ? (s.remote ?? 0) : 0) : s.v;
     }
     return 0;
   }
@@ -679,7 +681,16 @@ export class VirtualBrick {
       ctl = h('span', { class: 'vb-ctl col' }, slider(0, 100, L('% 빛', '% light')), sw);
     } else if (s.kind === 'ultra') ctl = slider(0, 255, 'cm');
     else if (s.kind === 'gyro') ctl = slider(-180, 180, '°');
-    else if (s.kind === 'ir') ctl = slider(0, 100, '');
+    else if (s.kind === 'ir') {
+      const keys = h('select', { class: 'vb-kind', 'aria-label': L('리모컨 버튼(채널 1)', 'Remote button (channel 1)') });
+      [L('리모컨: 안 누름', 'Remote: none'), L('왼쪽 위', 'Left up'), L('왼쪽 아래', 'Left down'), L('오른쪽 위', 'Right up'), L('오른쪽 아래', 'Right down'), L('둘 다 위', 'Both up'), L('왼쪽 위 + 오른쪽 아래', 'Left up + right down'), L('왼쪽 아래 + 오른쪽 위', 'Left down + right up'), L('둘 다 아래', 'Both down'), L('비컨', 'Beacon')].forEach((t, i) => {
+        const o = h('option', { value: String(i) }, t);
+        if (i === (s.remote ?? 0)) o.selected = true;
+        keys.append(o);
+      });
+      keys.addEventListener('change', () => (s.remote = Number(keys.value)));
+      ctl = h('span', { class: 'vb-ctl col' }, slider(0, 100, ''), keys);
+    }
     return h('div', { class: 'vb-sensor' }, h('b', {}, String(i + 1)), sel, ctl);
   }
 }

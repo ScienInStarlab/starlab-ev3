@@ -31,7 +31,7 @@ describe('API 안내서', () => {
     let src = '';
     for (const g of GUIDE)
       for (const i of g.items) {
-        if (i.keys.includes('InfraredSensor')) continue; // 센서 다섯은 포트가 모자람
+        if (i.needs?.some((x) => x.includes('InfraredSensor'))) continue; // 센서 다섯은 포트가 모자람
         src = insertItem(src, src.length, i).src;
         expect([i.sig, compilePython(src).errors]).toEqual([i.sig, []]);
       }

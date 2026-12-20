@@ -44,6 +44,8 @@ export type Expr = Pos &
     | { t: 'set'; items: Expr[] }
     | { t: 'dict'; items: { k: Expr; v: Expr }[] }
     | { t: 'cond'; c: Expr; a: Expr; b: Expr }
+    /** (이름 := 식) */
+    | { t: 'walrus'; to: Pos & { t: 'name'; n: string; lam?: FnDef }; e: Expr }
   );
 export interface CompFor {
   to: Expr;
@@ -327,9 +329,7 @@ class Parser {
     if (this.eat('while')) {
       const c = this.expr();
       const p = this.pos(s);
-      const body = this.block();
-      this.noElse('while');
-      out.push({ t: 'while', c, body, ...p });
+      this.loopElse(out, { t: 'while', c, body: this.block(), ...p }, p);
       return;
     }
     if (this.eat('for')) {
@@ -337,11 +337,10 @@ class Parser {
       this.need('in');
       const it = this.exprList();
       const p = this.pos(s);
-      const body = this.block();
-      this.noElse('for');
-      out.push({ t: 'for', to, it, body, ...p });
+      this.loopElse(out, { t: 'for', to, it, body: this.block(), ...p }, p);
       return;
     }
+    if (this.isMatch()) return this.match(out);
     if (this.eat('class')) {
       out.push(this.classDef(s));
       return;
@@ -389,8 +388,126 @@ class Parser {
     }
     return { t: 'class', n, base, body, ...p };
   }
-  private noElse(k: string): void {
-    if (this.is('else')) this.fail(L(`${k} 뒤의 else 는 지원하지 않아요`, `else after ${k} is not supported`));
+  /** 반복문의 else — break 없이 끝났을 때만. break 했는지 적어 두는 변수로 바꿔 둠 */
+  private loopElse(out: Stmt[], s: Stmt & { t: 'while' | 'for' }, p: Pos): void {
+    if (!this.eat('else')) {
+      out.push(s);
+      return;
+    }
+    const b = this.block();
+    const n = 'else#' + ++made;
+    const set = (v: boolean): Stmt => ({ t: 'assign', to: [{ t: 'name', n, ...p }], e: { t: 'bool', v, ...p }, ...p });
+    let any = false;
+    const go = (ss: Stmt[]): Stmt[] =>
+      ss.flatMap((x) => {
+        if (x.t === 'if') return [{ ...x, a: go(x.a), b: go(x.b) }];
+        if (x.t !== 'break') return [x];
+        any = true;
+        return [set(true), x];
+      });
+    const body = go(s.body);
+    if (!any) out.push(s, ...b);
+    else out.push(set(false), { ...s, body }, { t: 'if', c: { t: 'not', e: { t: 'name', n, ...p }, ...p }, a: b, b: [], ...p });
+  }
+  /** match · case → if · elif. match 는 이름으로도 쓸 수 있는 말이라 줄 끝이 ':' 인지 봄 */
+  private isMatch(): boolean {
+    if (this.p.k !== 'name' || this.p.v !== 'match') return false;
+    let j = this.i + 1;
+    if (this.toks[j].k === 'nl' || (this.toks[j].k === 'op' && /^[=.,:)]$|^.=$/.test(this.toks[j].v))) return false;
+    while (!['nl', 'eof'].includes(this.toks[j].k)) j++;
+    return this.toks[j - 1].v === ':' && this.toks[j + 1]?.k === 'in' && this.toks[j + 2]?.v === 'case';
+  }
+  private match(out: Stmt[]): void {
+    const s = this.p;
+    this.i++;
+    const x = this.exprList();
+    const p = this.pos(s);
+    let on = x;
+    if (x.t !== 'name') {
+      on = { t: 'name', n: 'match#' + ++made, ...p };
+      out.push({ t: 'assign', to: [on], e: x, ...p });
+    }
+    this.need(':');
+    this.i += 2; // 줄 끝 · 들여쓰기
+    const cases: { c?: Expr; body: Stmt[]; p: Pos }[] = [];
+    while (this.p.k === 'name' && this.p.v === 'case') {
+      const a = this.p;
+      this.i++;
+      const { c, to } = this.pattern(on);
+      let cond = c;
+      let put = to;
+      if (this.eat('if')) {
+        const g = this.expr();
+        // if 조건이 그 이름을 쓰므로 조건보다 먼저 넣음
+        const let_ = to.map((y): Expr => ({ t: 'cmp', l: { t: 'walrus', to: y.to, e: y.e, ...p }, rest: [{ op: '==', e: y.to }], ...p }));
+        cond = [...(c ? [c] : []), ...let_, g].reduce((l, r): Expr => ({ t: 'logic', op: 'and', l, r, ...p }));
+        put = [];
+      }
+      const q = this.pos(a);
+      const body = this.block();
+      if (cases.some((y) => !y.c)) throw new PyError(a.line, a.col, L('case _ 는 맨 뒤에 한 번만 쓸 수 있어요', 'case _ must be the last case'), a.end);
+      cases.push({ c: cond, body: [...put.map((y): Stmt => ({ t: 'assign', to: [y.to], e: y.e, ...q })), ...body], p: q });
+    }
+    if (this.p.k !== 'out') this.fail(L('match 안에는 case … : 만 올 수 있어요', 'Only case … : lines can go inside match'));
+    this.i++;
+    let rest: Stmt[] = [];
+    for (const c of cases.reverse()) rest = c.c ? [{ t: 'if', c: c.c, a: c.body, b: rest, ...c.p }] : c.body;
+    out.push(...rest);
+  }
+  /** case 뒤의 꼴 → 조건 + 넣을 이름들 */
+  private pattern(on: Expr, top = true): { c?: Expr; to: { to: ExprOf<'walrus'>['to']; e: Expr }[] } {
+    const s = this.p;
+    const one = (): { c?: Expr; to: { to: ExprOf<'walrus'>['to']; e: Expr }[] } => {
+      const t = this.p;
+      const nx = this.toks[this.i + 1];
+      if (t.k === 'name' && !KEYWORDS.has(t.v) && !(nx?.k === 'op' && (nx.v === '.' || nx.v === '('))) {
+        this.i++;
+        return { to: t.v === '_' ? [] : [{ to: { t: 'name', n: t.v, ...this.pos(t, t) }, e: on }] };
+      }
+      if (this.is('(') || this.is('[')) {
+        const close = this.is('(') ? ')' : ']';
+        this.i++;
+        return this.parts(on, close);
+      }
+      if (this.is('{') || this.is('*') || (nx?.k === 'op' && nx.v === '(')) this.fail(L('case 에는 숫자 · 글자 · Color.RED 같은 값 · (값, 값) · 이름 · _ 만 쓸 수 있어요', 'case can only use numbers, text, values like Color.RED, (value, value), a name or _'));
+      const v = this.unary();
+      return { c: { t: 'cmp', l: { ...on }, rest: [{ op: '==', e: v }], ...this.pos(s) }, to: [] };
+    };
+    let r = one();
+    while (this.is('|')) {
+      const b = this.p;
+      this.i++;
+      const y = one();
+      if (r.to.length || y.to.length || !r.c || !y.c) this.fail(L("'|' 로 묶은 case 에는 이름 · _ 를 쓸 수 없어요", "Names and _ cannot be used in a case joined with '|'"), b);
+      r = { c: { t: 'logic', op: 'or', l: r.c!, r: y.c!, ...this.pos(s) }, to: [] };
+    }
+    if (top && this.is(',')) {
+      this.i = this.toks.indexOf(s);
+      return this.parts(on, '');
+    }
+    if (top && this.eat('as')) r.to.push({ to: { t: 'name', n: this.ident().v, ...this.pos(s) }, e: on });
+    return r;
+  }
+  /** (꼴, 꼴, …) — 칸 수가 같고 칸마다 맞아야 함 */
+  private parts(on: Expr, close: string): { c?: Expr; to: { to: ExprOf<'walrus'>['to']; e: Expr }[] } {
+    const s = this.p;
+    const cs: Expr[] = [];
+    const to: { to: ExprOf<'walrus'>['to']; e: Expr }[] = [];
+    let n = 0;
+    let comma = false;
+    while (close ? !this.is(close) : !this.is(':') && !this.is('if')) {
+      const p = this.pos(this.p, this.p);
+      const r = this.pattern({ t: 'idx', o: { ...on }, i: { t: 'num', v: n++, int: true, ...p }, ...p }, false);
+      if (r.c) cs.push(r.c);
+      to.push(...r.to);
+      if (!this.eat(',')) break;
+      comma = true;
+    }
+    if (close) this.need(close);
+    const p = this.pos(s);
+    if (close === ')' && n === 1 && !comma) this.fail(L('case ( ) 안에는 값을 두 개 넘게 적어 주세요', 'Write two or more values inside case ( )'), s);
+    const len: Expr = { t: 'cmp', l: { t: 'call', f: { t: 'name', n: 'len', ...p }, args: [{ ...on }], kw: [], ...p }, rest: [{ op: '==', e: { t: 'num', v: n, int: true, ...p } }], ...p };
+    return { c: [len, ...cs].reduce((l, r): Expr => ({ t: 'logic', op: 'and', l, r, ...p })), to };
   }
   ifStmt(): Stmt {
     const s = this.p;
@@ -426,6 +543,7 @@ class Parser {
     if (this.eat('del')) {
       const e = this.exprList();
       const to = e.t === 'list' ? e.items : [e];
+      if (to.length === 1 && to[0].t === 'slice') return this.splice(to[0], { t: 'list', items: [], tuple: false, ...this.pos(s) }, this.pos(s));
       for (const x of to) if (x.t !== 'idx') throw new PyError(x.line, x.col, L('del 은 사전 · 목록의 한 칸에만 쓸 수 있어요 — del d[키]', 'del only works on one item of a dictionary or list — del d[key]'), x.end);
       return { t: 'del', to, ...this.pos(s) };
     }
@@ -468,6 +586,7 @@ class Parser {
       const all = [e];
       while (this.eat('=')) all.push(this.exprList());
       const v = all.pop()!;
+      if (all.length === 1 && e.t === 'slice') return this.splice(e, v, this.pos(s));
       return { t: 'assign', to: all.map((x) => this.asTarget(x)), e: v, ...this.pos(s) };
     }
     const m = this.p.k === 'op' && /^(\*\*|\/\/|[-+*/%&|^]|<<|>>)=$/.exec(this.p.v);
@@ -478,6 +597,17 @@ class Parser {
     }
     return { t: 'expr', e, ...this.pos(s) };
   }
+  /** a[i:j] = b → a = a[:i] + b + a[j:] */
+  private splice(x: ExprOf<'slice'>, v: Expr, p: Pos): Stmt {
+    if (x.c) throw new PyError(x.c.line, x.c.col, L('간격이 있는 자르기에는 값을 넣을 수 없어요', 'Cannot assign to a slice with a step'), x.c.end);
+    if (x.o.t !== 'name' && x.o.t !== 'attr' && x.o.t !== 'idx') throw new PyError(x.line, x.col, L('여기에는 변수가 와야 해요', 'Expected a variable here'), x.end);
+    const add = (l: Expr, r: Expr): Expr => ({ t: 'bin', op: '+', l, r, ...p });
+    let e: Expr = v;
+    if (x.a) e = add({ t: 'slice', o: structuredClone(x.o), b: x.a, ...p }, e);
+    if (x.b) e = add(e, { t: 'slice', o: structuredClone(x.o), a: x.b, ...p });
+    if (e === v) e = add(v, { t: 'list', items: [], tuple: false, ...p });
+    return { t: 'assign', to: [x.o], e, ...p };
+  }
   dotted(): string {
     let s = this.ident().v;
     while (this.eat('.')) s += '.' + this.ident().v;
@@ -485,7 +615,7 @@ class Parser {
   }
   asTarget(e: Expr): Expr {
     if ((e.t === 'name' && !e.lam) || e.t === 'idx' || e.t === 'attr') return e;
-    if (e.t === 'slice') throw new PyError(e.line, e.col, L('자른 자리에 값을 넣는 것은 지원하지 않아요 — 순번으로 하나씩 넣어 주세요', 'Assigning to a slice is not supported — set items one by one'), e.end);
+    if (e.t === 'slice') throw new PyError(e.line, e.col, L('자른 자리에 넣기는 a[1:3] = [ … ] 한 줄로만 쓸 수 있어요', 'Slice assignment only works as a single line like a[1:3] = [ … ]'), e.end);
     if (e.t === 'list') {
       e.items.forEach((x) => this.asTarget(x));
       return e;
@@ -523,6 +653,13 @@ class Parser {
   }
   expr(): Expr {
     const s = this.p;
+    const nx = this.toks[this.i + 1];
+    if (s.k === 'name' && nx?.k === 'op' && nx.v === ':=') {
+      this.ident();
+      this.i++;
+      const to = { t: 'name' as const, n: s.v, ...this.pos(s, s) };
+      return { t: 'walrus', to, e: this.expr(), ...this.pos(s) };
+    }
     if (this.eat('lambda')) return this.lambda(s);
     const a = this.or();
     if (!this.eat('if')) return a;
@@ -618,7 +755,7 @@ class Parser {
       if (t.v === '@') this.fail(L("'@' 계산은 지원하지 않아요", "'@' is not supported"));
       this.i++;
       const r = this.bin(pr + 1);
-      l = { t: 'bin', op: t.v, l, r, ...this.pos(s) };
+      l = t.v === '%' && l.t === 'str' ? this.percent(l.v, r, this.pos(s)) : { t: 'bin', op: t.v, l, r, ...this.pos(s) };
     }
   }
   unary(): Expr {
@@ -662,7 +799,13 @@ class Parser {
         e = this.sugar({ t: 'call', f: e, args, kw, ...this.pos(s) });
       } else if (this.eat('[')) {
         const part = () => (this.is(':') || this.is(']') ? undefined : this.expr());
-        const a = part();
+        let a = part();
+        if (a && this.is(',')) {
+          // d[x, y] = d[(x, y)]
+          const items = [a];
+          while (this.eat(',')) if (!this.is(']')) items.push(this.expr());
+          a = { t: 'list', items, tuple: true, ...this.pos(s) };
+        }
         if (this.eat(':')) {
           const b = part();
           const c = this.eat(':') ? part() : undefined;
@@ -675,6 +818,37 @@ class Parser {
         e = { t: 'idx', o: e, i: a!, ...this.pos(s) };
       } else return e;
     }
+  }
+  /** '%d cm' % x → f 글로 */
+  private percent(src: string, r: Expr, p: Pos): Expr {
+    const vs = r.t === 'list' && r.tuple ? r.items : [r];
+    const parts: (string | { e: Expr; spec: string })[] = [];
+    let last = 0;
+    let n = 0;
+    const bad = (m: string): never => {
+      throw new PyError(p.line, p.col, m, p.end);
+    };
+    const plain = (s: string) => {
+      if (s.includes('%')) bad(L("글자 안의 % 를 읽지 못했어요 — %d · %s · %.2f · %5d 꼴로 적고, % 글자는 %% 로 적어 주세요", 'Could not read the % in the text — use %d, %s, %.2f or %5d, and write %% for a percent sign'));
+      if (s) parts.push(s);
+    };
+    for (const m of src.matchAll(/%%|%(-)?(\+)?(0)?(\d+)?(?:\.(\d+))?([dsf])/g)) {
+      plain(src.slice(last, m.index));
+      last = m.index! + m[0].length;
+      if (m[0] === '%%') {
+        parts.push('%');
+        continue;
+      }
+      const v = vs[n++];
+      if (!v) bad(L(`${m[0]} 자리에 넣을 값이 빠졌어요`, `There is no value for ${m[0]}`));
+      const [, left, plus, zero, width, dec, ty] = m;
+      const e: Expr = ty === 'd' ? { t: 'call', f: { t: 'name', n: 'int', ...p }, args: [v], kw: [], ...p } : v;
+      const w = width ? (left ? '<' : '>') + width : '';
+      parts.push({ e, spec: ty === 'f' ? (zero && width ? (plus ?? '') + '0' + width : (width ? (left ? '<' : '>') : '') + (plus ?? '') + (width ?? '')) + `.${dec ?? 4}f` : ty === 'd' ? (zero && width ? (plus ?? '') + '0' + width : (width ? (left ? '<' : '>') : '') + (plus ?? '') + (width ?? '')) : w });
+    }
+    plain(src.slice(last));
+    if (n < vs.length) bad(L(`글자 안의 % 자리는 ${n}개인데 값은 ${vs.length}개예요`, `The text has ${n} % places but ${vs.length} values`));
+    return { t: 'fstr', parts, ...p };
   }
   /** map · filter 는 한 줄 목록으로, '…{}'.format( ) 은 f 글로 바꿔 둠 */
   private sugar(e: ExprOf<'call'>): Expr {

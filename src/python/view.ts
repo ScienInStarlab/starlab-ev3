@@ -96,7 +96,7 @@ export function classesIn(src: string): Map<string, { label: string; type: strin
   });
   return out;
 }
-const PARTS: Record<string, string> = { screen: 'Screen', speaker: 'Speaker', light: 'Light', buttons: 'Buttons' };
+const PARTS: Record<string, string> = { screen: 'Screen', speaker: 'Speaker', light: 'Light', buttons: 'Buttons', battery: 'Battery' };
 
 /** key 의 부르는 꼴 → 자동 완성 하나 */
 function callOption(key: string, label: string): Completion {
@@ -118,7 +118,7 @@ export function complete(c: CompletionContext): CompletionResult | null {
   if (im) return MODULES[im[1]] ? { from: c.pos - im[2].length, options: Object.keys(MODULES[im[1]]).map((label) => ({ label, type: 'class' })) } : null;
   const mod = /^(?:from|import)\s+([\w.]*)$/.exec(before);
   if (mod) return { from: c.pos - mod[1].length, options: Object.keys(MODULES).map((label) => ({ label, type: 'namespace' })) };
-  const dot = /([A-Za-z_]\w*)(?:\.(screen|speaker|light|buttons))?\.(\w*)$/.exec(before);
+  const dot = /([A-Za-z_]\w*)(?:\.(screen|speaker|light|buttons|battery))?\.(\w*)$/.exec(before);
   if (dot) {
     let kind = kindsIn(src).get(dot[1]);
     if (dot[1] === 'self') {
@@ -136,7 +136,7 @@ export function complete(c: CompletionContext): CompletionResult | null {
     const cls = dot[2] ? PARTS[dot[2]] : (kind ?? (MODULES[dot[1]] && !dot[1].includes('.') ? dot[1] : ''));
     if (MEDIA[dot[1]])
       return { from, options: mediaCached().filter((x) => x.kind === MEDIA[dot[1]]).map((x) => x.file.replace(/\.\w+$/, '').replace(/ /g, '_').toUpperCase()).filter((n) => /^[A-Z]\w*$/.test(n)).map((label) => ({ label, type: 'constant' })) };
-    if (ENUMS[dot[1]]) return { from, options: Object.keys(ENUMS[dot[1]]).map((label) => ({ label, type: 'constant' })) };
+    if (ENUMS[dot[1]] && !API[dot[1]]) return { from, options: Object.keys(ENUMS[dot[1]]).map((label) => ({ label, type: 'constant' })) };
     if (cls === 'EV3Brick') return { from, options: Object.keys(PARTS).map((label) => ({ label, type: 'property' })) };
     const ks = Object.keys(API).filter((k) => k.startsWith(cls + '.'));
     return cls && ks.length ? { from, options: ks.map((k) => callOption(k, k.slice(cls.length + 1))) } : null;
@@ -155,7 +155,7 @@ export function complete(c: CompletionContext): CompletionResult | null {
     names.delete(b);
     options.push(callOption('builtin.' + b, b));
   }
-  for (const k of ['if', 'elif', 'else', 'while', 'for', 'in', 'def', 'return', 'break', 'continue', 'and', 'or', 'not', 'True', 'False', 'None', 'import', 'from', 'global', 'nonlocal', 'pass', 'lambda', 'class', 'self', 'super', 'del']) {
+  for (const k of ['if', 'elif', 'else', 'while', 'for', 'in', 'def', 'return', 'break', 'continue', 'and', 'or', 'not', 'True', 'False', 'None', 'import', 'from', 'global', 'nonlocal', 'pass', 'lambda', 'class', 'self', 'super', 'del', 'match', 'case']) {
     names.delete(k);
     options.push({ label: k, type: 'keyword' });
   }
