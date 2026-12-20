@@ -51,6 +51,10 @@ interface ObjInfo {
   id: string;
   port?: number;
   dir?: number;
+  /** 톱니 — 모터가 이만큼 돌면 끝 톱니가 1 */
+  gear?: number;
+  /** 기록 · 메시지 상자 이름 */
+  name?: string;
   left?: ObjInfo;
   right?: ObjInfo;
   /** Thread — 맡길 함수 */
@@ -454,7 +458,7 @@ class PyCompiler {
         if (t) i.t = t;
       } else this.globals.set(n, { n, t });
     };
-    const name = (key: string): T => (MEDIA[key] ? { k: 'media', n: key } : ENUMS[key] ? { k: 'enumcls', n: key } : /^math\.(pi|e)$/.test(key) ? FLOAT : key.includes('.') ? { k: 'api', n: key } : { k: 'cls', n: key });
+    const name = (key: string): T => (MEDIA[key] ? { k: 'media', n: key } : ENUMS[key] && !API[key] ? { k: 'enumcls', n: key } : /^math\.(pi|e)$/.test(key) ? FLOAT : key.includes('.') ? { k: 'api', n: key } : { k: 'cls', n: key });
     // 식 안의 lambda · 한 줄 목록 변수
     const inside = (es: Expr[], f: Fn | null) => {
       for (const e of es)
@@ -981,6 +985,7 @@ class PyCompiler {
       const g = this.at(f.f, e);
       return g.ret ?? (this.hasReturn(g) ? undefined : NONE);
     }
+    if (f?.k === 'cls' && f.n === 'Font') return { k: 'enum', c: 'Font', v: this.font(e, false) };
     if (f?.k === 'cls') {
       const o = this.make(f.n, e, false);
       return o ? { k: 'obj', o } : undefined;
@@ -1000,6 +1005,12 @@ class PyCompiler {
       return undefined;
     }
     switch (f.n) {
+      case 'ColorSensor.rgb':
+        return { k: 'tup', ts: [INT, INT, INT] };
+      case 'InfraredSensor.beacon':
+        return { k: 'tup', ts: [INT, INT] };
+      case 'DriveBase.state':
+        return { k: 'tup', ts: [INT, INT, INT, INT] };
       case 'builtin.set':
         return { k: 'set', e: e.args[0] ? this.flat(this.shapeOf(e.args[0])) : null };
       case 'builtin.dict': {
@@ -1036,6 +1047,12 @@ class PyCompiler {
     }
     return undefined;
   }
+  /** 글꼴은 펌웨어에 있는 두 가지 — 14 이상이면 큰 글꼴 */
+  private font(e: ExprOf<'call'>, loud: boolean): number {
+    const b = this.bind('Font', e, loud);
+    if (b?.size && b.size.t !== 'num' && loud) this.fail(b.size, L('글꼴 크기에는 숫자를 바로 적어 주세요 — 14 이상이면 큰 글꼴이에요', 'Write a plain number for the font size — 14 or more uses the big font'));
+    return b?.size?.t === 'num' && b.size.v >= 14 ? ENUMS.Font.BIG : ENUMS.Font.DEFAULT;
+  }
   private isSuper(e: Expr): boolean {
     return e.t === 'call' && e.f.t === 'name' && e.f.n === 'super' && !this.look('super') && !!this.fn?.inst && !e.args.length;
   }
@@ -1046,6 +1063,7 @@ class PyCompiler {
 
   /** Motor(Port.A) 같은 것 — loud 면 잘못을 알림 */
   private make(cls: string, e: ExprOf<'call'>, loud: boolean): ObjInfo | undefined {
+    if (cls === 'DataLog') return { c: cls, id: 'log' + this.nid(e) };
     const b = this.bind(cls, e, loud);
     if (!b) return undefined;
     const bad = (p: Pos, m: string) => {
@@ -1061,12 +1079,20 @@ class PyCompiler {
       if (f?.k !== 'fn') return bad(b.target!, L('target 에는 함수 이름만 적어요 — 뒤에 괄호 ( ) 를 붙이지 마세요', 'Give target just the function name, without parentheses ( )'));
       return { c: cls, id: 'th' + site, fn: f.f };
     }
+    if (cls.startsWith('Bluetooth')) return { c: cls, id: cls };
+    if (cls.endsWith('Mailbox')) {
+      if (b.name?.t !== 'str') return bad(b.name ?? e, L("상자 이름은 'msg' 처럼 글자로 바로 적어 주세요", "Write the mailbox name as plain text, like 'msg'"));
+      const k = b.connection && this.infer(b.connection);
+      if (k?.k !== 'obj' || !k.o.c.startsWith('Bluetooth')) return bad(b.connection ?? e, L('둘째 칸에는 BluetoothMailboxServer( ) 나 BluetoothMailboxClient( ) 로 만든 것을 넣어 주세요', 'The second value must be a BluetoothMailboxServer( ) or BluetoothMailboxClient( )'));
+      return { c: cls, id: 'mb' + b.name.v, name: b.name.v };
+    }
     if (cls === 'DriveBase') {
       const l = b.left_motor && this.infer(b.left_motor);
       const r = b.right_motor && this.infer(b.right_motor);
       if (l?.k !== 'obj' || l.o.c !== 'Motor') return bad(b.left_motor ?? e, L('첫째 칸에는 왼쪽 모터(Motor)를 넣어 주세요', 'The first value must be the left Motor'));
       if (r?.k !== 'obj' || r.o.c !== 'Motor') return bad(b.right_motor ?? e, L('둘째 칸에는 오른쪽 모터(Motor)를 넣어 주세요', 'The second value must be the right Motor'));
       if (l.o.port === r.o.port) return bad(e, L('왼쪽 · 오른쪽 모터의 포트가 같아요', 'The left and right motors use the same port'));
+      if ((l.o.gear ?? 1) !== (r.o.gear ?? 1)) return bad(e, L('왼쪽 · 오른쪽 모터의 톱니(gears)가 같아야 해요', 'The left and right motors must use the same gears'));
       return { c: cls, id: 'db' + site, left: l.o, right: r.o };
     }
     const p = b.port && this.infer(b.port);
@@ -1079,7 +1105,18 @@ class PyCompiler {
       if (d?.k !== 'enum' || d.c !== 'Direction') return bad(b.positive_direction, L('Direction.CLOCKWISE 나 Direction.COUNTERCLOCKWISE 를 넣어 주세요', 'Use Direction.CLOCKWISE or Direction.COUNTERCLOCKWISE'));
       dir = d.v;
     }
-    return { c: cls, id: `${cls}${p.v}${dir}`, port: p.v, dir };
+    let gear = 1;
+    if (b.gears) {
+      // [12, 36] · [[12, 36], [20, 40]] — 맞물린 첫 톱니와 끝 톱니
+      const g = b.gears;
+      const trains = g.t === 'list' && g.items.every((x) => x.t === 'list') ? g.items : [g];
+      for (const x of trains) {
+        const ns = x.t === 'list' ? x.items.map((y) => (y.t === 'num' && y.v > 0 ? y.v : 0)) : [];
+        if (ns.length < 2 || ns.includes(0)) return bad(g, L('gears 에는 [12, 36] 처럼 톱니 수를 모터 쪽부터 적어 주세요', 'Write gears as tooth counts starting at the motor, like [12, 36]'));
+        gear *= ns[ns.length - 1] / ns[0];
+      }
+    }
+    return { c: cls, id: `${cls}${p.v}${dir}${gear === 1 ? '' : 'g' + gear}`, port: p.v, dir, gear };
   }
 
   /** 인자를 이름에 맞춤 */
@@ -2718,7 +2755,9 @@ class PyCompiler {
     if (rt?.k === 'buttons') {
       const bt = this.infer(l);
       if (bt?.k !== 'enum' || bt.c !== 'Button') this.fail(l, L("'in' 왼쪽에는 Button.CENTER 같은 버튼을 적어 주세요", "Put a button such as Button.CENTER on the left of 'in'"));
-      if (r.t === 'call') c.op('UI_BUTTON.PRESSED', bt.v, out);
+      const ir = this.apiOf(r) === 'InfraredSensor.buttons';
+      if (r.t === 'call' && ir !== bt.v >= 10) this.fail(l, ir ? L('리모컨 버튼은 Button.LEFT_UP · LEFT_DOWN · RIGHT_UP · RIGHT_DOWN · BEACON 이에요', 'Remote buttons are Button.LEFT_UP, LEFT_DOWN, RIGHT_UP, RIGHT_DOWN and BEACON') : L('브릭 버튼은 Button.UP · DOWN · LEFT · RIGHT · CENTER 예요', 'Brick buttons are Button.UP, DOWN, LEFT, RIGHT and CENTER'));
+      if (r.t === 'call' && !ir) c.op('UI_BUTTON.PRESSED', bt.v, out);
       else {
         const t = this.tmp('w');
         c.op('AND32', this.value(r).a, 1 << bt.v, t);
@@ -2939,6 +2978,7 @@ class PyCompiler {
     const f: Val = ft?.k === 'api' ? { a: 0, t: ft } : this.value(e.f);
     if (f.t.k === 'class') return this.create(f.t.c, e);
     if (f.t.k === 'fn') return this.callFn(this.at(f.t.f, e), e);
+    if (f.t.k === 'cls' && f.t.n === 'Font') return { a: 0, t: { k: 'enum', c: 'Font', v: this.font(e, true) } };
     if (f.t.k === 'cls') {
       const o = this.make(f.t.n, e, true)!;
       if (f.t.n === 'Thread' || f.t.n === 'StopWatch') this.noNew(e);
@@ -3286,8 +3326,11 @@ class PyCompiler {
   // ── 모터 · 센서 · 화면 · 소리 ─────────────────────────────
   private construct(o: ObjInfo, e: ExprOf<'call'>): void {
     const c = this.c;
+    if (o.c === 'DataLog') return this.logOpen(o, e);
     const b = this.bind(o.c, e, true)!;
-    if (o.c === 'Motor') {
+    if (o.c.endsWith('Mailbox')) {
+      this.mailbox(o, e);
+    } else if (o.c === 'Motor') {
       this.usesMotor = true;
       // 큰 · 중간 모터마다 최고 속도가 달라 꽂힌 것을 보고 정함
       const type = this.tmp('b');
@@ -3331,6 +3374,23 @@ class PyCompiler {
     this.c.op('INPUT_DEVICE.READY_SI', 0, o.port! - 10, 0, mode, f);
     return f;
   }
+  private sis(o: ObjInfo, mode: number, n: number): Var[] {
+    const vs = Array.from({ length: n }, () => this.tmp('f'));
+    this.c.op('INPUT_DEVICE.READY_SI', 0, o.port! - 10, 0, mode, ...vs);
+    return vs;
+  }
+  private channel(e: Expr): number {
+    if (e.t !== 'num' || !e.int || e.v < 1 || e.v > 4) this.fail(e, L('채널에는 1 ~ 4 를 바로 적어 주세요', 'Write a plain channel number from 1 to 4'));
+    return (e as ExprOf<'num'>).v - 1;
+  }
+  /** 정수들 → 튜플 */
+  private tuple(xs: Arg[]): Var {
+    const out = this.tmp('a');
+    const fs = xs.map((x) => this.as(x, 'f'));
+    this.c.op('ARRAY.RESIZE', out, fs.length);
+    fs.forEach((x, i) => this.c.op('ARRAY_WRITE', out, i, typeof x === 'number' ? { c: x, k: 'f' } : x));
+    return out;
+  }
   private gyroRaw(o: ObjInfo, mode: number): Arg {
     const f = this.si(o, mode);
     return o.dir === -1 ? this.f('MULF', f, -1) : f;
@@ -3342,7 +3402,7 @@ class PyCompiler {
     const w = this.tmp('w');
     this.c.op('OUTPUT_GET_COUNT', 0, o.port!, w);
     if (o.dir === -1) this.c.op('MUL32', w, -1, w);
-    return w;
+    return (o.gear ?? 1) === 1 ? w : (this.round(this.f('DIVF', this.as(w, 'f'), o.gear!), 'w') as Var);
   }
   private resetAngle(o: ObjInfo, to: Arg): void {
     this.c.op('SUB32', to, this.count(o), this.state('off' + o.port + o.dir, 'w'));
@@ -3354,8 +3414,27 @@ class PyCompiler {
   }
   /** 속도(도/초) → 펌웨어 속도(−100 ~ 100) */
   private pct(o: ObjInfo, dps: Arg, dir = o.dir!): Arg {
-    const x = this.f('MULF', dps, this.state('k' + o.port, 'f'));
+    const x = this.f('MULF', this.geared(o, dps), this.state('k' + o.port, 'f'));
     return this.clamp(dir === -1 ? this.f('MULF', x, -1) : x, -100, 100);
+  }
+  /** 끝 톱니의 값 → 모터의 값 */
+  private geared(o: ObjInfo, x: Arg): Arg {
+    return (o.gear ?? 1) === 1 ? x : this.f('MULF', x, o.gear!);
+  }
+  /** stalled( ) 가 볼 것 — 시킨 빠르기의 1/4 · 시킨 때 · 끝이 있는 일인지 */
+  private watch(o: ObjInfo, p: Arg, job: 0 | 1): void {
+    if (!this.stalls) return;
+    const cmd = this.state('cmd' + o.port, 'f');
+    this.c.op('DIVF', this.as(p, 'f'), 4, cmd);
+    this.c.op('MATH.ABS', cmd, cmd);
+    this.c.op('TIMER_READ', this.state('mov' + o.port, 'w'));
+    this.c.op('MOVE8_8', job, this.state('job' + o.port, 'b'));
+  }
+  /** 도는 중인가(시간 · 각도를 정한 것만) */
+  private doing(nos: number): Var {
+    const t = this.tmp('b');
+    this.c.op('OUTPUT_TEST', 0, nos, t);
+    return t;
   }
   private then(e: Expr | undefined): number {
     if (!e) return 1;
@@ -3410,7 +3489,7 @@ class PyCompiler {
     const [a, z] = l.port! < r.port! ? [sl, sr] : [sr, sl];
     const nos = (1 << l.port!) | (1 << r.port!);
     const brake = this.then(b.then);
-    this.steps(a === -1 ? this.f('MULF', speed, -1) : speed, deg, (s, d) => {
+    this.steps(a === -1 ? this.f('MULF', speed, -1) : speed, this.geared(l, deg), (s, d) => {
       this.c.op('OUTPUT_STEP_SYNC', 0, nos, s, a === z ? 0 : 200, d, brake);
       this.waitMotors(nos, b.wait);
     });
@@ -3418,11 +3497,15 @@ class PyCompiler {
 
   private print(e: ExprOf<'call'>): void {
     let sep: Arg = { str: ' ' };
+    let end = '\n';
     for (const k of e.kw) {
       if (k.n === 'sep') {
         const v = this.value(k.e);
         if (v.t.k !== 'str') this.fail(k.e, L('sep 에는 글자를 넣어 주세요', 'sep must be text'));
         sep = v.a;
+      } else if (k.n === 'end') {
+        if (k.e.t !== 'str') this.fail(k.e, L("end 에는 '' 나 ' ' 처럼 글자를 바로 적어 주세요", "Write plain text for end, like '' or ' '"));
+        end = k.e.v;
       } else this.fail(k.e, L(`print( ) 의 '${k.n}' 은(는) 지원하지 않아요`, `print( ) does not support '${k.n}'`));
     }
     let s: Arg = { str: '' };
@@ -3432,9 +3515,173 @@ class PyCompiler {
       const t = this.text(v, x);
       s = this.concat(i ? this.concat(s, sep, e) : s, t, e);
     });
+    if (this.inline) {
+      // end='' — 줄을 바꾸지 않고 다음 print 가 이어서 씀
+      const stay = !end.endsWith('\n');
+      s = this.concat(s, { str: stay ? end : end.slice(0, -1) }, e);
+      this.c.op('MOVE8_8', stay ? 1 : 0, this.state('stay', 'b'));
+      return this.printLine(s);
+    }
     if (typeof s === 'object' && 'str' in (s as object) && (s as { str: string }).str.includes('\n')) {
       for (const line of (s as { str: string }).str.split('\n')) this.printLine({ str: line });
     } else this.printLine(s);
+  }
+  /** 글꼴 바꾸기 · 줄 안 바꾸기 · stalled( ) 를 쓰는 글인가 — 안 쓰면 실행 파일에 넣지 않음 */
+  private fonts = false;
+  private inline = false;
+  private stalls = false;
+
+  // ── 기록(DataLog) · 메시지 ─────────────────────────────
+  private logOpen(o: ObjInfo, e: ExprOf<'call'>): void {
+    const c = this.c;
+    let name = 'log';
+    let ext = 'csv';
+    let add = false;
+    for (const k of e.kw) {
+      const x = k.e;
+      if (k.n === 'name' && x.t === 'str') name = x.v;
+      else if (k.n === 'extension' && x.t === 'str') ext = x.v.replace(/^\./, '');
+      else if (k.n === 'timestamp' && x.t === 'bool') continue; // 브릭은 날짜를 몰라 이름에 붙이지 않음
+      else if (k.n === 'append' && x.t === 'bool') add = x.v;
+      else this.fail(x, ['name', 'extension', 'timestamp', 'append'].includes(k.n) ? L(`${k.n} 에는 값을 바로 적어 주세요`, `Write a plain value for ${k.n}`) : L(`DataLog( ) 에는 '${k.n}' 칸이 없어요`, `DataLog( ) has no '${k.n}'`));
+    }
+    if (!/^[A-Za-z0-9_-]{1,24}$/.test(name) || !/^[A-Za-z0-9]{1,4}$/.test(ext)) this.fail(e, L('파일 이름은 영어 · 숫자로 24자까지예요', 'The file name can use up to 24 English letters and digits'));
+    const h = this.state(o.id + 'h', 'h');
+    c.op(add ? 'FILE.OPEN_APPEND' : 'FILE.OPEN_WRITE', { str: `${name}.${ext}` }, h);
+    if (e.args.length) this.logWrite(h, e);
+  }
+  private logLine(e: ExprOf<'call'>): void {
+    const t = this.infer((e.f as ExprOf<'attr'>).o);
+    if (e.kw.length) this.fail(e.kw[0].e, L('log( ) 에는 값만 넣어 주세요', 'log( ) only takes values'));
+    this.logWrite(this.state((t as Extract<T, { k: 'obj' }>).o.id + 'h', 'h'), e);
+  }
+  private logWrite(h: Var, e: ExprOf<'call'>): void {
+    let s: Arg = { str: '' };
+    e.args.forEach((x, i) => {
+      const t = this.text(this.value(x), x);
+      s = this.concat(i ? this.concat(s, { str: ', ' }, e) : s, t, e);
+    });
+    // 6 = 줄바꿈으로 나눔
+    this.c.op('FILE.WRITE_TEXT', h, 6, s);
+  }
+  private boxes = new Map<string, { no: number; c: string }>();
+  private mailbox(o: ObjInfo, p: Pos): number {
+    const had = this.boxes.get(o.name!);
+    if (had) {
+      if (had.c !== o.c) this.fail(p, L(`상자 '${o.name}' 을(를) 다른 종류로도 만들었어요 — 이름을 나눠 주세요`, `Mailbox '${o.name}' is also made with another type — use separate names`));
+      return had.no;
+    }
+    if (this.boxes.size >= 30) this.fail(p, L('메시지 상자는 30개까지예요', 'Up to 30 mailboxes are allowed'));
+    const no = this.boxes.size;
+    this.boxes.set(o.name!, { no, c: o.c });
+    this.init.op('MAILBOX_CLOSE', no);
+    this.init.op('MAILBOX_OPEN', no, this.strConst(o.name!, p), this.boxType(o), 0, 0);
+    return no;
+  }
+  /** 이어진 브릭이 n 대가 될 때까지 기다림 */
+  private linked(n: Arg): void {
+    const c = this.c;
+    const b = this.tmp('b');
+    const top = c.label();
+    const ok = c.label();
+    c.mark(top);
+    c.op('COM_GET.CONNEC_ITEMS', 2, b);
+    c.op('JR_GTEQ32', this.as(b, 'w'), n, { lab: ok });
+    this.wait(200);
+    c.op('JR', { lab: top });
+    c.mark(ok);
+  }
+  private boxType(o: ObjInfo): number {
+    return o.c === 'NumericMailbox' ? 3 : o.c === 'LogicMailbox' ? 0 : 4;
+  }
+  private boxRead(o: ObjInfo, no: number): Var {
+    const c = this.c;
+    if (o.c === 'TextMailbox') {
+      // 펌웨어가 250 바이트까지 씀
+      let buf = this.keep.get('mail');
+      if (!buf) this.keep.set('mail', (buf = this.G.alloc('s', 252, 'mail')));
+      c.op('MAILBOX_READ', no, 250, buf);
+      c.op('MOVE8_8', 0, { g: buf.g, off: buf.off + MAX_STR, ty: 'b', size: 1 } as Var);
+      const t = this.tmp('s');
+      c.op('STRINGS.DUPLICATE', buf, t);
+      return t;
+    }
+    const num = o.c === 'NumericMailbox';
+    const t = this.tmp(num ? 'f' : 'b');
+    c.op('MAILBOX_READ', no, num ? 4 : 1, t);
+    return t;
+  }
+  private boxCall(o: ObjInfo, fn: string, b: Record<string, Expr | undefined>, e: ExprOf<'call'>): Arg | void {
+    const c = this.c;
+    const no = this.mailbox(o, e);
+    if (fn === 'send') {
+      const v = this.value(b.value!);
+      const want = { NumericMailbox: FLOAT, LogicMailbox: BOOL, TextMailbox: STRT }[o.c as 'TextMailbox'];
+      const a = want.k === 'bool' ? this.truth(v, b.value!) : this.conv(v, want, b.value!);
+      let to: Arg = { str: '' }; // 비우면 이어진 브릭 모두에게
+      if (b.brick) {
+        const x = this.value(b.brick);
+        if (x.t.k !== 'str') this.fail(b.brick, L('brick 에는 브릭 이름(글자)을 넣어 주세요', 'Give brick the name of a brick as text'));
+        to = x.a;
+      }
+      c.op('MAILBOX_WRITE', to, 2, this.strConst(o.name!, e), this.boxType(o), want.k === 'float' && typeof a === 'number' ? { c: a, k: 'f' } : a);
+      return;
+    }
+    if (fn !== 'read') {
+      const busy = this.tmp('b');
+      const top = c.label();
+      const got = c.label();
+      c.mark(top);
+      c.op('MAILBOX_TEST', no, busy);
+      c.op('JR_EQ8', busy, 0, { lab: got });
+      this.wait(10);
+      c.op('JR', { lab: top });
+      c.mark(got);
+      if (fn === 'wait') {
+        // 읽어야 '안 옴'으로 돌아감
+        this.boxRead(o, no);
+        return;
+      }
+    }
+    return this.boxRead(o, no);
+  }
+  /** 원을 그리며 — 바깥 바퀴가 정한 빠르기로, 안쪽은 반지름에 맞춰 느리게(반대로 돌기도) */
+  private arc(o: ObjInfo, b: Record<string, Expr | undefined>, e: ExprOf<'call'>): void {
+    if (!b.angle === !b.distance) this.fail(e, L('angle(각도)이나 distance(거리) 가운데 하나만 넣어 주세요', 'Give either angle or distance, not both'));
+    const c = this.c;
+    const l = o.left!;
+    const r = o.right!;
+    const nos = (1 << l.port!) | (1 << r.port!);
+    const brake = this.then(b.then);
+    const [rad, far] = this.nums([b.radius!, b.angle ?? b.distance!], 'f');
+    const dpm = this.state(o.id + 'dpm', 'f');
+    const R = this.tmp('f');
+    c.op('MATH.ABS', rad, R);
+    // 두 바퀴 사이의 반 — ax = 사이 ÷ 지름, dpm = 360 ÷ (π × 지름)
+    const half = this.f('DIVF', this.f('MULF', this.state(o.id + 'ax', 'f'), 180 / Math.PI), dpm);
+    const out = this.f('ADDF', R, half);
+    const ratio = this.f('DIVF', this.f('SUBF', R, half), out);
+    const turns = b.angle ? far : this.f('DIVF', this.f('MULF', far, 180 / Math.PI), R);
+    const deg = this.geared(l, this.f('MULF', this.f('MULF', this.f('MULF', turns, out), dpm), Math.PI / 180));
+    const mag = this.round(this.f('SUBF', 100, this.f('MULF', ratio, 100 * l.dir! * r.dir!)), 'h');
+    const go = (outer: ObjInfo, inner: ObjInfo) => {
+      const t = this.tmp('h');
+      if (outer.port! < inner.port!) this.move(mag, t);
+      else c.op('MUL16', mag, -1, t);
+      const sp = this.state(o.id + 'sp', 'f');
+      this.steps(outer.dir === -1 ? this.f('MULF', sp, -1) : sp, deg, (s, d) => {
+        c.op('OUTPUT_STEP_SYNC', 0, nos, s, t, d, brake);
+        this.waitMotors(nos, b.wait);
+      });
+    };
+    const left = c.label();
+    const end = c.label();
+    c.op('JR_LTF', rad, 0, { lab: left });
+    go(l, r);
+    c.op('JR', { lab: end });
+    c.mark(left);
+    go(r, l);
+    c.mark(end);
   }
   private printLine(s: Arg): void {
     const row = this.state('row', 'w');
@@ -3450,6 +3697,44 @@ class PyCompiler {
         const y = this.slot('w');
         const yh = this.slot('h');
         const room = c.label();
+        if (this.fonts || this.inline) {
+          // row · col 은 픽셀 — 글꼴마다 줄 높이가 달라서
+          const [font, col] = [this.state('font', 'b'), this.state('col', 'w')];
+          const [ht, wd] = [this.slot('w'), this.slot('w')];
+          const [big, fits] = [c.label(), c.label()];
+          const [n, xh] = [this.slot('h'), this.slot('h')];
+          const len = this.slot('w');
+          c.op('MOVE32_32', 16, ht);
+          c.op('MOVE32_32', 16, wd);
+          c.op('JR_EQ8', font, 2, { lab: big });
+          c.op('MOVE32_32', ROW_H, ht);
+          c.op('MOVE32_32', 8, wd);
+          c.mark(big);
+          c.op('ADD32', row, ht, y);
+          c.op('JR_LTEQ32', y, 128, { lab: fits });
+          c.op('MOVE32_16', ht, yh);
+          c.op('UI_DRAW.SCROLL', yh);
+          c.op('SUB32', row, ht, row);
+          c.mark(fits);
+          c.op('MOVE32_16', row, yh);
+          c.op('MOVE32_16', col, xh);
+          c.op('UI_DRAW.SELECT_FONT', font);
+          c.op('UI_DRAW.TEXT', 1, xh, yh, buf);
+          c.op('UI_DRAW.UPDATE');
+          const stay = c.label();
+          const end = c.label();
+          c.op('JR_TRUE', this.state('stay', 'b'), { lab: stay });
+          c.op('ADD32', row, ht, row);
+          c.op('MOVE32_32', 0, col);
+          c.op('JR', { lab: end });
+          c.mark(stay);
+          c.op('STRINGS.GET_SIZE', buf, n);
+          c.op('MOVE16_32', n, len);
+          c.op('MUL32', len, wd, len);
+          c.op('ADD32', col, len, col);
+          c.mark(end);
+          return;
+        }
         c.op('JR_LT32', row, ROWS, { lab: room });
         c.op('UI_DRAW.SCROLL', ROW_H);
         c.op('MOVE32_32', ROWS - 1, row);
@@ -3518,6 +3803,7 @@ class PyCompiler {
   private callApi(key: string, e: ExprOf<'call'>): Arg | void {
     const c = this.c;
     if (key === 'builtin.print' || key === 'Screen.print') return this.print(e);
+    if (key === 'DataLog.log') return this.logLine(e);
     if (key === 'builtin.range') return this.fail(e, L('range( ) 는 for 문에서만 쓸 수 있어요', 'range( ) can only be used in a for loop'));
     if (key === 'builtin.min' || key === 'builtin.max') return this.minMax(key === 'builtin.min', e);
     if (key === 'builtin.zip') return this.fail(e, L('zip( ) 은 for x, y in zip(a, b): 처럼 for 에서만 쓸 수 있어요', 'zip( ) can only be used in a for loop:  for x, y in zip(a, b):'));
@@ -3529,13 +3815,16 @@ class PyCompiler {
 
     if (group === 'Motor' && o) {
       const nos = 1 << o.port!;
+      let pctv: Arg;
       switch (fn) {
         case 'run':
-          c.op('OUTPUT_SPEED', 0, nos, this.round(this.pct(o, this.num(b.speed!, 'f')), 'b'));
+          this.watch(o, (pctv = this.pct(o, this.num(b.speed!, 'f'))), 0);
+          c.op('OUTPUT_SPEED', 0, nos, this.round(pctv, 'b'));
           c.op('OUTPUT_START', 0, nos);
           return;
         case 'dc': {
           const d = this.num(b.duty!, 'f');
+          this.watch(o, d, 0);
           c.op('OUTPUT_POWER', 0, nos, this.round(this.clamp(o.dir === -1 ? this.f('MULF', d, -1) : d, -100, 100), 'b'));
           c.op('OUTPUT_START', 0, nos);
           return;
@@ -3547,6 +3836,7 @@ class PyCompiler {
           const brake = this.then(b.then);
           const skip = c.label();
           c.op('JR_LTEQ32', t, 0, { lab: skip });
+          this.watch(o, p, 1);
           c.op('OUTPUT_TIME_SPEED', 0, nos, p, 0, t, 0, brake);
           this.waitMotors(nos, b.wait);
           c.mark(skip);
@@ -3565,7 +3855,8 @@ class PyCompiler {
             d = this.f('SUBF', g, this.as(this.angle(o), 'f'));
           }
           const brake = this.then(b.then);
-          this.steps(p, d, (sp, n) => {
+          this.steps(p, this.geared(o, d), (sp, n) => {
+            this.watch(o, sp, 1);
             c.op('OUTPUT_STEP_SPEED', 0, nos, sp, 0, n, 0, brake);
             this.waitMotors(nos, b.wait);
           });
@@ -3580,7 +3871,12 @@ class PyCompiler {
           const now = this.tmp('f');
           c.op('MATH.ABS', p, lim);
           c.op('DIVF', lim, 4, lim);
-          c.op('OUTPUT_SPEED', 0, nos, this.round(p, 'b'));
+          if (b.duty_limit) {
+            // 힘을 정한 만큼만 — 속도 맞추기 없이
+            const most = this.num(b.duty_limit, 'f');
+            if (typeof most !== 'number' || most <= 0) this.fail(b.duty_limit, L('duty_limit 에는 1 ~ 100 을 바로 적어 주세요', 'Write a plain number from 1 to 100 for duty_limit'));
+            c.op('OUTPUT_POWER', 0, nos, this.round(this.clamp(p, -most, most as number), 'b'));
+          } else c.op('OUTPUT_SPEED', 0, nos, this.round(p, 'b'));
           c.op('OUTPUT_START', 0, nos);
           this.wait(300);
           const top = c.label();
@@ -3593,9 +3889,62 @@ class PyCompiler {
           c.op('OUTPUT_STOP', 0, nos, b.then ? this.then(b.then) : 0);
           return this.angle(o);
         }
+        case 'track_target': {
+          // 펌웨어에 '따라가기'가 없어서 — 남은 각도만큼 빠르게 그 자리까지 가기를 부를 때마다 다시 시킴
+          const d = this.tmp('w');
+          const a = this.tmp('f');
+          const go = c.label();
+          const end = c.label();
+          c.op('SUB32', this.num(b.target_angle!, 'w'), this.angle(o), d);
+          c.op('JR_NEQ32', d, 0, { lab: go });
+          c.op('OUTPUT_STOP', 0, nos, 1);
+          c.op('JR', { lab: end });
+          c.mark(go);
+          const g = this.geared(o, this.as(d, 'f'));
+          c.op('MATH.ABS', g, a);
+          const p = this.clamp(a, 8, 100);
+          this.steps(o.dir === -1 ? this.f('MULF', p, -1) : p, g, (sp, n) => {
+            this.watch(o, sp, 1);
+            c.op('OUTPUT_STEP_SPEED', 0, nos, sp, 0, n, 0, 1);
+          });
+          c.mark(end);
+          return;
+        }
+        case 'done': {
+          const t = this.doing(nos);
+          c.op('CP_EQ8', t, 0, t);
+          return t;
+        }
+        case 'stalled': {
+          // 시킨 빠르기의 1/4 보다 느린 채로 0.2초가 지나면 막힌 것
+          const [st, sp, n, now] = [this.tmp('b'), this.tmp('b'), this.tmp('w'), this.tmp('w')];
+          const cmd = this.state('cmd' + o.port, 'f');
+          const t0 = this.state('mov' + o.port, 'w');
+          const x = this.tmp('f');
+          const [slow, end] = [c.label(), c.label()];
+          c.op('MOVE8_8', 0, st);
+          c.op('TIMER_READ', now);
+          c.op('OUTPUT_READ', 0, o.port!, sp, n);
+          c.op('MOVE8_F', sp, x);
+          c.op('MATH.ABS', x, x);
+          c.op('JR_LTF', x, cmd, { lab: slow });
+          c.op('MOVE32_32', now, t0);
+          c.op('JR', { lab: end });
+          c.mark(slow);
+          const job = this.state('job' + o.port, 'b');
+          const go = c.label();
+          c.op('JR_FALSE', job, { lab: go });
+          c.op('JR_FALSE', this.doing(nos), { lab: end });
+          c.mark(go);
+          c.op('SUB32', now, t0, now);
+          c.op('CP_GT32', now, 200, st);
+          c.mark(end);
+          return st;
+        }
         case 'stop':
         case 'brake':
         case 'hold':
+          this.watch(o, 0, 0);
           c.op('OUTPUT_STOP', 0, nos, fn === 'stop' ? 0 : 1);
           return;
         case 'angle':
@@ -3604,7 +3953,7 @@ class PyCompiler {
           const s = this.tmp('b');
           const w = this.tmp('w');
           c.op('OUTPUT_READ', 0, o.port!, s, w);
-          const v = this.f('DIVF', this.as(s, 'f'), this.state('k' + o.port, 'f'));
+          const v = this.f('DIVF', this.f('DIVF', this.as(s, 'f'), this.state('k' + o.port, 'f')), o.gear ?? 1);
           return this.round(o.dir === -1 ? this.f('MULF', v, -1) : v, 'w');
         }
         case 'reset_angle':
@@ -3616,6 +3965,25 @@ class PyCompiler {
       const ax = this.state(o.id + 'ax', 'f');
       const nos = (1 << o.left!.port!) | (1 << o.right!.port!);
       switch (fn) {
+        case 'arc':
+          return this.arc(o, b, e);
+        case 'done': {
+          const t = this.doing(nos);
+          c.op('CP_EQ8', t, 0, t);
+          return t;
+        }
+        case 'state': {
+          // (간 거리, 속도, 돈 각도, 도는 빠르기)
+          const [l, r] = this.driven(o);
+          const sp = [o.left!, o.right!].map((m) => {
+            const [s, w] = [this.tmp('b'), this.tmp('w')];
+            c.op('OUTPUT_READ', 0, m.port!, s, w);
+            const v = this.f('DIVF', this.f('DIVF', this.as(s, 'f'), this.state('k' + m.port, 'f')), m.gear ?? 1);
+            return m.dir === -1 ? this.f('MULF', v, -1) : v;
+          });
+          const half = (op: string, x: Arg, y: Arg, by: Arg) => this.round(this.f('DIVF', this.f('DIVF', this.f(op, x, y), 2), by), 'w');
+          return this.tuple([half('ADDF', l, r, dpm), half('ADDF', sp[0], sp[1], dpm), half('SUBF', l, r, ax), half('SUBF', sp[0], sp[1], ax)]);
+        }
         case 'straight':
           return this.driveSync(o, this.state(o.id + 'sp', 'f'), this.f('MULF', this.num(b.distance!, 'f'), dpm), false, b);
         case 'turn':
@@ -3672,8 +4040,42 @@ class PyCompiler {
           return this.round(this.si(o, 0), 'w');
         case 'ColorSensor.ambient':
           return this.round(this.si(o, 1), 'w');
+        case 'ColorSensor.rgb': {
+          // 펌웨어 모드 4 — 빨강 · 초록 · 파랑 원래 값(흰 종이가 400쯤)을 0 ~ 100 으로
+          const v = this.sis(o, 4, 3);
+          return this.tuple(v.map((x) => this.round(this.clamp(this.f('DIVF', x, 4.4), 0, 100), 'w')));
+        }
+        case 'InfraredSensor.beacon': {
+          // 모드 1 — 채널마다 방향(−25 ~ 25) · 거리(못 찾으면 −128)
+          const v = this.sis(o, 1, 8);
+          const ch = this.channel(b.channel!);
+          const [h, d] = [v[ch * 2], v[ch * 2 + 1]];
+          const ok = c.label();
+          c.op('JR_GTEQF', d, 0, { lab: ok });
+          c.op('MOVEF_F', 100, d);
+          c.op('MOVEF_F', 0, h);
+          c.mark(ok);
+          return this.tuple([this.round(d, 'w'), this.round(this.f('MULF', h, 3), 'w')]);
+        }
+        case 'InfraredSensor.buttons': {
+          const v = this.as(this.sis(o, 2, 4)[this.channel(b.channel!)], 'w');
+          const B = ENUMS.Button;
+          const m = this.tmp('w');
+          const end = c.label();
+          c.op('MOVE32_32', 0, m);
+          [[B.LEFT_UP], [B.LEFT_DOWN], [B.RIGHT_UP], [B.RIGHT_DOWN], [B.LEFT_UP, B.RIGHT_UP], [B.LEFT_UP, B.RIGHT_DOWN], [B.LEFT_DOWN, B.RIGHT_UP], [B.LEFT_DOWN, B.RIGHT_DOWN], [B.BEACON], [B.LEFT_UP, B.LEFT_DOWN], [B.RIGHT_UP, B.RIGHT_DOWN]].forEach((ids, i) => {
+            const no = c.label();
+            c.op('JR_NEQ32', v, i + 1, { lab: no });
+            c.op('MOVE32_32', ids.reduce((x, id) => x | (1 << id), 0), m);
+            c.op('JR', { lab: end });
+            c.mark(no);
+          });
+          c.mark(end);
+          return m;
+        }
         case 'UltrasonicSensor.distance':
-          return this.round(this.f('MULF', this.si(o, 0), 10), 'w');
+          if (b.silent && b.silent.t !== 'bool') this.fail(b.silent, L('silent 에는 True 나 False 를 바로 적어 주세요', 'Write True or False for silent'));
+          return this.round(this.f('MULF', this.si(o, b.silent?.t === 'bool' && b.silent.v ? 3 : 0), 10), 'w');
         case 'GyroSensor.angle':
           return this.round(this.f('ADDF', this.gyroRaw(o, 0), this.state('gy' + o.port, 'f')), 'w');
         case 'GyroSensor.speed':
@@ -3682,12 +4084,25 @@ class PyCompiler {
           return this.gyroReset(o, b.angle ? this.num(b.angle, 'f') : 0);
       }
     }
+    if (o && o.c.endsWith('Mailbox')) return this.boxCall(o, fn, b, e);
     switch (key) {
+      case 'BluetoothMailboxServer.wait_for_connection': {
+        const n = b.count ? this.num(b.count, 'w') : 1;
+        c.op('COM_SET.SET_ON_OFF', 2, 1);
+        return this.linked(n);
+      }
+      case 'BluetoothMailboxClient.connect': {
+        const x = this.value(b.brick!);
+        if (x.t.k !== 'str') this.fail(b.brick!, L('이을 브릭의 이름(글자)을 넣어 주세요', 'Give the name of the brick as text'));
+        c.op('COM_SET.SET_ON_OFF', 2, 1);
+        c.op('COM_SET.SET_CONNECTION', 2, x.a, 1);
+        return this.linked(1);
+      }
       case 'Buttons.pressed': {
         const m = this.tmp('w');
         const p = this.tmp('b');
         c.op('MOVE32_32', 0, m);
-        for (const id of Object.values(ENUMS.Button)) {
+        for (const id of Object.values(ENUMS.Button).filter((x) => x < 10)) {
           const no = c.label();
           c.op('UI_BUTTON.PRESSED', id, p);
           c.op('JR_FALSE', p, { lab: no });
@@ -3696,11 +4111,25 @@ class PyCompiler {
         }
         return m;
       }
+      case 'Screen.set_font': {
+        const t = this.infer(b.font!);
+        if (t?.k !== 'enum' || t.c !== 'Font') this.fail(b.font!, L('Font(size=24) 처럼 만든 글꼴을 넣어 주세요', 'Use a font made with Font(size=24)'));
+        this.value(b.font!);
+        c.op('MOVE8_8', t.v, this.state('font', 'b'));
+        return;
+      }
+      case 'Battery.voltage':
+      case 'Battery.current': {
+        const x = this.tmp('f');
+        c.op(fn === 'voltage' ? 'UI_READ.GET_VBATT' : 'UI_READ.GET_IBATT', x);
+        return this.round(this.f('MULF', x, 1000), 'w');
+      }
       // 화면
       case 'Screen.clear':
         c.op('UI_DRAW.FILLWINDOW', 0, 0, 0);
         c.op('UI_DRAW.UPDATE');
         c.op('MOVE32_32', 0, this.state('row', 'w'));
+        if (this.inline) c.op('MOVE32_32', 0, this.state('col', 'w'));
         return;
       case 'Screen.draw_text': {
         const [x, y] = this.nums([b.x!, b.y!], 'h');
@@ -3708,7 +4137,7 @@ class PyCompiler {
         this.ascii(v.a, b.text!);
         const s = this.text(v, b.text!);
         const col = this.ink(b.text_color);
-        c.op('UI_DRAW.SELECT_FONT', 0);
+        c.op('UI_DRAW.SELECT_FONT', this.fonts ? this.state('font', 'b') : 0);
         c.op('UI_DRAW.TEXT', col, x, y, s);
         c.op('UI_DRAW.UPDATE');
         return;
@@ -4923,6 +5352,9 @@ class PyCompiler {
       return done();
     }
     this.gather(ast);
+    this.fonts = /\bset_font\b/.test(src);
+    this.inline = /\bend\s*=/.test(src);
+    this.stalls = /\bstalled\b/.test(src);
     this.collect(ast);
     if (this.errors.length) return done();
     this.inferAll(ast);

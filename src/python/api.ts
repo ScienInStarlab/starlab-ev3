@@ -5,7 +5,7 @@ export type Ret = 'int' | 'float' | 'bool' | 'str' | 'color' | 'buttons' | 'none
 /** 인자 이름들('=' 이 붙으면 없어도 됨, '*' 이면 개수 자유) · 돌려주는 값 */
 export const API: Record<string, [string, Ret]> = {
   EV3Brick: ['', 'special'],
-  Motor: ['port,positive_direction=', 'special'],
+  Motor: ['port,positive_direction=,gears=', 'special'],
   TouchSensor: ['port', 'special'],
   ColorSensor: ['port', 'special'],
   UltrasonicSensor: ['port', 'special'],
@@ -18,7 +18,10 @@ export const API: Record<string, [string, Ret]> = {
   'Motor.run_time': ['speed,time,then=,wait=', 'none'],
   'Motor.run_angle': ['speed,rotation_angle,then=,wait=', 'none'],
   'Motor.run_target': ['speed,target_angle,then=,wait=', 'none'],
-  'Motor.run_until_stalled': ['speed,then=', 'int'],
+  'Motor.run_until_stalled': ['speed,then=,duty_limit=', 'int'],
+  'Motor.track_target': ['target_angle', 'none'],
+  'Motor.stalled': ['', 'bool'],
+  'Motor.done': ['', 'bool'],
   'Motor.dc': ['duty', 'none'],
   'Motor.stop': ['', 'none'],
   'Motor.brake': ['', 'none'],
@@ -29,7 +32,10 @@ export const API: Record<string, [string, Ret]> = {
 
   'DriveBase.straight': ['distance,then=,wait=', 'none'],
   'DriveBase.turn': ['angle,then=,wait=', 'none'],
+  'DriveBase.arc': ['radius,angle=,distance=,then=,wait=', 'none'],
   'DriveBase.drive': ['speed,turn_rate', 'none'],
+  'DriveBase.state': ['', 'special'],
+  'DriveBase.done': ['', 'bool'],
   'DriveBase.stop': ['', 'none'],
   'DriveBase.brake': ['', 'none'],
   'DriveBase.distance': ['', 'int'],
@@ -41,9 +47,12 @@ export const API: Record<string, [string, Ret]> = {
   'ColorSensor.color': ['', 'color'],
   'ColorSensor.reflection': ['', 'int'],
   'ColorSensor.ambient': ['', 'int'],
-  'UltrasonicSensor.distance': ['', 'int'],
+  'ColorSensor.rgb': ['', 'special'],
+  'UltrasonicSensor.distance': ['silent=', 'int'],
   'UltrasonicSensor.presence': ['', 'bool'],
   'InfraredSensor.distance': ['', 'int'],
+  'InfraredSensor.beacon': ['channel', 'special'],
+  'InfraredSensor.buttons': ['channel', 'buttons'],
   'GyroSensor.angle': ['', 'int'],
   'GyroSensor.speed': ['', 'int'],
   'GyroSensor.reset_angle': ['angle=', 'none'],
@@ -51,6 +60,7 @@ export const API: Record<string, [string, Ret]> = {
   'Buttons.pressed': ['', 'buttons'],
   'Screen.print': ['*', 'none'],
   'Screen.clear': ['', 'none'],
+  'Screen.set_font': ['font', 'none'],
   'Screen.draw_text': ['x,y,text,text_color=', 'none'],
   'Screen.draw_line': ['x1,y1,x2,y2,color=', 'none'],
   'Screen.draw_box': ['x1,y1,x2,y2,fill=,color=', 'none'],
@@ -64,6 +74,32 @@ export const API: Record<string, [string, Ret]> = {
   'Speaker.set_volume': ['volume', 'none'],
   'Light.on': ['color', 'none'],
   'Light.off': ['', 'none'],
+  'Battery.voltage': ['', 'int'],
+  'Battery.current': ['', 'int'],
+  Font: ['size=,bold=', 'special'],
+
+  DataLog: ['*', 'special'],
+  'DataLog.log': ['*', 'none'],
+
+  BluetoothMailboxServer: ['', 'special'],
+  'BluetoothMailboxServer.wait_for_connection': ['count=', 'none'],
+  BluetoothMailboxClient: ['', 'special'],
+  'BluetoothMailboxClient.connect': ['brick', 'none'],
+  NumericMailbox: ['name,connection', 'special'],
+  'NumericMailbox.send': ['value,brick=', 'none'],
+  'NumericMailbox.read': ['', 'float'],
+  'NumericMailbox.wait': ['', 'none'],
+  'NumericMailbox.wait_new': ['', 'float'],
+  TextMailbox: ['name,connection', 'special'],
+  'TextMailbox.send': ['value,brick=', 'none'],
+  'TextMailbox.read': ['', 'str'],
+  'TextMailbox.wait': ['', 'none'],
+  'TextMailbox.wait_new': ['', 'str'],
+  LogicMailbox: ['name,connection', 'special'],
+  'LogicMailbox.send': ['value,brick=', 'none'],
+  'LogicMailbox.read': ['', 'bool'],
+  'LogicMailbox.wait': ['', 'none'],
+  'LogicMailbox.wait_new': ['', 'bool'],
 
   'StopWatch.time': ['', 'int'],
   'StopWatch.reset': ['', 'none'],
@@ -185,9 +221,16 @@ export const MODULES: Record<string, Record<string, string>> = {
     GyroSensor: 'GyroSensor',
   },
   'pybricks.parameters': { Port: 'Port', Stop: 'Stop', Direction: 'Direction', Button: 'Button', Color: 'Color' },
-  'pybricks.tools': { wait: 'tools.wait', StopWatch: 'StopWatch' },
+  'pybricks.tools': { wait: 'tools.wait', StopWatch: 'StopWatch', DataLog: 'DataLog' },
   'pybricks.robotics': { DriveBase: 'DriveBase' },
-  'pybricks.media.ev3dev': { SoundFile: 'SoundFile', ImageFile: 'ImageFile' },
+  'pybricks.media.ev3dev': { SoundFile: 'SoundFile', ImageFile: 'ImageFile', Font: 'Font' },
+  'pybricks.messaging': {
+    BluetoothMailboxServer: 'BluetoothMailboxServer',
+    BluetoothMailboxClient: 'BluetoothMailboxClient',
+    NumericMailbox: 'NumericMailbox',
+    TextMailbox: 'TextMailbox',
+    LogicMailbox: 'LogicMailbox',
+  },
   threading: { Thread: 'Thread' },
   math: Object.fromEntries([...Object.keys(API).filter((k) => k.startsWith('math.')).map((k) => [k.slice(5), k]), ['pi', 'math.pi'], ['e', 'math.e']]),
   random: { randint: 'random.randint', random: 'random.random', choice: 'random.choice', shuffle: 'random.shuffle' },
@@ -199,13 +242,16 @@ export const ENUMS: Record<string, Record<string, number>> = {
   Port: { A: 0, B: 1, C: 2, D: 3, S1: 10, S2: 11, S3: 12, S4: 13 },
   Stop: { COAST: 0, BRAKE: 1, HOLD: 2 },
   Direction: { CLOCKWISE: 1, COUNTERCLOCKWISE: -1 },
-  Button: { UP: 1, CENTER: 2, DOWN: 3, RIGHT: 4, LEFT: 5 },
+  // 10 부터는 적외선 리모컨
+  Button: { UP: 1, CENTER: 2, DOWN: 3, RIGHT: 4, LEFT: 5, LEFT_UP: 10, LEFT_DOWN: 11, RIGHT_UP: 12, RIGHT_DOWN: 13, BEACON: 14 },
+  /** 펌웨어 글꼴 — 8 × 9 · 16 × 16 (Font( ) 로 만듦) */
+  Font: { DEFAULT: 0, BIG: 2 },
   Color: { BLACK: 1, BLUE: 2, GREEN: 3, YELLOW: 4, RED: 5, WHITE: 6, BROWN: 7, ORANGE: 8 },
 };
 /** SoundFile.HELLO · ImageFile.HAPPY — 이름은 이 컴퓨터의 소리 · 그림 보관함에서 찾음 */
 export const MEDIA: Record<string, 'rsf' | 'rgf'> = { SoundFile: 'rsf', ImageFile: 'rgf' };
 /** ev3.screen 처럼 브릭에 붙은 것들 */
-export const BRICK_PARTS: Record<string, string> = { screen: 'Screen', speaker: 'Speaker', light: 'Light', buttons: 'Buttons' };
+export const BRICK_PARTS: Record<string, string> = { screen: 'Screen', speaker: 'Speaker', light: 'Light', buttons: 'Buttons', battery: 'Battery' };
 export const BUILTINS = Object.keys(API).filter((k) => k.startsWith('builtin.')).map((k) => k.slice(8));
 
 /** 어느 모듈에서 가져오는지 */

@@ -575,6 +575,14 @@ export class Vm {
       this.setInt(f, P[1], 'b', this.io?.button?.(I(0, 'b'), n === 'UI_BUTTON.GET_BUMBED') ? 1 : 0);
       return;
     }
+    if (n === 'COM_GET.CONNEC_ITEMS') {
+      this.setInt(f, P[1], 'b', 1); // 늘 이어진 것으로
+      return;
+    }
+    if (n === 'UI_READ.GET_VBATT' || n === 'UI_READ.GET_IBATT') {
+      this.setFloat(f, P[0], n.endsWith('VBATT') ? 7.5 : 0.2);
+      return;
+    }
     if (n === 'KEEP_ALIVE') {
       this.setInt(f, P[0], 'b', 30);
       return;
