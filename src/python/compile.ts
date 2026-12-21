@@ -4356,7 +4356,8 @@ class PyCompiler {
         case 'TouchSensor.pressed':
         case 'UltrasonicSensor.presence': {
           const t = this.tmp('b');
-          c.op('CP_NEQF', this.si(o, group === 'TouchSensor' ? 0 : 2), 0, t);
+          // 0.5 보다 크면 — 센서가 꽂혀 있지 않으면 브릭은 NaN 을 주는데, '0 이 아님' 으로 보면 늘 눌린 것이 됨
+          c.op('CP_GTF', this.si(o, group === 'TouchSensor' ? 0 : 2), 0.5, t);
           return t;
         }
         case 'ColorSensor.color':

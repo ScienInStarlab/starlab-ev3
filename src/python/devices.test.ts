@@ -127,6 +127,11 @@ print('d')`);
     expect(t.map((x) => [x[1], x[2]])).toEqual([[0, 0], [0, 10], [16, 10], [0, 26], [16, 26]]);
     expect(calls(v, 'UI_DRAW.SELECT_FONT').map((x) => x[0])).toEqual([0, 2, 2, 0, 0]);
   });
+  it('센서가 꽂혀 있지 않으면(NaN) 눌리지 않은 것으로', () => {
+    const src = `t = TouchSensor(Port.S1)\nu = UltrasonicSensor(Port.S4)\nprint(t.pressed(), u.presence())`;
+    expect(lines(vm(src, (v) => (v.sensor = () => NaN)))).toEqual(['False False']);
+    expect(lines(vm(src, (v) => (v.sensor = () => 1)))).toEqual(['True True']);
+  });
   it('화면에 글을 쓰는 프로그램은 시작할 때 화면부터 지움', () => {
     const v = vm(`print('a')`);
     const names = v.hw.filter((x) => x.name.startsWith('UI_DRAW')).map((x) => x.name);
