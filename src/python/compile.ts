@@ -5703,6 +5703,11 @@ class PyCompiler {
     this.multi = [...this.globals.values()].some((i) => (i.t?.k === 'cls' && i.t.n === 'Thread') || (i.t?.k === 'mod' && i.t.n === 'threading'));
     const main: ObjDef = { kind: 'thread', code: this.c, locals: 0 };
     this.objs.push(main);
+    // 화면에 글을 쓰는 프로그램은 시작할 때 화면부터 지움 — 브릭이 그리던 화면이 남아 겹쳐 보여서
+    if (/\bprint\s*\(|\.screen\b/.test(src)) {
+      this.init.op('UI_DRAW.FILLWINDOW', 0, 0, 0);
+      this.init.op('UI_DRAW.UPDATE');
+    }
     this.body(ast);
     const spot = (f: Fn) => `${f.def.line}:${f.def.col}`;
     const used = new Set(this.fns.filter((f) => f.called).map(spot));

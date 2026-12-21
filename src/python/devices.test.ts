@@ -127,6 +127,15 @@ print('d')`);
     expect(t.map((x) => [x[1], x[2]])).toEqual([[0, 0], [0, 10], [16, 10], [0, 26], [16, 26]]);
     expect(calls(v, 'UI_DRAW.SELECT_FONT').map((x) => x[0])).toEqual([0, 2, 2, 0, 0]);
   });
+  it('화면에 글을 쓰는 프로그램은 시작할 때 화면부터 지움', () => {
+    const v = vm(`print('a')`);
+    const names = v.hw.filter((x) => x.name.startsWith('UI_DRAW')).map((x) => x.name);
+    expect(names.slice(0, 2)).toEqual(['UI_DRAW.FILLWINDOW', 'UI_DRAW.UPDATE']);
+    expect(names).toContain('UI_DRAW.TEXT');
+    // 화면을 쓰지 않는 프로그램은 브릭의 실행 화면을 그대로 둠
+    const w = vm(`wait(10)`);
+    expect(calls(w, 'UI_DRAW.FILLWINDOW')).toHaveLength(0);
+  });
   it('큰 글꼴도 아래로 넘치면 밀어 올림', () => {
     const v = vm(`ev3.screen.set_font(Font(size=24))\nfor i in range(10):\n    print(i)`);
     expect(calls(v, 'UI_DRAW.SCROLL')).toHaveLength(2);
