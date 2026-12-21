@@ -43,9 +43,10 @@ export function runPanel(o: RunPanelOptions): RunPanel {
   const DL_TIP = L('컴파일해서 브릭에 보내기만 해요 — 브릭 메뉴에서 골라 실행해요', 'Compile and send to the brick only — run it from the brick menu');
   const dlBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-dl', title: DL_TIP }, L('⬇ 다운로드', '⬇ Download'));
   const runBtn = h('button', { type: 'button', class: 'btn btn-sm btn-run', title: RUN_TIP }, L('▶ 다운로드 후 실행', '▶ Download and run'));
+  const simBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-sim', title: L('브릭 연결은 그대로 두고 이 화면의 가상 브릭에서 돌려요', 'Keep the brick connected and run on the virtual brick on this screen'), hidden: true }, L('🖥 가상 브릭에서 실행', '🖥 Run on virtual brick'));
   const stopBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-stop', title: L('브릭 프로그램 멈춤', 'Stop the brick program'), disabled: true }, L('■ 멈춤', '■ Stop'));
   const status = h('span', { class: 'run-status', role: 'status' });
-  const el = h('div', { class: 'runbar' }, dlBtn, runBtn, stopBtn, status);
+  const el = h('div', { class: 'runbar' }, dlBtn, runBtn, simBtn, stopBtn, status);
   let busy = false;
   let poll: number | undefined;
   let gen = 0;
@@ -60,7 +61,8 @@ export function runPanel(o: RunPanelOptions): RunPanel {
   function refresh() {
     const e = o.current();
     const can = !!e?.program && !e.myBlock;
-    runBtn.disabled = dlBtn.disabled = busy || !can;
+    runBtn.disabled = dlBtn.disabled = simBtn.disabled = busy || !can;
+    simBtn.hidden = !brick(); // 브릭이 없으면 ▶ 다운로드 후 실행이 곧 가상 브릭
     runBtn.title = e?.myBlock ? L('내 블록은 프로그램 안에서 실행돼요', 'My Blocks run inside a program') : RUN_TIP;
     dlBtn.title = e?.myBlock ? L('내 블록은 그것을 쓰는 프로그램과 함께 보내져요', 'My Blocks are sent along with the programs that use them') : DL_TIP;
     stopBtn.disabled = !brick() && !vb?.isRunning;
@@ -108,10 +110,11 @@ export function runPanel(o: RunPanelOptions): RunPanel {
   }
 
   runBtn.addEventListener('click', () => go(true));
+  simBtn.addEventListener('click', () => go(true, undefined, true));
   dlBtn.addEventListener('click', () => go(false));
 
-  /** run = 다운로드 후 실행, 아니면 다운로드만 · onlyStart = 그 시작 블록 줄만 */
-  async function go(run: boolean, onlyStart?: string) {
+  /** run = 다운로드 후 실행, 아니면 다운로드만 · onlyStart = 그 시작 블록 줄만 · sim = 브릭이 있어도 가상 브릭에서 */
+  async function go(run: boolean, onlyStart?: string, sim = false) {
     const e = o.current();
     if (!e?.program || busy) return;
     if (e.myBlock) {
@@ -134,7 +137,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
       vb?.stop();
       vb = null;
       const plan = planRun(o.proj, e, res.rbf, res.files);
-      const b = brick();
+      const b = sim ? null : brick();
       if (!b && !run) {
         say(L('브릭이 연결되지 않았어요', 'No brick connected'), 'err');
         o.showDetail(
@@ -225,13 +228,15 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     });
     vb = v;
     if (import.meta.env.DEV) (window as unknown as { __vb: VirtualBrick }).__vb = v;
+    const on = !!brick();
     o.showDetail(
       h('h2', {}, L('가상 브릭', 'Virtual brick')),
+      on ? h('p', { class: 'muted' }, L(`브릭은 연결된 채로 두고 ${e.name} 를 가상 브릭에서 돌려요. 화면 · 표시등 · 소리 · 모터가 움직이고, 센서 값은 아래에서 바꿔요. 실제 브릭에서 돌리려면 ▶ 다운로드 후 실행.`, `The brick stays connected; ${e.name} runs on the virtual brick. The screen, lights, sounds and motors work; change sensor values below. To run it on the brick, click ▶ Download and run.`)) :
       h('p', { class: 'muted' }, L(`EV3 가 연결되지 않아 ${e.name} 를 가상 브릭에서 돌려요. 화면 · 표시등 · 소리 · 모터가 움직이고, 센서 값은 아래에서 바꿔요. 뒤로 버튼(왼쪽 위)이나 ■ 멈춤으로 멈춰요.`, `No EV3 is connected, so ${e.name} runs on a virtual brick. The screen, lights, sounds and motors work; change sensor values below. Stop it with the Back button (top left) or ■ Stop.`)),
       v.el,
       warns.length ? h('ul', { class: 'errs warn-list' }, ...warns.map((w) => h('li', {}, w))) : null,
-      h('p', { class: 'hint' }, L('실제 브릭에서 돌리려면 연결하세요.', 'Connect a brick to run it on real hardware.')),
-      connectRow(() => v.stop()),
+      on ? null : h('p', { class: 'hint' }, L('실제 브릭에서 돌리려면 연결하세요.', 'Connect a brick to run it on real hardware.')),
+      on ? null : connectRow(() => v.stop()),
     );
     v.start();
     say(L('가상 브릭에서 실행 중', 'Running on the virtual brick'), 'ok');

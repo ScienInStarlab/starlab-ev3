@@ -159,6 +159,7 @@ html.in-project #app { height: 100vh; }
 .stage-name { flex: 1 1 auto; min-width: 0; margin-right: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runbar { display: flex; align-items: center; flex-wrap: wrap; }
 .runbar > * + * { margin-left: 8px; }
+.btn-sim[hidden] { display: none; }
 .btn-run { background: #16a34a; border-color: #16a34a; color: #fff; }
 .btn-run:hover:not(:disabled) { background: #15803d; }
 .run-status { font-size: 13px; color: var(--muted); }
