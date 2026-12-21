@@ -480,7 +480,7 @@ export const GUIDE: GuideGroup[] = [
         sig: 'sys.exit()',
         keys: ['sys.exit'],
         text: L('프로그램을 바로 끝내요. 돌던 모터도 멈추고, 함께 돌던 Thread 도 끝나요. 맨 위에 import sys 가 있어야 해요.', 'Ends the program right away. Motors stop and running Threads end too. Needs import sys at the top.'),
-        code: 'import sys\nif Button.CENTER in ev3.buttons.pressed():\n    sys.exit()',
+        code: 'import sys\nprint("끝")\nsys.exit()',
         tags: '끝내기 멈추기 종료 프로그램 끝 exit stop',
       },
     ],
