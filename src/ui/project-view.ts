@@ -56,6 +56,8 @@ export interface ProjectViewOptions {
   start?: string;
   /** 같은 프로젝트로 화면을 다시 만듦(프로그램 목록이 바뀌었을 때) */
   reopen?(start: string): void;
+  /** 이 프로그램을 파이썬 글로 바꿔 파이썬 편집기에서 엶 */
+  toPython?(file: string): void;
 }
 
 /**
@@ -327,7 +329,19 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   const addBtn = h('button', { type: 'button', class: 'btn btn-sm', title: L('고른 블록 뒤에 넣어요 (안 고르면 맨 끝)', 'Insert after the selected block (or at the end if none)') }, L('🔍 찾아 넣기', '🔍 Add block')) as HTMLButtonElement;
   const delBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('고른 블록 삭제 (Delete)', 'Delete selected blocks (Delete)'), disabled: true }, L('🗑 삭제', '🗑 Delete')) as HTMLButtonElement;
   const undoBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('되돌리기 (⌘/Ctrl + Z)', 'Undo (⌘/Ctrl + Z)'), disabled: !undo.length }, L('↶ 되돌리기', '↶ Undo')) as HTMLButtonElement;
-  title.append(h('div', { class: 'editbar' }, addBtn, delBtn, undoBtn));
+  const pyBtn = opts.toPython
+    ? h('button', {
+        type: 'button',
+        class: 'btn btn-sm btn-ghost btn-topy',
+        title: L('이 프로그램을 파이썬 글로 바꿔 파이썬 편집기에서 열어요 — 블록 프로젝트는 그대로 남아요', 'Convert this program to Python and open it in the Python editor — the block project stays as it is'),
+        onclick: () => {
+          if (!current?.program) return;
+          if (current.myBlock) return say(L('마이 블록은 그 블록을 쓰는 프로그램을 바꾸면 함수로 함께 바뀌어요.', 'A My Block is converted as a function together with the program that uses it.'));
+          opts.toPython!(current.file);
+        },
+      }, L('🐍 파이썬으로 바꾸기', '🐍 Convert to Python'))
+    : null;
+  title.append(h('div', { class: 'editbar' }, addBtn, delBtn, undoBtn, pyBtn));
   const setPicked = (n: Node | null) => {
     picked = n;
     delBtn.disabled = !n || (n.kind === 'block' && ((n.tag === 'StartBlock' && (current?.program?.root.nodes.filter((x) => x.kind === 'block' && x.tag === 'StartBlock').length ?? 0) < 2) || !current || !findNode(current, n.id)));

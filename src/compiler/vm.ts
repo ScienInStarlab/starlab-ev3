@@ -8,6 +8,8 @@ export interface HwCall {
   t: number;
   name: string;
   args: (number | string)[];
+  /** 데이지체인 층(이어 붙인 브릭의 센서 읽기만, 0 이면 없음) */
+  layer?: number;
 }
 
 /** 가상 브릭 — 장치 명령을 받아 화면 · 모터 · 소리를 움직이고, 모터 · 버튼 값을 돌려줌 */
@@ -23,6 +25,8 @@ export interface VmIo {
   button?(id: number, bumped: boolean): boolean;
   /** 터치 센서 누른 횟수 */
   bumps?(port: number): number;
+  /** 꽂힌 장치 종류(포트 16 ~ 19 = 모터 A ~ D, 7 큰 모터 · 8 중간 모터) */
+  type?(port: number): number;
 }
 
 /** 글을 받는 자리 */
@@ -62,7 +66,7 @@ export class Vm {
   hw: HwCall[] = [];
   /** 가짜 시계(ms) */
   now = 0;
-  arrays = new Map<number, { f: boolean; v: number[] }>();
+  arrays = new Map<number, { f: boolean; w?: boolean; v: number[] }>();
   private nextHandle = 1;
   steps = 0;
   sensor: (port: number, mode: number) => number = () => 0;
@@ -298,7 +302,7 @@ export class Vm {
             } else this.setInt(c, out.par, d === 0 ? 'b' : d === 1 ? 'h' : 'w', d === 0 ? f.mem.getInt8(off) : d === 1 ? f.mem.getInt16(off, true) : f.mem.getInt32(off, true));
           }
           k++;
-          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? 0 : 4;
+          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? o.sizes[k - 1] : 4;
         }
         t.frame = c;
         return;
@@ -309,6 +313,12 @@ export class Vm {
         const o = this.img.objs[id - 1];
         if (!o?.sub) throw new Error(L(`CALL ${id}: SUBCALL 이 아니에요`, `CALL ${id}: not a SUBCALL`));
         if (cnt !== o.params.length) throw new Error(L(`CALL ${id}: 파라미터 수가 달라요 (${cnt} ≠ ${o.params.length})`, `CALL ${id}: wrong parameter count (${cnt} ≠ ${o.params.length})`));
+        // 다른 스레드가 부르는 중이면 끝날 때까지 기다림(펌웨어와 같음)
+        if (this.threads.some((x) => x !== t && inUse(x.frame, id))) {
+          f.pc--;
+          t.until = this.now;
+          return;
+        }
         const nf = this.frame(id);
         nf.caller = f;
         nf.outs = [];
@@ -329,8 +339,7 @@ export class Vm {
             else nf.mem.setInt32(off, this.int(f, par, 'w'), true);
           }
           nf.outs!.push({ par, ty });
-          // 글 파라미터 길이는 미리보기 표에 있음 — 시험 VM 은 64 로 둠
-          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? 64 : 4;
+          off += d === 0 ? 1 : d === 1 ? 2 : d === 4 ? o.sizes[k] : 4;
         });
         t.frame = nf;
         return;
@@ -358,17 +367,23 @@ export class Vm {
       case 'RANDOM':
         this.setInt(f, P[2], 'h', this.random(I(0, 'h'), I(1, 'h')));
         return;
+      case 'READ8':
+        this.setInt(f, P[2], 'b', this.mem(f, P[0]).getInt8(this.off(P[0]) + I(1, 'b')));
+        return;
+      case 'WRITE8':
+        this.mem(f, P[2]).setInt8(this.off(P[2]) + I(1, 'b'), I(0, 'b'));
+        return;
       case 'ARRAY_READ': {
         const a = this.arr(I(0, 'h'));
         const v = a.v[I(1)] ?? 0;
         if (a.f) this.setFloat(f, P[2], v);
-        else this.setInt(f, P[2], 'b', v);
+        else this.setInt(f, P[2], a.w ? 'w' : 'b', v);
         return;
       }
       case 'ARRAY_WRITE': {
         const a = this.arr(I(0, 'h'));
         const i = I(1);
-        a.v[i] = a.f ? F(2) : I(2, 'b');
+        a.v[i] = a.f ? F(2) : I(2, a.w ? 'w' : 'b');
         for (let k = 0; k < i; k++) a.v[k] ??= 0;
         return;
       }
@@ -437,11 +452,12 @@ export class Vm {
     }
     if (n.startsWith('ARRAY.')) {
       const s = n.slice(6);
-      if (s === 'CREATEF' || s === 'CREATE8') {
+      if (s === 'CREATEF' || s === 'CREATE8' || s === 'CREATE32') {
         const h = this.nextHandle++;
-        this.arrays.set(h, { f: s === 'CREATEF', v: new Array(I(0)).fill(0) });
+        this.arrays.set(h, { f: s === 'CREATEF', w: s === 'CREATE32', v: new Array(I(0)).fill(0) });
         this.setInt(f, P[1], 'h', h);
-      } else if (s === 'SIZE') this.setInt(f, P[1], 'w', this.arr(I(0, 'h')).v.length);
+      } else if (s === 'DELETE') this.arrays.delete(I(0, 'h'));
+      else if (s === 'SIZE') this.setInt(f, P[1], 'w', this.arr(I(0, 'h')).v.length);
       else if (s === 'RESIZE') {
         const a = this.arr(I(0, 'h'));
         const len = I(1);
@@ -463,10 +479,12 @@ export class Vm {
     }
     if (n.startsWith('STRINGS.')) {
       const s = n.slice(8);
-      if (s === 'ADD') this.setStr(f, P[2], this.str(f, P[0]) + this.str(f, P[1]));
+      if (s === 'GET_SIZE') this.setInt(f, P[1], 'h', this.str(f, P[0]).length);
+      else if (s === 'ADD') this.setStr(f, P[2], this.str(f, P[0]) + this.str(f, P[1]));
       else if (s === 'DUPLICATE') this.setStr(f, P[1], this.str(f, P[0]));
       else if (s === 'COMPARE') this.setInt(f, P[2], 'b', this.str(f, P[0]) === this.str(f, P[1]) ? 1 : 0);
       else if (s === 'STRING_TO_VALUE') this.setFloat(f, P[1], parseFloat(this.str(f, P[0]).replace(',', '.')) || 0);
+      else if (s === 'NUMBER_FORMATTED') this.setStr(f, P[3], this.str(f, P[1]).replace('%d', String(I(0))));
       else if (s === 'VALUE_TO_STRING') {
         // 펌웨어: snprintf("%.*f") 뒤 0 지우기(소수 자리가 있을 때)
         const v = F(0);
@@ -552,15 +570,30 @@ export class Vm {
       const mode = I(3, 'b');
       const cnt = I(4, 'b');
       for (let k = 0; k < cnt; k++) this.setFloat(f, P[5 + k], this.sensor(port, mode + k * 100));
-      this.hw.push({ t: this.now, name: n, args: [port, mode] });
+      const layer = I(0, 'b');
+      this.hw.push(layer ? { t: this.now, name: n, args: [port, mode], layer } : { t: this.now, name: n, args: [port, mode] });
       return;
     }
     if (n === 'UI_BUTTON.PRESSED' || n === 'UI_BUTTON.GET_BUMBED') {
       this.setInt(f, P[1], 'b', this.io?.button?.(I(0, 'b'), n === 'UI_BUTTON.GET_BUMBED') ? 1 : 0);
       return;
     }
+    if (n === 'COM_GET.CONNEC_ITEMS') {
+      this.setInt(f, P[1], 'b', 1); // 늘 이어진 것으로
+      return;
+    }
+    if (n === 'UI_READ.GET_VBATT' || n === 'UI_READ.GET_IBATT') {
+      this.setFloat(f, P[0], n.endsWith('VBATT') ? 7.5 : 0.2);
+      return;
+    }
     if (n === 'KEEP_ALIVE') {
       this.setInt(f, P[0], 'b', 30);
+      return;
+    }
+    if (n === 'INPUT_DEVICE.GET_TYPEMODE') {
+      const port = I(1, 'b');
+      this.setInt(f, P[2], 'b', this.io?.type?.(port) ?? (port >= 16 ? 7 : 0));
+      this.setInt(f, P[3], 'b', 0);
       return;
     }
     if (n === 'INPUT_DEVICE.GET_BUMPS') {
@@ -577,7 +610,7 @@ export class Vm {
     throw new Error(L('모르는 명령 ', 'Unknown opcode ') + n);
   }
 
-  arr(h: number): { f: boolean; v: number[] } {
+  arr(h: number): { f: boolean; w?: boolean; v: number[] } {
     const a = this.arrays.get(h);
     if (!a) throw new Error(L(`배열 핸들 ${h} 없음`, `No array handle ${h}`));
     return a;
@@ -587,6 +620,12 @@ export class Vm {
   hwNames(): string[] {
     return this.hw.map((x) => x.name);
   }
+}
+
+/** 그 오브젝트를 부르고 있는가(안쪽까지) */
+function inUse(f: Frame | null, obj: number): boolean {
+  for (let x: Frame | undefined | null = f; x; x = x.caller) if (x.obj === obj) return true;
+  return false;
 }
 
 /** 기록용 값 꼴 짐작 */

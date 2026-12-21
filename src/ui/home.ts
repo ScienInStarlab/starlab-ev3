@@ -14,31 +14,54 @@ interface Action {
 export interface HomeActions {
   openFile(): void;
   newProject(): void;
+  python(): void;
   connect(): void;
 }
 
-const actions = (a: HomeActions): Action[] => [
-  { icon: '📂', title: L('파일 열기', 'Open file'), desc: L('.ev3 프로젝트를 열어 보고 · 고치고 · 실행해요', 'Open an .ev3 project to view, edit and run it'), run: a.openFile },
-  { icon: '✚', title: L('새 프로젝트', 'New project'), desc: L('빈 프로젝트를 만들어 블록을 넣어요', 'Start an empty project and add blocks'), run: a.newProject },
+const actions = (a: HomeActions, pick: () => void): Action[] => [
+  { icon: '📂', title: L('파일 열기', 'Open file'), desc: L('블록 프로젝트(.ev3) · 파이썬 파일(.py)을 열어 보고 · 고치고 · 실행해요', 'Open a block project (.ev3) or a Python file (.py) to view, edit and run it'), run: a.openFile },
+  { icon: '✚', title: L('새 프로젝트', 'New project'), desc: L('블록이나 파이썬 가운데 골라 새로 만들어요', 'Start something new with blocks or Python'), run: pick },
   { icon: '🔌', title: L('브릭 연결', 'Connect brick'), desc: L('USB 또는 블루투스로 EV3 를 연결해요', 'Connect your EV3 by USB or Bluetooth'), run: a.connect },
 ];
 
-/** 첫 화면 — 큰 단추 세 개 + 이 브라우저 점검 결과 */
+/** 새 프로젝트 — 무엇으로 만들지 */
+const langs = (a: HomeActions): Action[] => [
+  { icon: '🧩', title: L('블록', 'Blocks'), desc: L('EV3 Lab 처럼 블록을 끌어다 이어요', 'Drag and connect blocks, like EV3 Lab'), run: a.newProject },
+  { icon: '🐍', title: L('파이썬', 'Python'), desc: L('글로 코딩해요 — 펌웨어를 바꾸지 않고 EV3 에서 바로 돌아요', 'Write code as text — it runs on the EV3 without changing the firmware'), run: a.python },
+  { icon: '⌨️', title: L('C 언어', 'C language'), desc: L('C 로 코딩해요 — 이것도 펌웨어를 바꾸지 않아요', 'Write C code — also without changing the firmware'), stage: L('곧 지원해요', 'Coming soon') },
+];
+
+const card = (x: Action) =>
+  h('button', { class: 'action', type: 'button', disabled: !x.run, title: x.stage, onclick: x.run },
+    h('span', { class: 'action-icon', 'aria-hidden': 'true' }, x.icon),
+    h('span', { class: 'action-title' }, x.title),
+    h('span', { class: 'action-desc' }, x.desc),
+    x.stage ? h('span', { class: 'action-soon' }, x.stage) : null,
+  );
+
+/** 첫 화면 — 큰 단추 + 이 브라우저 점검 결과 */
 export function home(s: Support, a: HomeActions): HTMLElement {
+  const box = h('div', { class: 'actions' });
+  const main = () => {
+    box.classList.remove('langs');
+    box.replaceChildren(...actions(a, choose).map(card));
+  };
+  // 새 프로젝트를 누르면 같은 자리에서 블록 · 파이썬을 고름
+  const choose = () => {
+    box.classList.add('langs');
+    box.replaceChildren(
+      h('p', { class: 'home-ask' }, L('무엇으로 만들까요?', 'What would you like to use?')),
+      ...langs(a).map(card),
+      h('p', { class: 'home-back' }, h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: main }, L('← 뒤로', '← Back'))),
+    );
+    (box.querySelector('.action') as HTMLElement | null)?.focus();
+  };
+  main();
   return h(
     'section',
     { class: 'home' },
-    h('div', { class: 'actions' },
-      ...actions(a).map((x) =>
-        h('button', { class: 'action', type: 'button', disabled: !x.run, title: x.stage, onclick: x.run },
-          h('span', { class: 'action-icon', 'aria-hidden': 'true' }, x.icon),
-          h('span', { class: 'action-title' }, x.title),
-          h('span', { class: 'action-desc' }, x.desc),
-          x.stage ? h('span', { class: 'action-soon' }, x.stage) : null,
-        ),
-      ),
-    ),
-    h('p', { class: 'home-drop' }, L('.ev3 파일을 이 화면에 끌어다 놓아도 열려요. 파일은 이 컴퓨터 안에서만 읽고, 어디에도 올리지 않아요.', 'You can also drop an .ev3 file onto this page. Files are read only on this computer and never uploaded.')),
+    box,
+    h('p', { class: 'home-drop' }, L('.ev3 · .py 파일을 이 화면에 끌어다 놓아도 열려요. 파일은 이 컴퓨터 안에서만 읽고, 어디에도 올리지 않아요.', 'You can also drop an .ev3 or .py file onto this page. Files are read only on this computer and never uploaded.')),
     checks(s),
   );
 }

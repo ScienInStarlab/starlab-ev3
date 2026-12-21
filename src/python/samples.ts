@@ -1,0 +1,143 @@
+// 샘플 프로그램 — 오른쪽 '샘플' 칸에서 보고 편집기로 엶. 쉬운 것부터. 샘플마다 두 파일(한국어 · 영어)은 주석만 다르다(시험에서 확인).
+import { L } from '../i18n';
+import helloEn from './samples/hello.en.py?raw';
+import helloKo from './samples/hello.ko.py?raw';
+import shapesEn from './samples/shapes.en.py?raw';
+import shapesKo from './samples/shapes.ko.py?raw';
+import remoteEn from './samples/remote.en.py?raw';
+import remoteKo from './samples/remote.ko.py?raw';
+import avoidEn from './samples/avoid.en.py?raw';
+import avoidKo from './samples/avoid.ko.py?raw';
+import lineEn from './samples/line.en.py?raw';
+import lineKo from './samples/line.ko.py?raw';
+import gateEn from './samples/gate.en.py?raw';
+import gateKo from './samples/gate.ko.py?raw';
+import reactionEn from './samples/reaction.en.py?raw';
+import reactionKo from './samples/reaction.ko.py?raw';
+import graphEn from './samples/graph.en.py?raw';
+import graphKo from './samples/graph.ko.py?raw';
+import showEn from './samples/robot_show.en.py?raw';
+import showKo from './samples/robot_show.ko.py?raw';
+
+export interface Sample {
+  /** 열었을 때 프로그램 이름 */
+  file: string;
+  name: string;
+  /** 쉬움 1 · 보통 2 · 어려움 3 */
+  level: 1 | 2 | 3;
+  text: string;
+  /** 하는 법 */
+  steps: string[];
+  /** 쓰인 기능 */
+  uses: string[];
+  src: string;
+}
+
+export const SAMPLES: Sample[] = [
+  {
+    file: 'hello',
+    name: L('화면 · 소리 · 불빛', 'Screen, sound, light'),
+    level: 1,
+    text: L('처음 해 보기 좋은 프로그램이에요. 글을 쓰고 얼굴을 그리고 노래해요.', 'A good first program: writes text, draws a face and plays a tune.'),
+    steps: [
+    ],
+    uses: [L('화면', 'screen'), L('소리', 'sound'), L('불빛', 'light'), L('반복', 'loops'), L('함수', 'functions')],
+    src: L(helloKo, helloEn),
+  },
+  {
+    file: 'shapes',
+    name: L('도형 그리며 달리기', 'Driving in shapes'),
+    level: 1,
+    text: L('삼각형 · 사각형 · 육각형 모양으로 달려요. 도형마다 변의 수만 바꿔 같은 함수를 써요.', 'Drives a triangle, a square and a hexagon with one function.'),
+    steps: [
+      L('가상 브릭에서는 모터 B · C 의 각도를 보세요.', 'On the virtual brick, watch motors B and C.'),
+    ],
+    uses: [L('바퀴 로봇', 'DriveBase'), L('함수', 'functions'), L('반복', 'loops')],
+    src: L(shapesKo, shapesEn),
+  },
+  {
+    file: 'remote',
+    name: L('브릭 버튼으로 운전', 'Drive with buttons'),
+    level: 1,
+    text: L('누르고 있는 버튼에 따라 움직여요.', 'The robot moves while you hold a button.'),
+    steps: [
+      L('위 · 아래 · 왼쪽 · 오른쪽 버튼을 누르고 있어 보세요. 가운데 버튼은 끝이에요.', 'Hold Up, Down, Left or Right. The center button ends it.'),
+    ],
+    uses: [L('버튼', 'buttons'), L('조건', 'if'), 'while', L('바퀴 로봇', 'DriveBase')],
+    src: L(remoteKo, remoteEn),
+  },
+  {
+    file: 'gate',
+    name: L('주차장 차단기', 'Parking gate'),
+    level: 2,
+    text: L('차가 오면 차단봉을 열고, 자리가 다 차면 끝나요.', 'Opens the bar for each car and ends when the lot is full.'),
+    steps: [
+      L('4번 초음파를 15cm 보다 가깝게 했다가 멀리 하면 차 한 대가 지나간 거예요.', 'Set the ultrasonic sensor (port 4) below 15 cm, then far again: one car has passed.'),
+      L('세 대가 들어가면 끝나요. 1번 터치를 눌러도 끝나요.', 'It ends after three cars, or when you press the touch sensor (port 1).'),
+    ],
+    uses: ['class', L('모터', 'motor'), L('초음파', 'ultrasonic')],
+    src: L(gateKo, gateEn),
+  },
+  {
+    file: 'avoid',
+    name: L('장애물 피하기', 'Avoid obstacles'),
+    level: 2,
+    text: L('앞이 막히면 물러나서 아무 쪽으로나 돌아요.', 'Backs up and turns a random way when something is close.'),
+    steps: [
+      L('4번 초음파를 20cm 보다 가깝게 바꿔 보세요. 1번 터치를 누르고 있으면 끝나요.', 'Set the ultrasonic sensor (port 4) below 20 cm. Hold the touch sensor (port 1) to end.'),
+    ],
+    uses: [L('초음파', 'ultrasonic'), L('터치', 'touch'), L('무작위', 'random'), L('바퀴 로봇', 'DriveBase'), 'global'],
+    src: L(avoidKo, avoidEn),
+  },
+  {
+    file: 'reaction',
+    name: L('반응 속도 게임', 'Reaction game'),
+    level: 2,
+    text: L('초록불이 켜지면 빨리 누르는 게임이에요. 세 판의 최고와 평균을 보여 줘요.', 'Press as soon as the light turns green. Shows the best and average of three rounds.'),
+    steps: [
+      L('초록불이 켜지면 가운데 버튼을 누르세요. 먼저 누르면 그 판은 다시 해요.', 'Press the center button on green. Too early means that round is played again.'),
+    ],
+    uses: [L('시간 재기', 'StopWatch'), L('목록', 'lists'), L('무작위', 'random'), L('버튼', 'buttons')],
+    src: L(reactionKo, reactionEn),
+  },
+  {
+    file: 'line_follow',
+    name: L('선 따라가기', 'Follow a line'),
+    level: 3,
+    text: L('검정과 흰색을 먼저 재고, 선에서 벗어난 만큼 꺾어요(비례 제어).', 'Measures black and white first, then steers in proportion to the error.'),
+    steps: [
+      L('3번 컬러의 빛을 10% 로 하고 가운데 버튼, 80% 로 하고 가운데 버튼을 누르세요.', 'Set the color sensor (port 3) light to 10% and press center, then 80% and press center.'),
+      L('그 뒤 빛을 바꾸면 B · C 모터 속도가 달라져요. 가운데 버튼은 끝이에요.', 'Then change the light and watch motors B and C. Center ends it.'),
+    ],
+    uses: [L('컬러', 'color sensor'), L('바퀴 로봇', 'DriveBase'), L('함수', 'functions'), L('계산', 'math')],
+    src: L(lineKo, lineEn),
+  },
+  {
+    file: 'sensor_graph',
+    name: L('센서 그래프', 'Sensor graph'),
+    level: 3,
+    text: L('잰 거리를 목록에 모아 화면에 그래프로 그려요.', 'Collects distances in a list and draws them as a graph.'),
+    steps: [
+      L('4번 초음파를 천천히 움직여 보세요. 가운데 버튼을 누르면 평균을 보여 주고 끝나요.', 'Move the ultrasonic slider (port 4) slowly. The center button shows the average and ends.'),
+    ],
+    uses: [L('목록', 'lists'), L('초음파', 'ultrasonic'), L('화면', 'screen'), L('함수', 'functions')],
+    src: L(graphKo, graphEn),
+  },
+  {
+    file: 'robot_show',
+    name: L('로봇 쇼', 'Robot show'),
+    level: 3,
+    text: L('메뉴에서 골라 하는 다섯 가지 놀이예요. EV3 없이 가상 브릭에서 해 볼 수 있어요.', 'Five activities you pick from a menu. Works on the virtual brick, no EV3 needed.'),
+    steps: [
+      L('브릭의 위 · 아래 버튼으로 고르고 가운데 버튼으로 시작해요.', 'Pick with the Up / Down buttons on the brick and start with the center button.'),
+      L('놀이 중에 왼쪽 버튼을 누르면 메뉴로 돌아가요. 뒤로 버튼은 프로그램을 끝내요.', 'Press the Left button during an activity to go back to the menu. The Back button ends the program.'),
+      L('Dance — 음악에 맞춰 움직여요. 모터 각도를 보세요.', 'Dance: moves to music. Watch the motor angles.'),
+      L('Guard — 초음파 거리를 줄이면 삑 소리가 빨라져요.', 'Guard: lower the ultrasonic distance and the beeps get faster.'),
+      L('Colors — 컬러 센서를 빨강 · 초록 · 파랑 · 노랑으로 바꿔 모두 찾아요.', 'Colors: set the color sensor to red, green, blue and yellow to find them all.'),
+      L('Tree — 재귀로 나무를 그려요.', 'Tree: draws a tree with recursion.'),
+      L('Dice — 주사위 다섯 개를 굴려요.', 'Dice: rolls five dice.'),
+    ],
+    uses: [L('함수', 'functions'), L('재귀', 'recursion'), 'class', L('상속', 'inheritance'), L('동시 실행', 'threads'), L('목록', 'lists'), L('사전', 'dict'), L('집합', 'set'), L('모터', 'motors'), L('센서', 'sensors'), L('소리', 'sound'), L('화면', 'screen')],
+    src: L(showKo, showEn),
+  },
+];

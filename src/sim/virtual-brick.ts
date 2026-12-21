@@ -35,6 +35,8 @@ interface Sensor {
   v: number;
   color: number;
   bumps: number;
+  /** 적외선 리모컨에서 누르고 있는 버튼(펌웨어 번호) */
+  remote?: number;
 }
 
 interface Job {
@@ -84,7 +86,9 @@ export interface VirtualBrickOptions {
   rbf: Uint8Array;
   /** 소리(.rsf) · 그림(.rgf) — 블록에 적힌 이름(확장자 포함) → 내용 */
   files: Map<string, Uint8Array>;
-  proj: Ev3Project;
+  proj?: Ev3Project;
+  /** 프로젝트 없이(파이썬) 돌릴 때 꽂아 둘 센서 */
+  sensors?: SensorKind[];
   /** 끝남 · 멈춤 · 오류 */
   onEnd(why: 'done' | 'stop' | 'error', msg?: string): void;
 }
@@ -111,10 +115,14 @@ export class VirtualBrick {
   private last = 0;
   private running = false;
   private status: HTMLElement;
+  /** 멈춘 뒤 브릭 화면을 덮는 안내 — 그대로 두면 버튼이 안 먹는 것처럼 보임 */
+  private ended = h('div', { class: 'vb-ended', hidden: true },
+    h('b', {}, L('프로그램을 멈췄어요', 'Program stopped')),
+    h('span', {}, L('다시 하려면 위의 ▶ 다운로드 후 실행', 'To run again, click ▶ Download and run above')));
 
   constructor(private o: VirtualBrickOptions) {
     this.vm = new Vm(o.rbf);
-    const g = guessPorts(o.proj);
+    const g = o.proj ? guessPorts(o.proj) : { sensors: o.sensors ?? ['none', 'none', 'none', 'none'], medium: [false, false, false, false] };
     this.motors = [0, 1, 2, 3].map((i) => ({ large: !g.medium[i], deg: 0, speed: 0, set: 0, job: null }));
     this.sensors = g.sensors.map((kind) => ({ kind, v: kind === 'color' ? 50 : kind === 'ultra' ? 30 : 0, color: 0, bumps: 0 }));
     this.back.width = W;
@@ -142,6 +150,7 @@ export class VirtualBrick {
         return any ? self.pressed.size > 0 : self.pressed.has(id);
       },
       bumps: (p) => self.sensors[p & 3]?.bumps ?? 0,
+      type: (p) => (p >= 16 ? (self.motors[(p - 16) & 3].large ? 7 : 8) : 0),
     };
     this.vm.io = io;
     this.vm.sensor = (port, mode) => this.sensorValue(port, mode);
@@ -157,6 +166,7 @@ export class VirtualBrick {
       this.audio = null;
     }
     this.running = true;
+    this.ended.hidden = true;
     this.t0 = performance.now();
     this.last = 0;
     this.say(L('실행 중', 'Running'));
@@ -217,6 +227,7 @@ export class VirtualBrick {
     this.audio = null;
     this.led = 1;
     this.drawLed();
+    if (why === 'stop') this.ended.hidden = false;
     this.say(why === 'done'
         ? L('프로그램이 끝났어요', 'Program finished')
         : why === 'stop'
@@ -247,6 +258,13 @@ export class VirtualBrick {
         const y0 = N(1), y1 = N(2);
         this.bx.fillStyle = N(0) ? '#000' : '#fff';
         this.bx.fillRect(0, y0, W, y1 ? y1 : H - y0);
+        return;
+      }
+      case 'UI_DRAW.SCROLL': {
+        const y = N(0);
+        const part = this.bx.getImageData(0, y, W, H - y);
+        this.clearAll();
+        this.bx.putImageData(part, 0, 0);
         return;
       }
       case 'UI_DRAW.SELECT_FONT':
@@ -425,7 +443,7 @@ export class VirtualBrick {
       case 'gyro':
         return mode === 1 || (mode === 3 && k === 1) ? 0 : s.v;
       case 'ir':
-        return mode === 1 ? (k === 0 ? 0 : s.v) : mode === 2 ? 0 : s.v;
+        return mode === 1 ? (k === 0 ? 0 : s.v) : mode === 2 ? (k === 0 ? (s.remote ?? 0) : 0) : s.v;
     }
     return 0;
   }
@@ -567,6 +585,7 @@ export class VirtualBrick {
         e.preventDefault();
         if (id === 6) {
           this.stop();
+          this.ended.hidden = false; // 이미 끝난 프로그램의 화면도 닫음(실제 브릭처럼)
           return;
         }
         this.pressed.add(id);
@@ -592,7 +611,7 @@ export class VirtualBrick {
         btn(3, 'down', L('아래', 'Down')),
       ),
     );
-    const body = h('div', { class: 'vb-body' }, h('div', { class: 'vb-screen' }, this.lcd), h('div', { class: 'vb-leds' }, ledL, pad, ledR));
+    const body = h('div', { class: 'vb-body' }, h('div', { class: 'vb-screen' }, this.lcd, this.ended), h('div', { class: 'vb-leds' }, ledL, pad, ledR));
 
     const sensorRows = h('div', { class: 'vb-sensors' });
     const drawSensors = () => {
@@ -662,7 +681,16 @@ export class VirtualBrick {
       ctl = h('span', { class: 'vb-ctl col' }, slider(0, 100, L('% 빛', '% light')), sw);
     } else if (s.kind === 'ultra') ctl = slider(0, 255, 'cm');
     else if (s.kind === 'gyro') ctl = slider(-180, 180, '°');
-    else if (s.kind === 'ir') ctl = slider(0, 100, '');
+    else if (s.kind === 'ir') {
+      const keys = h('select', { class: 'vb-kind', 'aria-label': L('리모컨 버튼(채널 1)', 'Remote button (channel 1)') });
+      [L('리모컨: 안 누름', 'Remote: none'), L('왼쪽 위', 'Left up'), L('왼쪽 아래', 'Left down'), L('오른쪽 위', 'Right up'), L('오른쪽 아래', 'Right down'), L('둘 다 위', 'Both up'), L('왼쪽 위 + 오른쪽 아래', 'Left up + right down'), L('왼쪽 아래 + 오른쪽 위', 'Left down + right up'), L('둘 다 아래', 'Both down'), L('비컨', 'Beacon')].forEach((t, i) => {
+        const o = h('option', { value: String(i) }, t);
+        if (i === (s.remote ?? 0)) o.selected = true;
+        keys.append(o);
+      });
+      keys.addEventListener('change', () => (s.remote = Number(keys.value)));
+      ctl = h('span', { class: 'vb-ctl col' }, slider(0, 100, ''), keys);
+    }
     return h('div', { class: 'vb-sensor' }, h('b', {}, String(i + 1)), sel, ctl);
   }
 }
