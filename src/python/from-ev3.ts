@@ -421,13 +421,13 @@ class ToPy {
   }
   /** 숫자 → 글자 — EV3 Lab 처럼 30.0 이 아니라 30 */
   numText(): string {
-    return this.helper('num_text', ['def num_text(x):', '    # EV3 Lab 처럼 소수 둘째 자리까지, 끝의 0 은 빼고 (30.0 → 30)', '    x = round(x * 100) / 100', '    if x == int(x):', '        return str(int(x))', '    return str(x)']);
+    return this.helper('num_text', ['def num_text(x):', L('    # EV3 Lab 처럼 소수 둘째 자리까지, 끝의 0 은 빼고 (30.0 → 30)', '    # Like EV3 Lab: up to 2 decimals, no trailing zeros (30.0 → 30)'), '    x = round(x * 100) / 100', '    if x == int(x):', '        return str(int(x))', '    return str(x)']);
   }
   colorNumber(): string {
     this.need('pybricks.parameters', 'Color');
     return this.helper('color_number', [
       'def color_number(c):',
-      '    # EV3 Lab 의 색 번호 (0 없음 · 1 검정 · 2 파랑 · 3 초록 · 4 노랑 · 5 빨강 · 6 흰색 · 7 갈색)',
+      L('    # EV3 Lab 의 색 번호 (0 없음 · 1 검정 · 2 파랑 · 3 초록 · 4 노랑 · 5 빨강 · 6 흰색 · 7 갈색)', '    # EV3 Lab color numbers (0 none · 1 black · 2 blue · 3 green · 4 yellow · 5 red · 6 white · 7 brown)'),
       ...LAB_COLORS.slice(1).map((col, i) => `    if c == ${col}:\n        return ${i + 1}`),
       '    return 0',
     ]);
@@ -436,7 +436,7 @@ class ToPy {
     this.need('pybricks.parameters', 'Button');
     return this.helper('button_number', [
       'def button_number():',
-      '    # EV3 Lab 의 버튼 번호 (0 없음 · 1 왼쪽 · 2 가운데 · 3 오른쪽 · 4 위 · 5 아래)',
+      L('    # EV3 Lab 의 버튼 번호 (0 없음 · 1 왼쪽 · 2 가운데 · 3 오른쪽 · 4 위 · 5 아래)', '    # EV3 Lab button numbers (0 none · 1 left · 2 center · 3 right · 4 up · 5 down)'),
       '    pressed = ev3.buttons.pressed()',
       ...Object.entries(LAB_BUTTONS).map(([id, b]) => `    if ${b} in pressed:\n        return ${id}`),
       '    return 0',
@@ -521,7 +521,8 @@ class ToPy {
   todoBlock(c: Ctx, n: BlockNode): void {
     const info = lookupBlock(n.target);
     this.todo++;
-    c.lines.add(`# TODO: '${info.name}${info.mode ? ' · ' + info.mode : ''}' 블록은 파이썬으로 바꾸지 못했어요`);
+    const bn = `${info.name}${info.mode ? ' · ' + info.mode : ''}`;
+    c.lines.add(L(`# TODO: '${bn}' 블록은 파이썬으로 바꾸지 못했어요`, `# TODO: the '${bn}' block could not be converted to Python`));
     this.note(n, L('파이썬으로 바꾸지 못했어요 — 코드에 TODO 로 남겼어요', "Couldn't convert — left as a TODO in the code"));
     for (const t of n.terms) {
       if (t.dir !== 'out' || t.type === 'seq') continue;
@@ -875,9 +876,9 @@ class ToPy {
     this.need('pybricks.parameters', 'Button');
     const f = this.helper('remote_number', [
       'def remote_number(pressed):',
-      '    # EV3 Lab 의 리모컨 버튼 번호 (0 없음 · 1 왼쪽 위 · 2 왼쪽 아래 · 3 오른쪽 위 · 4 오른쪽 아래',
-      '    #  5 왼쪽 위 + 오른쪽 위 · 6 왼쪽 위 + 오른쪽 아래 · 7 왼쪽 아래 + 오른쪽 위 · 8 왼쪽 아래 + 오른쪽 아래',
-      '    #  9 비컨 · 10 왼쪽 위 + 왼쪽 아래 · 11 오른쪽 위 + 오른쪽 아래)',
+      L('    # EV3 Lab 의 리모컨 버튼 번호 (0 없음 · 1 왼쪽 위 · 2 왼쪽 아래 · 3 오른쪽 위 · 4 오른쪽 아래', '    # EV3 Lab remote button numbers (0 none · 1 left up · 2 left down · 3 right up · 4 right down'),
+      L('    #  5 왼쪽 위 + 오른쪽 위 · 6 왼쪽 위 + 오른쪽 아래 · 7 왼쪽 아래 + 오른쪽 위 · 8 왼쪽 아래 + 오른쪽 아래', '    #  5 left up + right up · 6 left up + right down · 7 left down + right up · 8 left down + right down'),
+      L('    #  9 비컨 · 10 왼쪽 위 + 왼쪽 아래 · 11 오른쪽 위 + 오른쪽 아래)', '    #  9 beacon · 10 left up + left down · 11 right up + right down)'),
       '    lu = Button.LEFT_UP in pressed',
       '    ld = Button.LEFT_DOWN in pressed',
       '    ru = Button.RIGHT_UP in pressed',
@@ -1154,7 +1155,7 @@ class ToPy {
       }
       case 'PlaySoundStop':
         this.note(n, L('소리 멈추기는 파이썬에 없어요 — 지웠어요', 'Python has no stop-sound command — removed'));
-        L_.add('# (소리 멈추기 — 파이썬에는 없어요)');
+        L_.add(L('# (소리 멈추기 — 파이썬에는 없어요)', '# (stop sound — not in Python)'));
         return true;
       case 'LedOn': {
         const col = this.constNum(c, n, 'Color');
@@ -1307,7 +1308,7 @@ class ToPy {
         return true;
       case 'InvertMotor':
         this.note(n, L("모터 방향 뒤집기는 파이썬에서 Motor(…, positive_direction=Direction.COUNTERCLOCKWISE) 로 정해요 — 지웠어요", 'In Python, motor direction is set with Motor(…, positive_direction=Direction.COUNTERCLOCKWISE) — removed'));
-        L_.add('# (모터 방향 뒤집기 — 파이썬은 Motor(…, positive_direction=…) 로)');
+        L_.add(L('# (모터 방향 뒤집기 — 파이썬은 Motor(…, positive_direction=…) 로)', '# (invert motor — in Python use Motor(…, positive_direction=…))'));
         return true;
       // 블루투스 메시지
       case 'SendMessage':
@@ -1329,7 +1330,7 @@ class ToPy {
       }
       case 'BluetoothMessagingOn':
       case 'BluetoothMessagingOff':
-        L_.add('# (블루투스 켜기 · 끄기 — 파이썬은 연결할 때 저절로)');
+        L_.add(L('# (블루투스 켜기 · 끄기 — 파이썬은 연결할 때 저절로)', '# (Bluetooth on/off — Python does this when it connects)'));
         return true;
       case 'BluetoothMessagingInitiate': {
         if (this.wired(c, n, 'Connect To')) return false;
