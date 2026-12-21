@@ -112,6 +112,12 @@ export interface WorldLink {
 }
 /** 3D 매트를 열어 둔 채로 다시 실행하면 새 가상 브릭에도 바로 열림 */
 let worldOpen = false;
+let worldScroll = false;
+/** '🤖 매트에서 실행' — 다음 가상 브릭에서 매트를 바로 열고 그 자리로 화면을 옮김 */
+export function openWorldNext(): void {
+  worldOpen = true;
+  worldScroll = true;
+}
 
 export interface VirtualBrickOptions {
   rbf: Uint8Array;
@@ -735,6 +741,10 @@ export class VirtualBrick {
           this.worldButton();
         });
         worldOpen = true;
+        if (worldScroll) {
+          worldScroll = false;
+          requestAnimationFrame(() => this.worldBox.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+        }
       } catch (err) {
         b.disabled = false;
         b.textContent = L('🤖 3D 로봇 · 매트 열기', '🤖 Open the 3D robot and mat');

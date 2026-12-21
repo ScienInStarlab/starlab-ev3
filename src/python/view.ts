@@ -12,7 +12,7 @@ import { L } from '../i18n';
 import type { Brick } from '../protocol/brick';
 import { mediaCached, mediaList } from '../media/library';
 import { brickSafe, sendAndRun } from '../protocol/upload';
-import { VirtualBrick } from '../sim/virtual-brick';
+import { VirtualBrick, openWorldNext } from '../sim/virtual-brick';
 import type { Support } from '../support';
 import { isMac } from '../transport/helper';
 import type { TransportKind } from '../transport/types';
@@ -195,6 +195,10 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   const name = h('input', { class: 'input input-sm py-name', value: first.name, 'aria-label': L('프로그램 이름', 'Program name'), title: L('프로그램 이름 — 브릭에는 영어 · 숫자로 보여요', 'Program name — use English letters and numbers for the brick'), maxlength: '32', spellcheck: 'false' });
   const runBtn = btn(L('▶ 다운로드 후 실행', '▶ Download and run'), L('컴파일해서 브릭에 보내고 바로 실행해요 — 브릭이 없으면 가상 브릭에서 (Ctrl/⌘ + Enter)', 'Compile, send to the brick and run — on a virtual brick if none is connected (Ctrl/⌘ + Enter)'), 'btn-run', () => void go(true));
   const dlBtn = btn(L('⬇ 다운로드', '⬇ Download'), L('컴파일해서 브릭에 보내기만 해요', 'Compile and send to the brick only'), 'btn-ghost btn-dl', () => void go(false));
+  const matBtn = btn(L('🤖 매트에서 실행', '🤖 Run on the mat'), L('가상 브릭에서 돌리고 3D 로봇 · 매트를 바로 열어요', 'Run on the virtual brick and open the 3D robot and mat'), 'btn-ghost btn-sim', () => {
+    openWorldNext();
+    void go(true, true);
+  });
   const simBtn = btn(L('🖥 가상 브릭에서 실행', '🖥 Run on virtual brick'), L('브릭 연결은 그대로 두고 이 화면의 가상 브릭에서 돌려요', 'Keep the brick connected and run on the virtual brick on this screen'), 'btn-ghost btn-sim', () => void go(true, true));
   const stopBtn = btn(L('■ 멈춤', '■ Stop'), L('프로그램 멈춤', 'Stop the program'), 'btn-ghost btn-stop', () => void stop());
   const status = h('span', { class: 'run-status', role: 'status' });
@@ -212,7 +216,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
       btn(L('저장', 'Save'), L('.py 파일로 저장 (Ctrl/⌘ + S)', 'Save as a .py file (Ctrl/⌘ + S)'), 'btn-ghost', () => void saveFile()),
       btn(L('🤖 AI 에게 물어보기', '🤖 Ask an AI'), L('코드 · 오류를 정리해 내가 쓰는 AI 에 붙여 넣을 글을 만들어요', 'Make a message with your code and errors to paste into the AI you use'), 'btn-ghost', () => ask(problems.length ? 'hint' : 'explain')),
     ),
-    h('div', { class: 'runbar' }, dlBtn, runBtn, simBtn, stopBtn, status),
+    h('div', { class: 'runbar' }, dlBtn, runBtn, matBtn, simBtn, stopBtn, status),
   );
 
   // ── 오른쪽: 안내서 / 실행 ──
@@ -459,7 +463,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
 
   // ── 실행 ──
   function refresh() {
-    runBtn.disabled = dlBtn.disabled = simBtn.disabled = busy;
+    runBtn.disabled = dlBtn.disabled = simBtn.disabled = matBtn.disabled = busy;
     simBtn.hidden = !brick(); // 브릭이 없으면 ▶ 다운로드 후 실행이 곧 가상 브릭
     stopBtn.disabled = !brick() && !vb?.isRunning;
   }
