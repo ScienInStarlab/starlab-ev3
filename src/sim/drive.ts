@@ -1,0 +1,145 @@
+// 가상 매트의 바퀴 로봇 — 움직임과 센서 값(3D 그림과 따로, 시험할 수 있게 순수 계산만)
+// 단위: cm · 매트 위에서 보아 x 오른쪽, z 아래쪽. 방향 h(라디안)는 앞쪽 = (cos h, sin h),
+// h 가 늘면 위에서 보아 시계 방향(= EV3 자이로 + 방향).
+
+export interface Pose { x: number; z: number; h: number }
+export interface Box { x0: number; z0: number; x1: number; z1: number }
+export interface Arena {
+  w: number;
+  d: number;
+  walls: boolean;
+  boxes: Box[];
+  /** 매트 색 (x, z) → [r, g, b] 0 ~ 255, 매트 밖이면 null */
+  color(x: number, z: number): [number, number, number] | null;
+}
+export interface DriveCfg {
+  /** 바퀴 지름 · 바퀴 사이(cm) */
+  wheel: number;
+  track: number;
+  /** 바퀴 모터 포트(0 = A …) */
+  left: number;
+  right: number;
+  /** 모터가 뒤집혀 달려 + 가 뒤로 가면 −1 */
+  dir: 1 | -1;
+  /** 로봇 몸 반지름(벽에 부딪힘) */
+  radius: number;
+}
+/** 센서 자리 — 로봇 기준 앞(+) · 오른쪽(+) cm */
+export interface Mount { fwd: number; side: number }
+
+export const fwdOf = (h: number) => ({ x: Math.cos(h), z: Math.sin(h) });
+export function at(p: Pose, m: Mount) {
+  return { x: p.x + Math.cos(p.h) * m.fwd - Math.sin(p.h) * m.side, z: p.z + Math.sin(p.h) * m.fwd + Math.cos(p.h) * m.side };
+}
+
+function inside(a: Arena, x: number, z: number, pad: number): boolean {
+  if (a.walls && (x < pad || z < pad || x > a.w - pad || z > a.d - pad)) return true;
+  return a.boxes.some((b) => x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad);
+}
+
+/** 모터가 돈 각도(도)만큼 움직임 — 벽 · 상자에 막히면 그 자리 */
+export function drive(p: Pose, c: DriveCfg, a: Arena, dL: number, dR: number): { pose: Pose; bump: boolean } {
+  const k = (Math.PI / 180) * (c.wheel / 2) * c.dir;
+  const l = dL * k, r = dR * k;
+  const s = (l + r) / 2;
+  const dh = (l - r) / c.track;
+  const hm = p.h + dh / 2;
+  const n: Pose = { x: p.x + Math.cos(hm) * s, z: p.z + Math.sin(hm) * s, h: p.h + dh };
+  if (inside(a, n.x, n.z, c.radius) && !inside(a, p.x, p.z, c.radius)) return { pose: { ...p, h: n.h }, bump: true };
+  return { pose: n, bump: false };
+}
+
+/** 앞으로 쏜 빛이 벽 · 상자에 닿는 거리(cm), 없으면 Infinity */
+export function ray(a: Arena, x: number, z: number, h: number, max = 300): number {
+  const dx = Math.cos(h), dz = Math.sin(h);
+  let best = Infinity;
+  const hit = (t: number) => {
+    if (t > 0 && t < best) best = t;
+  };
+  const seg = (b: Box) => {
+    // 상자와 반직선 (slab)
+    let t0 = -Infinity, t1 = Infinity;
+    for (const [o, d, lo, hi] of [[x, dx, b.x0, b.x1], [z, dz, b.z0, b.z1]] as const) {
+      if (Math.abs(d) < 1e-9) {
+        if (o < lo || o > hi) return;
+      } else {
+        const ta = (lo - o) / d, tb = (hi - o) / d;
+        t0 = Math.max(t0, Math.min(ta, tb));
+        t1 = Math.min(t1, Math.max(ta, tb));
+      }
+    }
+    if (t0 <= t1) hit(t0 > 0 ? t0 : t1 > 0 && t0 <= 0 ? 0.01 : -1);
+  };
+  for (const b of a.boxes) seg(b);
+  if (a.walls) {
+    if (dx > 0) hit((a.w - x) / dx);
+    if (dx < 0) hit(-x / dx);
+    if (dz > 0) hit((a.d - z) / dz);
+    if (dz < 0) hit(-z / dz);
+  }
+  return best > max ? Infinity : best;
+}
+
+const lum = (c: [number, number, number]) => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
+
+/** 매트 색 → EV3 컬러 센서 번호(0 없음 1 검정 2 파랑 3 초록 4 노랑 5 빨강 6 흰색 7 갈색) */
+export function colorId(c: [number, number, number] | null): number {
+  if (!c) return 0;
+  const [r, g, b] = c.map((v) => v / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  const L = lum(c);
+  if (mx - mn < 0.2) return L < 0.3 ? 1 : L > 0.6 ? 6 : 0;
+  let hue = 0;
+  if (mx === r) hue = ((g - b) / (mx - mn)) * 60;
+  else if (mx === g) hue = (2 + (b - r) / (mx - mn)) * 60;
+  else hue = (4 + (r - g) / (mx - mn)) * 60;
+  if (hue < 0) hue += 360;
+  if (mx < 0.25) return 1;
+  if (hue < 20 || hue >= 330) return mx < 0.55 ? 7 : 5;
+  if (hue < 45) return mx < 0.6 ? 7 : 4;
+  if (hue < 75) return 4;
+  if (hue < 170) return 3;
+  if (hue < 270) return 2;
+  return 5;
+}
+/** 반사광 % — 검정 ≈ 5, 흰색 ≈ 65 */
+export const reflect = (c: [number, number, number] | null) => (c ? Math.round(5 + lum(c) * 60) : 0);
+
+export type Kind = 'touch' | 'color' | 'ultra' | 'gyro' | 'ir';
+export interface Probe { pose: Pose; h0: number; rate: number }
+
+/** 매트가 정하는 센서 값 — 모르는 종류 · 모드는 undefined(손으로 넣은 값을 씀) */
+export function sense(a: Arena, kind: Kind, m: Mount, pr: Probe, mode: number, k: number): number | undefined {
+  const p = at(pr.pose, m);
+  switch (kind) {
+    case 'color': {
+      const c = a.color(p.x, p.z);
+      if (mode === 2) return colorId(c);
+      if (mode === 4) return c ? c[k] ?? 0 : 0;
+      if (mode === 1) return 8;
+      return reflect(c);
+    }
+    case 'ultra': {
+      const d = ray(a, p.x, p.z, pr.pose.h, 255);
+      const cm = d === Infinity ? 255 : Math.min(255, Math.round(d * 10) / 10);
+      return mode === 1 ? Math.round((cm / 2.54) * 10) / 10 : mode === 2 ? (cm < 255 ? 1 : 0) : cm;
+    }
+    case 'ir': {
+      if (mode !== 0) return undefined;
+      const d = ray(a, p.x, p.z, pr.pose.h, 100);
+      return d === Infinity ? 100 : Math.min(100, Math.round(d * 0.7));
+    }
+    case 'gyro': {
+      const ang = Math.round(((pr.pose.h - pr.h0) * 180) / Math.PI);
+      if (mode === 1) return Math.round(pr.rate);
+      if (mode === 3) return k === 1 ? Math.round(pr.rate) : ang;
+      return ang;
+    }
+    case 'touch': {
+      if (mode !== 0) return undefined;
+      const f = fwdOf(pr.pose.h);
+      return inside(a, p.x + f.x * 1.2, p.z + f.z * 1.2, 0) ? 1 : 0;
+    }
+  }
+  return undefined;
+}

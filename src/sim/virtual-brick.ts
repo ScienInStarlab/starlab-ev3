@@ -102,6 +102,17 @@ export function guessPorts(proj: Ev3Project): { sensors: SensorKind[]; medium: b
   return { sensors, medium };
 }
 
+/** 3D 매트(robot-world)와 잇는 곳 — 모터가 돈 만큼 로봇을 움직이고, 센서 값을 매트에서 읽음 */
+export interface WorldLink {
+  reset(): void;
+  /** dt ms 동안 포트마다 돈 각도(도) */
+  step(dt: number, moved: number[]): void;
+  /** 매트가 정하는 값 — 없으면 undefined(손으로 넣은 값) */
+  sense(port: number, kind: SensorKind, mode: number, k: number): number | undefined;
+}
+/** 3D 매트를 열어 둔 채로 다시 실행하면 새 가상 브릭에도 바로 열림 */
+let worldOpen = false;
+
 export interface VirtualBrickOptions {
   rbf: Uint8Array;
   /** 소리(.rsf) · 그림(.rgf) — 블록에 적힌 이름(확장자 포함) → 내용 */
@@ -135,6 +146,10 @@ export class VirtualBrick {
   private last = 0;
   private running = false;
   private status: HTMLElement;
+  /** 3D 매트 */
+  world: WorldLink | null = null;
+  private moved = [0, 0, 0, 0];
+  private worldBox = h('div', { class: 'vb-world' });
   /** 멈춘 뒤 브릭 화면을 덮는 안내 — 그대로 두면 버튼이 안 먹는 것처럼 보임 */
   private ended = h('div', { class: 'vb-ended', hidden: true },
     h('b', {}, L('프로그램을 멈췄어요', 'Program stopped')),
@@ -152,6 +167,7 @@ export class VirtualBrick {
     this.lcd = h('canvas', { class: 'vb-lcd', width: String(W), height: String(H) });
     this.status = h('p', { class: 'vb-status' }, L('준비', 'Ready'));
     this.el = this.build();
+    this.worldButton();
     this.flush();
     const self = this;
     const io: VmIo = {
@@ -190,6 +206,8 @@ export class VirtualBrick {
     this.ended.hidden = true;
     this.t0 = performance.now();
     this.last = 0;
+    this.moved = [0, 0, 0, 0];
+    this.world?.reset();
     this.say(L('실행 중', 'Running'));
     const tick = () => {
       if (!this.running) return;
@@ -225,6 +243,10 @@ export class VirtualBrick {
       vm.run(2500, target, true); // 5ms 에 2,500 걸음 — 실제 브릭 빠르기쯤
       if (vm.now < target) vm.now = target;
       this.motorStep(target - this.last);
+      if (this.world) {
+        this.world.step(target - this.last, this.moved);
+        this.moved = [0, 0, 0, 0];
+      }
       this.last = target;
       if (vm.stopped || (vm.threads.length && vm.threads.every((t) => t.done))) {
         this.finish('done');
@@ -428,7 +450,11 @@ export class VirtualBrick {
         j.left -= md;
         if (md === 0) j.left = 0;
       }
-      for (const p of j.ports) this.motors[p].deg += rate(this.motors[p]) * dt * f;
+      for (const p of j.ports) {
+        const d = rate(this.motors[p]) * dt * f;
+        this.motors[p].deg += d;
+        this.moved[p] += d;
+      }
       if (j.kind !== 'run' && j.left <= 0) {
         for (const p of j.ports) {
           this.motors[p].speed = 0;
@@ -449,6 +475,10 @@ export class VirtualBrick {
     }
     const s = this.sensors[port & 3];
     if (!s) return 0;
+    if (this.world && s.kind !== 'none') {
+      const w = this.world.sense(port & 3, s.kind, mode, k);
+      if (w !== undefined) return w;
+    }
     switch (s.kind) {
       case 'touch':
         return mode === 1 ? s.bumps : s.v ? 1 : 0;
@@ -680,7 +710,40 @@ export class VirtualBrick {
       h('h3', { class: 'vb-h' }, L('센서 (값을 바꿔 보세요)', 'Sensors (try changing the values)')),
       sensorRows,
       this.status,
+      this.worldBox,
     );
+  }
+
+  /** 포트마다 꽂은 센서 종류 */
+  sensorKinds(): SensorKind[] {
+    return this.sensors.map((s) => s.kind);
+  }
+
+  /** '🤖 3D 로봇 · 매트' — 누를 때 three.js 를 받아 옴 */
+  private worldButton() {
+    const b = h('button', { type: 'button', class: 'btn' }, L('🤖 3D 로봇 · 매트 열기', '🤖 Open the 3D robot and mat'));
+    const open = async () => {
+      b.disabled = true;
+      b.textContent = L('3D 화면을 준비하는 중…', 'Getting the 3D view ready…');
+      try {
+        const m = await import('./robot-world');
+        this.worldBox.textContent = '';
+        m.mountWorld(this.worldBox, this, () => {
+          worldOpen = false;
+          this.world = null;
+          this.worldBox.textContent = '';
+          this.worldButton();
+        });
+        worldOpen = true;
+      } catch (err) {
+        b.disabled = false;
+        b.textContent = L('🤖 3D 로봇 · 매트 열기', '🤖 Open the 3D robot and mat');
+        this.say(L('3D 화면을 열지 못했어요: ', 'Could not open the 3D view: ') + (err as Error).message);
+      }
+    };
+    b.addEventListener('click', () => void open());
+    this.worldBox.append(b, h('span', { class: 'muted' }, L(' BrickLink Studio 모형(.io)을 넣어 매트 위에서 움직여 봐요', ' Load a BrickLink Studio model (.io) and drive it on a mat')));
+    if (worldOpen) void open();
   }
 
   /** 카메라 — 작은 화면에서 물체를 끌어 옮기고 무엇이 보이는지 고름 */

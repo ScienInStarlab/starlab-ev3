@@ -689,3 +689,15 @@ html.in-project #app { height: 100vh; }
 .media-lib { margin: 4px 0 10px; }
 .media-lib p { margin: 0 0 6px; }
 .vb-cam { width: 160px; height: 120px; border-radius: 6px; cursor: crosshair; touch-action: none; margin: 2px 0; }
+
+/* 3D 로봇 · 매트 */
+.vb-world { margin-top: 12px; }
+.rw-head { display: flex; justify-content: space-between; align-items: center; }
+.rw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.rw-view { width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid #d1d5db; touch-action: none; }
+.rw-view canvas { display: block; }
+.rw-num { width: 64px; height: 34px; }
+.rw-lab { font-size: 13px; color: #4b5563; }
+.rw-check { font-size: 13px; display: inline-flex; align-items: center; }
+.rw-info, .rw-note { font-size: 13px; margin: 4px 0; }
+.rw-flat { display: block; cursor: crosshair; }
