@@ -2,10 +2,25 @@
 import { FAMILY_EN, FAMILY_KO, GROUP_EN, GROUP_KO, MODE_EN, MODE_KO, PARAM_EN, PARAM_KO } from './ko';
 import { L, lang } from '../i18n';
 import { MUTATIONS } from './mutations.gen';
-import { STD_BLOCKS } from './std.gen';
+import { STD_BLOCKS as LEGO_BLOCKS } from './std.gen';
+import { CAMERA_BLOCKS, CAMERA_GROUP_EN, CAMERA_GROUP_KO, CAMERA_MODE_EN, CAMERA_MODE_KO, CAMERA_PARAM_EN, CAMERA_PARAM_KO } from './camera';
 import type { Family, StdBlockDef, StdParamDef } from './types';
 
 export type { Family, StdBlockDef, StdParamDef };
+
+/** LEGO 표준 블록 + 이 웹앱이 더한 카메라 블록 */
+const STD_BLOCKS: StdBlockDef[] = [...LEGO_BLOCKS, ...CAMERA_BLOCKS];
+const fill = (to: Record<string, string>, from: Record<string, string>) => {
+  for (const [k, v] of Object.entries(from)) if (!(k in to)) to[k] = v;
+};
+fill(GROUP_KO, CAMERA_GROUP_KO);
+fill(GROUP_EN, CAMERA_GROUP_EN);
+fill(MODE_KO, CAMERA_MODE_KO);
+fill(MODE_EN, CAMERA_MODE_EN);
+fill(PARAM_KO, CAMERA_PARAM_KO);
+fill(PARAM_EN, CAMERA_PARAM_EN);
+fill(FAMILY_KO, { Camera: '카메라' });
+fill(FAMILY_EN, { Camera: 'Camera' });
 
 /** LabVIEW 이스케이프 해제: `MoveUnlimited\.vix` → `MoveUnlimited.vix`, `Brake\ At\ End` → `Brake At End` */
 export function unescapeName(s: string): string {

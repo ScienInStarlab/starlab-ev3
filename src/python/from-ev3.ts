@@ -362,9 +362,9 @@ class ToPy {
       if (had.cls !== cls) this.note(undefined, L(`포트 ${port}${layer ? ` (브릭 ${layer + 1})` : ''} 를 ${had.cls} 와 ${cls} 로 함께 써요 — 파이썬에서는 한 가지만 쓸 수 있어 ${had.cls} 로 두었어요`, `Port ${port} is used as both ${had.cls} and ${cls} — Python allows one, so it stays ${had.cls}`));
       return had.name;
     }
-    const base = cls === 'Motor' ? `motor_${port.toLowerCase()}` : `${{ TouchSensor: 'touch', ColorSensor: 'color', UltrasonicSensor: 'ultrasonic', GyroSensor: 'gyro', InfraredSensor: 'infrared' }[cls] ?? 'sensor'}_${port}`;
+    const base = cls === 'Motor' ? `motor_${port.toLowerCase()}` : `${{ TouchSensor: 'touch', ColorSensor: 'color', UltrasonicSensor: 'ultrasonic', GyroSensor: 'gyro', InfraredSensor: 'infrared', Pixy2: 'pixy', OpenMV: 'openmv' }[cls] ?? 'sensor'}_${port}`;
     const name = this.names.take(layer ? `${base}_brick${layer + 1}` : base);
-    this.need('pybricks.ev3devices', cls);
+    this.need(cls === 'Pixy2' || cls === 'OpenMV' ? 'pybricks.iodevices' : 'pybricks.ev3devices', cls);
     this.need('pybricks.parameters', 'Port');
     this.devices.set(key, { cls, port, layer, name });
     return name;
@@ -383,7 +383,7 @@ class ToPy {
           continue;
         }
         const k = b.target.replace(/\.vix$/, '');
-        const cls = /^(Color)/.test(k) ? 'ColorSensor' : /Gyro/.test(k) ? 'GyroSensor' : /^(Distance|DeltaWaitDistance|AdvDistance)/.test(k) ? 'UltrasonicSensor' : /^IR/.test(k) ? 'InfraredSensor' : /^Touch/.test(k) ? 'TouchSensor' : null;
+        const cls = /^Pixy2/.test(k) ? 'Pixy2' : /^OpenMV/.test(k) ? 'OpenMV' : /^(Color)/.test(k) ? 'ColorSensor' : /Gyro/.test(k) ? 'GyroSensor' : /^(Distance|DeltaWaitDistance|AdvDistance)/.test(k) ? 'UltrasonicSensor' : /^IR/.test(k) ? 'InfraredSensor' : /^Touch/.test(k) ? 'TouchSensor' : null;
         const raw = b.terms.find((t) => t.canon === 'Port')?.value;
         const pm = raw && /^(?:(\d+)\.)?([1-4])$/.exec(raw.trim());
         if (!cls || !pm) continue;
@@ -941,6 +941,24 @@ class ToPy {
         if (this.outWired(c, n, 'Color')) this.out(c, n, 'Color', 'F', call(this.colorNumber(), s));
         return this.inSet(c, n, s, 'Set of colors', (v) => LAB_COLORS[v] ?? 'None');
       }
+      case 'Pixy2SignatureCompare':
+      case 'OpenMVBlobCompare':
+      case 'OpenMVLineCompare':
+      case 'OpenMVTagCompare': {
+        const pixy = key.startsWith('Pixy2');
+        const d = this.sensorOf(c, n, pixy ? 'Pixy2' : 'OpenMV');
+        if (!d) return null;
+        const read = pixy ? `signature(${this.inF(c, n, 'Signature').s})` : key === 'OpenMVBlobCompare' ? 'blob()' : key === 'OpenMVLineCompare' ? 'line()' : 'tag()';
+        const v = this.tmp(c, pixy ? 'pixy_data' : 'camera_data');
+        this.assign(c, v, atom(`${d}.${read}`));
+        const names = key === 'OpenMVLineCompare' ? ['', 'Angle', 'Offset'] : ['Count', 'X'];
+        names.forEach((nm, i) => nm && this.outWired(c, n, nm) && this.out(c, n, nm, 'F', atom(`${v}[${i}]`)));
+        if (key === 'OpenMVTagCompare') {
+          if (this.outWired(c, n, 'X')) this.out(c, n, 'X', 'F', atom(`${v}[1]`));
+          return cmpE('==', atom(`${v}[0]`), this.inF(c, n, 'Number'));
+        }
+        return cmpE('>', atom(`${v}[0]`), num(0));
+      }
       case 'TouchCompare': {
         const s = this.sense(c, n, 'TouchSensor', 'pressed()');
         if (!s) return null;
@@ -1010,6 +1028,37 @@ class ToPy {
     const outF = (name: string, e: E) => this.out(c, n, name, 'F', e);
     const outB = (name: string, e: E) => this.out(c, n, name, 'B', e);
     const outS = (name: string, e: E) => this.out(c, n, name, 'S', e);
+
+    // 카메라(이 웹앱의 블록)
+    const CAM: Record<string, [string, string[]]> = {
+      Pixy2Signature: ['signature', ['Count', 'X', 'Y', 'Width', 'Height']],
+      Pixy2Largest: ['largest', ['Signature', 'X', 'Y', 'Width', 'Height']],
+      Pixy2ColorCode: ['color_code', ['Count', 'X', 'Y', 'Width', 'Height', 'Angle']],
+      OpenMVBlob: ['blob', ['Count', 'X', 'Y', 'Width', 'Height']],
+      OpenMVLine: ['line', ['Found', 'Angle', 'Offset']],
+      OpenMVTag: ['tag', ['Number', 'X', 'Y', 'Angle']],
+      OpenMVRead: ['read', [1, 2, 3, 4, 5, 6, 7, 8].map((i) => 'Value ' + i)],
+    };
+    if (CAM[key] || key === 'Pixy2Lamp') {
+      const pixy = key.startsWith('Pixy2');
+      const d = this.sensorOf(c, n, pixy ? 'Pixy2' : 'OpenMV');
+      if (!d) return false;
+      if (key === 'Pixy2Lamp') {
+        L_.add(`${d}.lamp(${B('Lamp').s})`);
+        return true;
+      }
+      const [fn, names] = CAM[key];
+      const arg = key === 'Pixy2Signature' ? F('Signature').s : key === 'Pixy2ColorCode' ? String(this.constNum(c, n, 'Code') ?? 12) : '';
+      const used = names.filter((nm) => this.outWired(c, n, nm));
+      if (!used.length) return true;
+      const v = this.tmp(c, pixy ? 'pixy_data' : 'camera_data');
+      this.assign(c, v, atom(`${d}.${fn}(${arg})`));
+      names.forEach((nm, i) => {
+        if (nm === 'Found') outB(nm, cmpE('>', atom(`${v}[0]`), num(0)));
+        else outF(nm, atom(`${v}[${i}]`));
+      });
+      return true;
+    }
 
     // 한 모터
     const mm = /^(Medium)?Motor(Unlimited|Distance|DistanceRotations|Time|Stop)$/.exec(key);
@@ -1648,7 +1697,7 @@ class ToPy {
     const out: string[] = ['#!/usr/bin/env pybricks-micropython', `# ${L(`EV3 Lab 프로그램 '${e.name}' 을(를) 파이썬으로 바꾼 것`, `EV3 Lab program '${e.name}' converted to Python`)}`];
     if (this.notes.length || this.todo) out.push(`# ${L('확인할 곳은 맨 아래 주석을 보세요', 'See the notes at the bottom for things to check')}`);
     out.push('');
-    const order = ['pybricks.hubs', 'pybricks.ev3devices', 'pybricks.parameters', 'pybricks.tools', 'pybricks.media.ev3dev', 'pybricks.messaging', 'threading'];
+    const order = ['pybricks.hubs', 'pybricks.ev3devices', 'pybricks.iodevices', 'pybricks.parameters', 'pybricks.tools', 'pybricks.media.ev3dev', 'pybricks.messaging', 'threading'];
     for (const m of order) {
       const s = this.imports.get(m);
       if (s?.size) out.push(`from ${m} import ${[...s].sort().join(', ')}`);

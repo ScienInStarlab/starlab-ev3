@@ -54,6 +54,9 @@ const G: Record<string, string[]> = {
   InvertMotor: ['M5 11h18', 'M19 7l4 4-4 4', 'M27 21H9', 'M13 17l-4 4 4 4'],
   StopBlock: ['f:M8 8h16v16H8z'],
   CommentBlock: ['M5 6h22v15H13l-6 6v-6H5z'],
+  // ── 카메라
+  Pixy2Camera: ['M4 10h24v15H4z', 'M9 10V7h6v3', 'M16 13a4.5 4.5 0 1 0 0.01 0', 'f:M16 15.5a2 2 0 1 0 0.01 0', 'f:M24 13a1.2 1.2 0 1 0 0.01 0'],
+  OpenMVCamera: ['M7 5h18v22H7z', 'M16 9a5 5 0 1 0 0.01 0', 'f:M16 12a2 2 0 1 0 0.01 0', 'M11 22h10', 'M11 25h6'],
   // ── 그 밖
   MyBlock: ['M6 10h7a3 3 0 1 1 6 0h7v16H6z'],
   Unknown: ['M12 11a4 4 0 1 1 6 3c-2 1-2 2-2 4', 'f:M16 23a1.5 1.5 0 1 0 0.01 0'],

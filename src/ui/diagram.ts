@@ -22,6 +22,7 @@ export const FAMILY_COLOR: Record<Family, string> = {
   Sensor: '#e8c20c',
   DataOperations: '#e5413a',
   Advanced: '#2a6fbb',
+  Camera: '#8b5cf6',
   MyBlock: '#39b5e0',
   Unknown: '#9ca3af',
 };
@@ -33,6 +34,7 @@ const DARK: Record<Family, string> = {
   Sensor: '#b99800',
   DataOperations: '#b32b25',
   Advanced: '#1d4f87',
+  Camera: '#6d28d9',
   MyBlock: '#1f8bb0',
   Unknown: '#6b7280',
 };
