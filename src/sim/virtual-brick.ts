@@ -86,7 +86,9 @@ export function guessPorts(proj: Ev3Project): { sensors: SensorKind[]; medium: b
       const port = (b.terms.find((x) => x.id === 'Port' || x.id === 'Ports')?.value ?? '').trim();
       const ps = (/(?:\d+\.)?([A-D1-4+]+)$/i.exec(port)?.[1] ?? '').toUpperCase().split('+');
       let kind: SensorKind | null = null;
-      if (/touch/.test(t)) kind = 'touch';
+      if (/^pixy2/.test(t)) kind = 'pixy';
+      else if (/^openmv/.test(t)) kind = 'openmv';
+      else if (/touch/.test(t)) kind = 'touch';
       else if (/color/.test(t)) kind = 'color';
       else if (/ultrasonic/.test(t)) kind = 'ultra';
       else if (/gyro/.test(t)) kind = 'gyro';
@@ -770,6 +772,7 @@ export class VirtualBrick {
       });
       parts.push(h('label', { class: 'vb-val' }, ln, L(' 선', ' Line')), range(L('선 각도', 'Line angle'), -90, 90, c.angle, (v) => (c.angle = v)), range(L('선 위치', 'Line offset'), -160, 160, c.offset, (v) => (c.offset = v)));
     }
+    parts.push(h('a', { class: 'vb-val', href: import.meta.env.BASE_URL + 'cameras/' + (L('', 'en') ? '?lang=en' : ''), target: '_blank', rel: 'noopener' }, L('연결 안내', 'Setup guide')));
     draw();
     void redraw;
     return h('span', { class: 'vb-ctl col' }, cv, h('span', { class: 'vb-ctl' }, ...parts));

@@ -135,6 +135,144 @@ function readSI(u: Unit, n: BlockNode, mode: number, count = 1): Var[] {
   return vs;
 }
 
+// ── 카메라(이 웹앱이 더한 블록) ─────────────────────────────
+
+/** Pixy2(레고판) — I2C 주소 1 에 명령을 쓰고 cnt 바이트를 읽어 숫자(F)로. signed 자리는 −128 ~ 127, 나머지 0 ~ 255 */
+function pixyAsk(u: Unit, n: BlockNode, out: Arg[], cnt: number, signed: number[] = []): Var[] {
+  const p = u.port(n, 'Port');
+  const c = u.c;
+  const { w, r } = u.cp.iic(typeof p.no === 'number' ? `${p.layer}.${p.no}` : `${p.layer}.wired${n.id}`);
+  c.op('ARRAY_WRITE', w, 0, 1);
+  out.forEach((x, i) => c.op('ARRAY_WRITE', w, i + 1, x));
+  c.op('INPUT_DEVICE.SETUP', p.layer, p.no, 1, 0, out.length + 1, { hnd: w }, cnt, { hnd: r });
+  return Array.from({ length: cnt }, (_, i) => {
+    const b = u.tmp('B');
+    c.op('ARRAY_READ', r, i, b);
+    const x = u.tmp('W');
+    c.op('MOVE8_32', b, x);
+    if (!signed.includes(i)) c.op('AND32', x, 255, x);
+    const f = u.tmp('F');
+    c.op('MOVE32_F', x, f);
+    return f;
+  });
+}
+/** 서명 번호(1 ~ 7) → 명령 바이트 0x51 ~ 0x57 */
+function pixySigCmd(u: Unit, n: BlockNode): Arg {
+  const v = u.inF(n, 'Signature');
+  if (typeof v === 'number') {
+    if (v < 1 || v > 7 || v !== Math.round(v)) u.err(n, L('서명 번호는 1 ~ 7 이에요', 'The signature number is 1 to 7'));
+    return 0x50 + v;
+  }
+  const f = u.tmp('F');
+  const b = u.tmp('B');
+  u.c.op('ADDF', v, 0x50, f);
+  u.c.op('MOVEF_8', f, b);
+  return b;
+}
+/** 나가는 칸에 값 넣기(이어져 있을 때만) */
+function outs(u: Unit, n: BlockNode, pairs: [string, Arg][]): void {
+  for (const [name, v] of pairs) {
+    const o = u.outIf(n, name, 'F');
+    if (o) u.c.op('MOVEF_F', v, o);
+  }
+}
+const BOX = ['X', 'Y', 'Width', 'Height'];
+/** OpenMV — 우리 OpenMV 프로그램의 모드를 EV3 센서처럼 읽음(반올림) */
+function omvRead(u: Unit, n: BlockNode, mode: number, cnt: number): Var[] {
+  return readSI(u, n, mode, cnt).map((v) => {
+    u.c.op('MATH.ROUND', v, v);
+    return v;
+  });
+}
+/** 첫째 값이 0 보다 큰지(보이는지) — 비교 블록 결과 */
+function seen(u: Unit, n: BlockNode, v: Arg, lo = 0): Var {
+  const o = u.out(n, 'Result', 'B');
+  u.c.op('CP_GTF', v, lo, o);
+  return o;
+}
+const camCompare = (cond: (u: Unit, n: BlockNode) => Var): Emitter => ({ emit: (u, n) => void cond(u, n), cond, wait: (u, n) => waitFor(u, () => cond(u, n)) });
+
+const CAMERA_EMITTERS: Record<string, Emitter> = {
+  Pixy2Signature: {
+    emit(u, n) {
+      const v = pixyAsk(u, n, [pixySigCmd(u, n)], 5);
+      outs(u, n, [['Count', v[0]], ...BOX.map((k, i): [string, Arg] => [k, v[i + 1]])]);
+    },
+  },
+  Pixy2Largest: {
+    emit(u, n) {
+      const v = pixyAsk(u, n, [0x50], 6);
+      u.c.op('MULF', v[1], 256, v[1]);
+      u.c.op('ADDF', v[0], v[1], v[0]);
+      outs(u, n, [['Signature', v[0]], ...BOX.map((k, i): [string, Arg] => [k, v[i + 2]])]);
+    },
+  },
+  Pixy2ColorCode: {
+    emit(u, n) {
+      const code = u.constNum(n, 'Code');
+      if (!/^[1-7]{2,5}$/.test(String(code))) u.err(n, L('컬러 코드는 12 · 135 처럼 서명 번호(1 ~ 7)를 2 ~ 5 개 이어 적어 주세요', 'Write the color code as 2 to 5 signature numbers (1 to 7) in a row, like 12 or 135'));
+      const cc = parseInt(String(code), 8) || 0;
+      const v = pixyAsk(u, n, [0x58, cc & 255, cc >> 8], 6, [5]);
+      u.c.op('MULF', v[5], 128 / 91, v[5]);
+      u.c.op('MATH.ROUND', v[5], v[5]);
+      outs(u, n, [['Count', v[0]], ...BOX.map((k, i): [string, Arg] => [k, v[i + 1]]), ['Angle', v[5]]]);
+    },
+  },
+  Pixy2SignatureCompare: camCompare((u, n) => {
+    const v = pixyAsk(u, n, [pixySigCmd(u, n)], 5);
+    outs(u, n, [['Count', v[0]], ['X', v[1]]]);
+    return seen(u, n, v[0]);
+  }),
+  Pixy2Lamp: {
+    emit(u, n) {
+      pixyAsk(u, n, [0x62, u.inB(n, 'Lamp')], 1);
+    },
+  },
+  OpenMVBlob: {
+    emit(u, n) {
+      const v = omvRead(u, n, 0, 5);
+      outs(u, n, [['Count', v[0]], ...BOX.map((k, i): [string, Arg] => [k, v[i + 1]])]);
+    },
+  },
+  OpenMVLine: {
+    emit(u, n) {
+      const v = omvRead(u, n, 1, 3);
+      const f = u.outIf(n, 'Found', 'B');
+      if (f) u.c.op('CP_GTF', v[0], 0, f);
+      outs(u, n, [['Angle', v[1]], ['Offset', v[2]]]);
+    },
+  },
+  OpenMVTag: {
+    emit(u, n) {
+      const v = omvRead(u, n, 2, 4);
+      outs(u, n, [['Number', v[0]], ['X', v[1]], ['Y', v[2]], ['Angle', v[3]]]);
+    },
+  },
+  OpenMVRead: {
+    emit(u, n) {
+      const v = omvRead(u, n, 3, 8);
+      outs(u, n, v.map((x, i): [string, Arg] => ['Value ' + (i + 1), x]));
+    },
+  },
+  OpenMVBlobCompare: camCompare((u, n) => {
+    const v = omvRead(u, n, 0, 5);
+    outs(u, n, [['Count', v[0]], ['X', v[1]]]);
+    return seen(u, n, v[0]);
+  }),
+  OpenMVLineCompare: camCompare((u, n) => {
+    const v = omvRead(u, n, 1, 3);
+    outs(u, n, [['Angle', v[1]], ['Offset', v[2]]]);
+    return seen(u, n, v[0]);
+  }),
+  OpenMVTagCompare: camCompare((u, n) => {
+    const v = omvRead(u, n, 2, 4);
+    outs(u, n, [['X', v[1]]]);
+    const o = u.out(n, 'Result', 'B');
+    u.c.op('CP_EQF', v[0], u.inF(n, 'Number'), o);
+    return o;
+  }),
+};
+
 /** 측정 블록(값 하나) */
 function measure(mode: number, outName: string, scale = 1): Emitter {
   const value = (u: Unit, n: BlockNode): Var => {
@@ -1037,6 +1175,7 @@ function fileClose(u: Unit, n: BlockNode): FileRef {
 const HW_BT = 2;
 
 export const BLOCKS: Record<string, Emitter> = {
+  ...CAMERA_EMITTERS,
   StartBlockTest: { emit() {} },
 
   // 모터

@@ -633,6 +633,19 @@ export class Compiler {
     return this.fileCur;
   }
 
+  private iicArrs = new Map<string, { w: Var; r: Var }>();
+  /** I2C(Pixy2) 쓰기 · 읽기 배열 — 포트마다 */
+  iic(key: string): { w: Var; r: Var } {
+    let a = this.iicArrs.get(key);
+    if (!a) {
+      a = { w: this.G.alloc('a'), r: this.G.alloc('a') };
+      this.init.op('ARRAY.CREATE8', 4, a.w);
+      this.init.op('ARRAY.CREATE8', 6, a.r);
+      this.iicArrs.set(key, a);
+    }
+    return a;
+  }
+
   /** 배열 상수 — 프로그램 시작 때 값을 넣은 배열 */
   constArray(vt: VT, nums: number[]): Var {
     const v = this.G.alloc('a');

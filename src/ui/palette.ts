@@ -60,7 +60,7 @@ export function paletteItems(): PaletteItem[] {
 }
 
 const FLOW_KO: Record<string, string> = { Wait: L('기다리기', 'Wait'), LoopCondition: L('반복', 'Loop'), CaseSelector: L('스위치', 'Switch') };
-const ORDER: Family[] = ['Action', 'FlowControl', 'Sensor', 'DataOperations', 'Advanced'];
+const ORDER: Family[] = ['Action', 'FlowControl', 'Sensor', 'DataOperations', 'Advanced', 'Camera'];
 
 /** 팔레트 창 — 닫으면 null 로 끝 */
 export function openPalette(title: string, onPick: (t: NewThing) => void): void {
@@ -146,6 +146,7 @@ export const TABS: { fam: Family; name: string }[] = [
   { fam: 'Sensor', name: L('센서', 'Sensor') },
   { fam: 'DataOperations', name: L('데이터', 'Data') },
   { fam: 'Advanced', name: L('고급', 'Advanced') },
+  { fam: 'Camera', name: L('카메라', 'Camera') },
   { fam: 'MyBlock', name: L('내 블록', 'My Blocks') },
 ];
 
@@ -184,7 +185,7 @@ export function tilesOf(fam: Family): PaletteTile[] {
 
 /** 타일 그림 색 — 무리 색의 진한 쪽(회색 타일 위) */
 const TILE_INK: Record<Family, string> = {
-  Action: '#2b7d33', FlowControl: '#c2730c', Sensor: '#9a7f00', DataOperations: '#b32b25', Advanced: '#1d4f87', MyBlock: '#1f8bb0', Unknown: '#6b7280',
+  Action: '#2b7d33', FlowControl: '#c2730c', Sensor: '#9a7f00', DataOperations: '#b32b25', Advanced: '#1d4f87', Camera: '#6d28d9', MyBlock: '#1f8bb0', Unknown: '#6b7280',
 };
 
 export interface PaletteBarOptions {
@@ -225,6 +226,9 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
       }
       return;
     }
+    if (cur === 'Camera')
+      row.append(h('p', { class: 'pb-note' }, L('Pixy2 · OpenMV 카메라 블록 — 이 웹앱에만 있어요. 넣은 프로그램은 EV3 Lab 에서 열리지 않아요. ', 'Pixy2 and OpenMV camera blocks exist only in this web app; EV3 Lab cannot open a program that uses them. '),
+        h('a', { href: import.meta.env.BASE_URL + 'cameras/' + (L('', 'en') ? '?lang=en' : ''), target: '_blank', rel: 'noopener' }, L('연결 안내', 'Setup guide'))));
     for (const tile of tilesOf(cur)) {
       const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: L(`${tile.name} — 누르면 마우스를 따라와요, 캔버스를 누르면 그 자리에 놓여요(끌어 놓아도 돼요)`, `${tile.name} — click to pick up, then click the canvas to place it (or drag and drop)`) }) as HTMLButtonElement;
       t.innerHTML = iconSvg(tile.group, TILE_INK[cur], 30);
@@ -240,7 +244,7 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
   };
   for (const tb of TABS) {
     const b = h('button', { type: 'button', class: 'pb-tab', role: 'tab', 'data-fam': tb.fam, style: `--fc:${FAMILY_COLOR[tb.fam]}`, title: tb.name }) as HTMLButtonElement;
-    b.innerHTML = iconSvg(tb.fam === 'Action' ? 'Motor' : tb.fam === 'FlowControl' ? 'LoopCondition' : tb.fam === 'Sensor' ? 'TouchSensor' : tb.fam === 'DataOperations' ? 'Math' : tb.fam === 'Advanced' ? 'FileAccess' : 'MyBlock', tb.fam === 'Sensor' ? '#3f3500' : '#fff', 18);
+    b.innerHTML = iconSvg(tb.fam === 'Action' ? 'Motor' : tb.fam === 'FlowControl' ? 'LoopCondition' : tb.fam === 'Sensor' ? 'TouchSensor' : tb.fam === 'DataOperations' ? 'Math' : tb.fam === 'Advanced' ? 'FileAccess' : tb.fam === 'Camera' ? 'Pixy2Camera' : 'MyBlock', tb.fam === 'Sensor' ? '#3f3500' : '#fff', 18);
     b.append(h('span', {}, tb.name));
     b.addEventListener('click', () => {
       cur = tb.fam;

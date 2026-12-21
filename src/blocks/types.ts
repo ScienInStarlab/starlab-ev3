@@ -1,5 +1,5 @@
 // 블록 정의 타입 — std.gen.ts(사실 정보) + ko.ts(우리 말) 를 registry.ts 가 합친다.
-export type Family = 'Action' | 'FlowControl' | 'Sensor' | 'DataOperations' | 'Advanced' | 'MyBlock' | 'Unknown';
+export type Family = 'Action' | 'FlowControl' | 'Sensor' | 'DataOperations' | 'Advanced' | 'Camera' | 'MyBlock' | 'Unknown';
 
 export interface StdParamDef {
   name: string;
