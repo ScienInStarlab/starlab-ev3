@@ -191,6 +191,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   const name = h('input', { class: 'input input-sm py-name', value: first.name, 'aria-label': L('프로그램 이름', 'Program name'), title: L('프로그램 이름 — 브릭에는 영어 · 숫자로 보여요', 'Program name — use English letters and numbers for the brick'), maxlength: '32', spellcheck: 'false' });
   const runBtn = btn(L('▶ 다운로드 후 실행', '▶ Download and run'), L('컴파일해서 브릭에 보내고 바로 실행해요 — 브릭이 없으면 가상 브릭에서 (Ctrl/⌘ + Enter)', 'Compile, send to the brick and run — on a virtual brick if none is connected (Ctrl/⌘ + Enter)'), 'btn-run', () => void go(true));
   const dlBtn = btn(L('⬇ 다운로드', '⬇ Download'), L('컴파일해서 브릭에 보내기만 해요', 'Compile and send to the brick only'), 'btn-ghost btn-dl', () => void go(false));
+  const simBtn = btn(L('🖥 가상 브릭에서 실행', '🖥 Run on virtual brick'), L('브릭 연결은 그대로 두고 이 화면의 가상 브릭에서 돌려요', 'Keep the brick connected and run on the virtual brick on this screen'), 'btn-ghost btn-sim', () => void go(true, true));
   const stopBtn = btn(L('■ 멈춤', '■ Stop'), L('프로그램 멈춤', 'Stop the program'), 'btn-ghost btn-stop', () => void stop());
   const status = h('span', { class: 'run-status', role: 'status' });
   const say = (t: string, kind = '') => {
@@ -206,7 +207,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
       btn(L('열기', 'Open'), L('.py 파일 열기', 'Open a .py file'), 'btn-ghost', pick),
       btn(L('저장', 'Save'), L('.py 파일로 저장 (Ctrl/⌘ + S)', 'Save as a .py file (Ctrl/⌘ + S)'), 'btn-ghost', () => void saveFile()),
     ),
-    h('div', { class: 'runbar' }, dlBtn, runBtn, stopBtn, status),
+    h('div', { class: 'runbar' }, dlBtn, runBtn, simBtn, stopBtn, status),
   );
 
   // ── 오른쪽: 안내서 / 실행 ──
@@ -420,7 +421,8 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
 
   // ── 실행 ──
   function refresh() {
-    runBtn.disabled = dlBtn.disabled = busy;
+    runBtn.disabled = dlBtn.disabled = simBtn.disabled = busy;
+    simBtn.hidden = !brick(); // 브릭이 없으면 ▶ 다운로드 후 실행이 곧 가상 브릭
     stopBtn.disabled = !brick() && !vb?.isRunning;
   }
   function stopPoll() {
@@ -458,7 +460,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
       o.support?.serial !== false || isMac() ? btn(L('블루투스로 연결', 'Connect via Bluetooth'), '', 'btn-ghost', () => void real('bt')) : null,
     );
   }
-  async function go(run: boolean) {
+  async function go(run: boolean, sim = false) {
     if (busy) return;
     let res = check(text());
     let md: Resolved = { files: new Map(), missing: [] };
@@ -488,11 +490,11 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
     ].sort((a, b) => a.line - b.line);
     const warns = notes.length ? h('div', {},
       h('ul', { class: 'errs warn-list' }, ...notes.map((w) => h('li', {}, L(`${w.line}줄 `, `Line ${w.line} `) + w.text))),
-      md.missing.length ? h('div', { class: 'py-import' }, importButton(() => void go(run), 'btn btn-sm btn-ghost'), importGuide()) : null) : null;
+      md.missing.length ? h('div', { class: 'py-import' }, importButton(() => void go(run, sim), 'btn btn-sm btn-ghost'), importGuide()) : null) : null;
     vb?.stop();
     vb = null;
     tab('run');
-    const b = brick();
+    const b = sim ? null : brick();
     if (!b) {
       if (run) virtual(res, warns, md.files);
       else {
@@ -536,7 +538,12 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
       },
     });
     vb = v;
-    put(runBox, h('h3', {}, L('가상 브릭', 'Virtual brick')), h('p', { class: 'muted' }, L('EV3 가 연결되지 않아 가상 브릭에서 돌려요. 센서 값은 아래에서 바꿔요.', 'No EV3 is connected, so it runs on a virtual brick. Change sensor values below.')), warns, v.el, connectRow());
+    const on = !!brick();
+    put(runBox, h('h3', {}, L('가상 브릭', 'Virtual brick')),
+      h('p', { class: 'muted' }, on
+        ? L('브릭은 연결된 채로 두고 가상 브릭에서 돌려요. 센서 값은 아래에서 바꿔요.', 'The brick stays connected; this runs on the virtual brick. Change sensor values below.')
+        : L('EV3 가 연결되지 않아 가상 브릭에서 돌려요. 센서 값은 아래에서 바꿔요.', 'No EV3 is connected, so it runs on a virtual brick. Change sensor values below.')),
+      warns, v.el, on ? null : connectRow());
     v.start();
     say(L('가상 브릭에서 실행 중', 'Running on the virtual brick'), 'ok');
   }
