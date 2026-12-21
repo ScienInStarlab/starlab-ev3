@@ -20,6 +20,8 @@ import showEn from './samples/robot_show.en.py?raw';
 import showKo from './samples/robot_show.ko.py?raw';
 import pixyEn from './samples/pixy_chase.en.py?raw';
 import pixyKo from './samples/pixy_chase.ko.py?raw';
+import matEn from './samples/mat_line.en.py?raw';
+import matKo from './samples/mat_line.ko.py?raw';
 
 export interface Sample {
   /** 열었을 때 프로그램 이름 */
@@ -67,6 +69,19 @@ export const SAMPLES: Sample[] = [
     ],
     uses: [L('버튼', 'buttons'), L('조건', 'if'), 'while', L('바퀴 로봇', 'DriveBase')],
     src: L(remoteKo, remoteEn),
+  },
+  {
+    file: 'mat_line',
+    name: L('매트에서 선 따라가기', 'Follow the line on the mat'),
+    level: 1,
+    text: L('가상 매트 위의 로봇이 검은 선을 따라 한 바퀴 돌고 빨간 칸에서 멈춰요. EV3 없이 해 볼 수 있어요.', 'A robot on the virtual mat goes once around the black line and stops on the red square. No EV3 needed.'),
+    steps: [
+      L('위의 🤖 매트에서 실행 을 누르세요. 오른쪽 아래에 매트가 열리고 로봇이 움직여요.', 'Click 🤖 Run on the mat above. The mat opens on the right and the robot moves.'),
+      L('GAIN 을 1 이나 6 으로 바꿔 다시 실행해 보세요. 지나간 길(주황 선)이 어떻게 달라지나요?', 'Change GAIN to 1 or 6 and run again. How does the path (orange line) change?'),
+      L('매트의 📂 모형 넣기 로 BrickLink Studio 에서 만든 내 로봇(.io)을 넣을 수 있어요.', 'Use 📂 Load a model on the mat to bring in your own BrickLink Studio robot (.io).'),
+    ],
+    uses: [L('가상 매트', 'virtual mat'), L('컬러', 'color sensor'), L('바퀴 로봇', 'DriveBase'), 'while'],
+    src: L(matKo, matEn),
   },
   {
     file: 'gate',

@@ -11,7 +11,7 @@ import { h } from './dom';
 import { connFailBox, NOT_PICKED_RE } from './conn-fail';
 import { L } from '../i18n';
 import { isMac } from '../transport/helper';
-import { VirtualBrick } from '../sim/virtual-brick';
+import { VirtualBrick, openWorldNext } from '../sim/virtual-brick';
 
 export interface RunPanelOptions {
   proj: Ev3Project;
@@ -46,7 +46,8 @@ export function runPanel(o: RunPanelOptions): RunPanel {
   const simBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-sim', title: L('브릭 연결은 그대로 두고 이 화면의 가상 브릭에서 돌려요', 'Keep the brick connected and run on the virtual brick on this screen'), hidden: true }, L('🖥 가상 브릭에서 실행', '🖥 Run on virtual brick'));
   const stopBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-stop', title: L('브릭 프로그램 멈춤', 'Stop the brick program'), disabled: true }, L('■ 멈춤', '■ Stop'));
   const status = h('span', { class: 'run-status', role: 'status' });
-  const el = h('div', { class: 'runbar' }, dlBtn, runBtn, simBtn, stopBtn, status);
+  const matBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-sim', title: L('가상 브릭에서 돌리고 3D 로봇 · 매트를 바로 열어요', 'Run on the virtual brick and open the 3D robot and mat') }, L('🤖 매트에서 실행', '🤖 Run on the mat'));
+  const el = h('div', { class: 'runbar' }, dlBtn, runBtn, matBtn, simBtn, stopBtn, status);
   let busy = false;
   let poll: number | undefined;
   let gen = 0;
@@ -61,7 +62,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
   function refresh() {
     const e = o.current();
     const can = !!e?.program && !e.myBlock;
-    runBtn.disabled = dlBtn.disabled = simBtn.disabled = busy || !can;
+    runBtn.disabled = dlBtn.disabled = simBtn.disabled = matBtn.disabled = busy || !can;
     simBtn.hidden = !brick(); // 브릭이 없으면 ▶ 다운로드 후 실행이 곧 가상 브릭
     runBtn.title = e?.myBlock ? L('내 블록은 프로그램 안에서 실행돼요', 'My Blocks run inside a program') : RUN_TIP;
     dlBtn.title = e?.myBlock ? L('내 블록은 그것을 쓰는 프로그램과 함께 보내져요', 'My Blocks are sent along with the programs that use them') : DL_TIP;
@@ -111,6 +112,10 @@ export function runPanel(o: RunPanelOptions): RunPanel {
 
   runBtn.addEventListener('click', () => go(true));
   simBtn.addEventListener('click', () => go(true, undefined, true));
+  matBtn.addEventListener('click', () => {
+    openWorldNext();
+    go(true, undefined, true);
+  });
   dlBtn.addEventListener('click', () => go(false));
 
   /** run = 다운로드 후 실행, 아니면 다운로드만 · onlyStart = 그 시작 블록 줄만 · sim = 브릭이 있어도 가상 브릭에서 */
