@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EV3 카메라 연결 안내 · Camera setup — STARLAB EV3</title>
+<style>
+  body { font: 16px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; color: #111827; max-width: 820px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 34px 0 8px; padding-top: 14px; border-top: 1px solid #e5e7eb; }
+  h3 { font-size: 16px; margin: 20px 0 6px; }
+  .muted { color: #6b7280; }
+  .warn { background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px 14px; }
+  table { border-collapse: collapse; margin: 8px 0; }
+  td, th { border: 1px solid #d1d5db; padding: 6px 10px; text-align: left; }
+  th { background: #f3f4f6; }
+  pre { background: #1f2937; color: #f9fafb; padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-size: 14px; }
+  code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; }
+  pre code { background: none; padding: 0; }
+  .btn { display: inline-block; background: #2563eb; color: #fff; text-decoration: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; }
+  .lang { float: right; font-size: 14px; }
+  [data-en] { display: none; }
+  html.en [data-ko] { display: none; }
+  html.en [data-en] { display: revert; }
+</style>
+<script>if (/lang=en/.test(location.search)) document.documentElement.classList.add('en'), document.documentElement.lang = 'en';</script>
+</head>
+<body>
+<a class="lang" href="?lang=en" data-ko>English</a><a class="lang" href="?" data-en>한국어</a>
+
+<div data-ko>
+<h1>📷 EV3 카메라 연결 안내</h1>
+<p class="muted">Pixy2 · OpenMV 카메라를 EV3 에 꽂아 웹앱 파이썬으로 읽어요. EV3 브릭 펌웨어는 바꾸지 않아요.</p>
+<p class="warn">처음 내놓은 시험판이에요. 실제 기기에서 안 되면 <a href="mailto:scien@star-lab.co.kr">scien@star-lab.co.kr</a> 로 알려 주세요.</p>
+
+<h2>Pixy2 (레고판)</h2>
+<ol>
+  <li>레고판 Pixy2 에 함께 온 EV3 케이블로 Pixy2 와 EV3 센서 포트(1 ~ 4)를 이어요.</li>
+  <li>PixyMon 에서 <b>Configure › Interface › Data out port</b> 가 <b>LEGO I2C</b> 인지 봐요(레고판은 처음부터 그래요).</li>
+  <li>찾을 색을 서명 1 ~ 7 로 가르쳐요 — PixyMon <b>Action › Set signature 1…</b> 로 화면에서 물체를 끌어 고르거나, Pixy2 의 버튼을 길게 눌러 가르쳐요.</li>
+  <li>파이썬에서 읽어요:</li>
+</ol>
+<pre><code>from pybricks.iodevices import Pixy2
+from pybricks.parameters import Port
+
+pixy = Pixy2(Port.S1)
+count, x, y, w, h = pixy.signature(1)   # 서명 1 물체 — 개수가 0 이면 안 보임
+sig, x, y, w, h = pixy.largest()        # 가장 큰 물체(아무 서명)
+pixy.lamp(True)                         # 아래쪽 조명 켜기</code></pre>
+<p>x · y 는 0 ~ 255(왼쪽 위가 0)예요. 컬러 코드는 <code>pixy.color_code(12)</code> 처럼 서명 번호를 이어 적어요.</p>
+
+<h2>OpenMV (H7 · H7 Plus · RT1062 …)</h2>
+<p>OpenMV 에 우리 프로그램을 넣으면 EV3 가 보통 EV3 센서처럼 알아봐요.</p>
+<p><a class="btn" href="ev3_openmv.py" download>⬇ ev3_openmv.py 받기</a></p>
+<ol>
+  <li><a href="https://openmv.io/pages/download">OpenMV IDE</a> 를 깔고 카메라를 USB 로 이어요.</li>
+  <li><code>ev3_openmv.py</code> 를 열고 맨 위 <code>COLOR</code> 에 찾을 색을 넣어요(<b>Tools › Machine Vision › Threshold Editor</b> 로 고름).</li>
+  <li><b>Tools › Save open script to OpenMV Cam (as main.py)</b> — 이제 전원을 켤 때마다 저절로 돌아요.</li>
+  <li>아래처럼 선을 이어요. 빨간 불 = EV3 와 인사하는 중, 초록 불 = 이어짐.</li>
+</ol>
+<table>
+  <tr><th>EV3 센서 포트</th><th>OpenMV</th></tr>
+  <tr><td>5번 핀 (브릭 → 센서)</td><td>P5 (UART3 RX)</td></tr>
+  <tr><td>6번 핀 (센서 → 브릭)</td><td>P4 (UART3 TX)</td></tr>
+  <tr><td>3번 핀 (GND)</td><td>GND</td></tr>
+  <tr><td>1 · 2 · 4번 핀</td><td>잇지 않음</td></tr>
+</table>
+<p class="warn">⚠ EV3 1번 핀에는 9V 가 나올 수 있어요 — 절대 OpenMV 에 잇지 마세요. 두 쪽 모두 3.3V 신호예요. OpenMV 전원은 USB 보조배터리처럼 따로 넣으세요. EV3 케이블을 잘라 쓰거나 EV3 센서용 브레이크아웃 보드를 쓰면 편해요. 잇기 전에 핀 번호를 테스터로 꼭 확인하세요.</p>
+<pre><code>from pybricks.iodevices import OpenMV
+from pybricks.parameters import Port
+
+cam = OpenMV(Port.S2)
+count, x, y, w, h = cam.blob()       # COLOR 물체 — 320 × 240
+found, angle, offset = cam.line()    # 바닥의 검은 선
+number, x, y, angle = cam.tag()      # AprilTag(tag36h11), 없으면 −1
+values = cam.read()                  # my_values( ) 에서 정한 8개</code></pre>
+<p>모드를 바꾸면(예: blob 다음 line) 카메라가 그 일을 하기까지 잠깐 걸려요. 한 프로그램에서는 한 가지를 주로 쓰는 게 좋아요.</p>
+<p class="muted">EV3 UART 센서 약속은 LEGO 가 공개한 EV3 펌웨어 소스의 설명을 따라 새로 짰어요.</p>
+
+<h2>가상 브릭</h2>
+<p>EV3 없이도 가상 브릭의 센서 칸에서 <b>Pixy2</b> · <b>OpenMV</b> 를 고르고, 작은 카메라 화면에서 물체를 끌어 옮기며 시험할 수 있어요.</p>
+</div>
+
+<div data-en>
+<h1>📷 EV3 camera setup</h1>
+<p class="muted">Plug a Pixy2 or OpenMV camera into the EV3 and read it from Python in the web app. The EV3 brick firmware stays as it is.</p>
+<p class="warn">This is a first test release. If it does not work on your hardware, please tell us at <a href="mailto:scien@star-lab.co.kr">scien@star-lab.co.kr</a>.</p>
+
+<h2>Pixy2 (LEGO version)</h2>
+<ol>
+  <li>Connect the Pixy2 to an EV3 sensor port (1 to 4) with the EV3 cable that came with the LEGO version.</li>
+  <li>In PixyMon, check that <b>Configure › Interface › Data out port</b> is <b>LEGO I2C</b> (the LEGO version ships that way).</li>
+  <li>Teach the colors as signatures 1 to 7: use <b>Action › Set signature 1…</b> in PixyMon and drag over the object, or hold the button on the Pixy2.</li>
+  <li>Read it from Python:</li>
+</ol>
+<pre><code>from pybricks.iodevices import Pixy2
+from pybricks.parameters import Port
+
+pixy = Pixy2(Port.S1)
+count, x, y, w, h = pixy.signature(1)   # signature 1; a count of 0 means not seen
+sig, x, y, w, h = pixy.largest()        # the biggest object of any signature
+pixy.lamp(True)                         # turn the lamp on</code></pre>
+<p>x and y run 0 to 255 from the top left. For a color code, write the signature numbers in a row: <code>pixy.color_code(12)</code>.</p>
+
+<h2>OpenMV (H7, H7 Plus, RT1062 …)</h2>
+<p>Put our program on the OpenMV and the EV3 sees it as an ordinary EV3 sensor.</p>
+<p><a class="btn" href="ev3_openmv.py" download>⬇ Download ev3_openmv.py</a></p>
+<ol>
+  <li>Install the <a href="https://openmv.io/pages/download">OpenMV IDE</a> and connect the camera over USB.</li>
+  <li>Open <code>ev3_openmv.py</code> and set the color to find in <code>COLOR</code> at the top (pick it with <b>Tools › Machine Vision › Threshold Editor</b>).</li>
+  <li><b>Tools › Save open script to OpenMV Cam (as main.py)</b>. It now runs whenever the camera powers up.</li>
+  <li>Wire it as below. Red light = greeting the EV3, green light = connected.</li>
+</ol>
+<table>
+  <tr><th>EV3 sensor port</th><th>OpenMV</th></tr>
+  <tr><td>Pin 5 (brick → sensor)</td><td>P5 (UART3 RX)</td></tr>
+  <tr><td>Pin 6 (sensor → brick)</td><td>P4 (UART3 TX)</td></tr>
+  <tr><td>Pin 3 (GND)</td><td>GND</td></tr>
+  <tr><td>Pins 1, 2, 4</td><td>Not connected</td></tr>
+</table>
+<p class="warn">⚠ EV3 pin 1 can carry 9 V. Never connect it to the OpenMV. Both sides use 3.3 V signals. Power the OpenMV separately, for example from a USB power bank. A cut EV3 cable or an EV3 sensor breakout board makes wiring easier. Check the pin numbers with a meter before you connect.</p>
+<pre><code>from pybricks.iodevices import OpenMV
+from pybricks.parameters import Port
+
+cam = OpenMV(Port.S2)
+count, x, y, w, h = cam.blob()       # COLOR blob, 320 × 240
+found, angle, offset = cam.line()    # dark line on the floor
+number, x, y, angle = cam.tag()      # AprilTag (tag36h11), -1 if none
+values = cam.read()                  # the 8 values from my_values( )</code></pre>
+<p>Switching modes (for example from blob to line) takes the camera a moment. A program works best when it mostly uses one of them.</p>
+<p class="muted">The EV3 UART sensor protocol was written from scratch following the notes in LEGO's published EV3 firmware source.</p>
+
+<h2>Virtual brick</h2>
+<p>Without an EV3, choose <b>Pixy2</b> or <b>OpenMV</b> in a sensor slot of the virtual brick and drag the object around the small camera view.</p>
+</div>
+</body>
+</html>

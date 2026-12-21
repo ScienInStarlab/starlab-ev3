@@ -11,6 +11,8 @@ export const API: Record<string, [string, Ret]> = {
   UltrasonicSensor: ['port,brick=', 'special'],
   InfraredSensor: ['port,brick=', 'special'],
   GyroSensor: ['port,positive_direction=,brick=', 'special'],
+  Pixy2: ['port,brick=', 'special'],
+  OpenMV: ['port,brick=', 'special'],
   DriveBase: ['left_motor,right_motor,wheel_diameter,axle_track', 'special'],
   StopWatch: ['', 'special'],
 
@@ -56,6 +58,16 @@ export const API: Record<string, [string, Ret]> = {
   'GyroSensor.angle': ['', 'int'],
   'GyroSensor.speed': ['', 'int'],
   'GyroSensor.reset_angle': ['angle=', 'none'],
+
+  // 카메라 — Pixy2(레고판, I2C) · OpenMV(EV3 센서처럼 말하는 프로그램을 넣어 UART)
+  'Pixy2.largest': ['', 'special'],
+  'Pixy2.signature': ['number', 'special'],
+  'Pixy2.color_code': ['code', 'special'],
+  'Pixy2.lamp': ['on', 'none'],
+  'OpenMV.blob': ['', 'special'],
+  'OpenMV.line': ['', 'special'],
+  'OpenMV.tag': ['', 'special'],
+  'OpenMV.read': ['', 'special'],
 
   'Buttons.pressed': ['', 'buttons'],
   'Screen.print': ['*', 'none'],
@@ -221,6 +233,7 @@ export const MODULES: Record<string, Record<string, string>> = {
     InfraredSensor: 'InfraredSensor',
     GyroSensor: 'GyroSensor',
   },
+  'pybricks.iodevices': { Pixy2: 'Pixy2', OpenMV: 'OpenMV' },
   'pybricks.parameters': { Port: 'Port', Stop: 'Stop', Direction: 'Direction', Button: 'Button', Color: 'Color' },
   'pybricks.tools': { wait: 'tools.wait', StopWatch: 'StopWatch', DataLog: 'DataLog' },
   'pybricks.robotics': { DriveBase: 'DriveBase' },

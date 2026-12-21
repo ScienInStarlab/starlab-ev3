@@ -24,7 +24,7 @@ import { API, BUILTINS, ENUMS, MEDIA, MODULES } from './api';
 import { askAiDialog, type AskMode } from './ask-ai';
 import { compilePython, type PyProblem, type PyResult } from './compile';
 import { explain } from './explain';
-import { GUIDE, type GuideItem, insertItem, itemFor, searchGuide } from './guide';
+import { CAMERA_HELP, GUIDE, type GuideItem, insertItem, itemFor, searchGuide } from './guide';
 import { findMedia, resolveMedia, type Resolved } from './media';
 import { type Sample, SAMPLES } from './samples';
 import './python.css';
@@ -271,7 +271,11 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
         list.scrollTop = 0;
       } }, g.name)));
     const gs = found.filter((g) => !group || g.id === group);
-    put(list, ...gs.flatMap((g) => [h('h3', {}, g.name), ...g.items.map(card)]));
+    put(list, ...gs.flatMap((g) => [
+      h('h3', {}, g.name),
+      g.id === 'camera' ? h('p', {}, h('a', { href: import.meta.env.BASE_URL + CAMERA_HELP + (L('', 'en') ? '?lang=en' : ''), target: '_blank', rel: 'noopener' }, L('📷 카메라 연결 안내 — 선 잇기 · OpenMV 프로그램 받기', '📷 Camera setup — wiring and the OpenMV program'))) : null,
+      ...g.items.map(card),
+    ]));
     if (!gs.length)
       put(list, h('p', { class: 'muted' }, L('찾는 말이 없어요. 짧은 말로 다시 찾아보세요.', 'Nothing found. Try a shorter word.')),
         found.length ? btn(L('모든 묶음에서 찾기', 'Search all groups'), '', 'btn-ghost', () => {

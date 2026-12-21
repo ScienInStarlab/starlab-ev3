@@ -31,11 +31,19 @@ describe('API 안내서', () => {
     let src = '';
     for (const g of GUIDE)
       for (const i of g.items) {
-        if (i.needs?.some((x) => x.includes('InfraredSensor'))) continue; // 센서 다섯은 포트가 모자람
+        if (i.needs?.some((x) => /InfraredSensor|Pixy2|OpenMV/.test(x))) continue; // 센서 다섯은 포트가 모자람
         src = insertItem(src, src.length, i).src;
         expect([i.sig, compilePython(src).errors]).toEqual([i.sig, []]);
       }
     expect(src.match(/EV3Brick\(\)/g)!.length).toBe(1);
+  });
+  it('카메라 예시도 컴파일됨', () => {
+    let src = '';
+    for (const i of GUIDE.find((g) => g.id === 'camera')!.items) {
+      src = insertItem(src, src.length, i).src;
+      expect([i.sig, compilePython(src).errors]).toEqual([i.sig, []]);
+    }
+    expect(src).toContain('from pybricks.iodevices import Pixy2, OpenMV');
   });
   it('커서 줄의 들여쓰기에 맞추고 같은 모듈 import 에 이름을 더함', () => {
     const turn = GUIDE.flatMap((g) => g.items).find((i) => i.sig.startsWith('motor.run_time'))!;
