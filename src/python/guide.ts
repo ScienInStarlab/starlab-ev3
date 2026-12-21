@@ -32,6 +32,10 @@ const C = 'color = ColorSensor(Port.S3)';
 const U = 'ultra = UltrasonicSensor(Port.S4)';
 const I = 'infra = InfraredSensor(Port.S4)';
 const W = 'watch = StopWatch()';
+const PX = 'pixy = Pixy2(Port.S1)';
+const MV = 'cam = OpenMV(Port.S2)';
+/** 카메라 연결 안내 페이지 */
+export const CAMERA_HELP = 'cameras/';
 
 export const GUIDE: GuideGroup[] = [
   {
@@ -329,6 +333,92 @@ export const GUIDE: GuideGroup[] = [
         code: 'keys = infra.buttons(1)\nif Button.LEFT_UP in keys:\n    print("left up")\nif Button.BEACON in keys:\n    print("beacon")',
         needs: [I],
         tags: '리모컨 조종 적외선 버튼',
+      },
+    ],
+  },
+  {
+    id: 'camera',
+    name: L('카메라', 'Cameras'),
+    items: [
+      {
+        sig: 'Pixy2(port)',
+        keys: ['Pixy2'],
+        text: L('Pixy2(레고판 펌웨어)를 센서 포트에 꽂아 써요. 브릭 펌웨어는 그대로예요. PixyMon 에서 색을 서명 1 ~ 7 로 가르쳐 두세요. 연결 방법은 위의 \'📷 카메라 연결 안내\'.', 'Use a Pixy2 with its LEGO firmware on a sensor port. The brick firmware stays as it is. Teach colors as signatures 1 to 7 in PixyMon first. See \'📷 Camera setup\' above.'),
+        code: 'sig, x, y, w, h = pixy.largest()\nprint(sig, x, y)',
+        needs: [PX],
+        tags: '픽시 pixy 카메라 비전 색 물체 추적',
+      },
+      {
+        sig: 'pixy.largest()',
+        keys: ['Pixy2.largest'],
+        text: L('가장 큰 물체의 (서명, x, y, 너비, 높이)예요. x · y 는 0 ~ 255(왼쪽 위가 0). 안 보이면 모두 0.', 'The biggest object as (signature, x, y, width, height). x and y run 0 to 255 from the top left. All 0 when nothing is seen.'),
+        code: 'sig, x, y, w, h = pixy.largest()\nif sig == 0:\n    print("nothing")\nelif x < 100:\n    print("left")',
+        needs: [PX],
+        tags: '픽시 가장 큰 물체',
+      },
+      {
+        sig: 'pixy.signature(number)',
+        keys: ['Pixy2.signature'],
+        text: L('그 서명(1 ~ 7) 물체의 (개수, x, y, 너비, 높이) — 가장 큰 것의 자리예요. 개수가 0 이면 안 보여요.', 'For signature 1 to 7: (count, x, y, width, height) of the biggest one. A count of 0 means it is not seen.'),
+        code: 'count, x, y, w, h = pixy.signature(1)\nif count > 0:\n    print("seen at", x)',
+        needs: [PX],
+        tags: '픽시 서명 색 찾기 따라가기',
+      },
+      {
+        sig: 'pixy.color_code(code)',
+        keys: ['Pixy2.color_code'],
+        text: L('컬러 코드(서명 두 개 이상을 붙인 스티커) 12 · 135 처럼 적어요. (개수, x, y, 너비, 높이, 각도) — 각도는 −180 ~ 180 도쯤.', 'A color code (a sticker of two or more signatures) written like 12 or 135. Gives (count, x, y, width, height, angle); the angle is about -180 to 180 degrees.'),
+        code: 'count, x, y, w, h, angle = pixy.color_code(12)\nprint(count, angle)',
+        needs: [PX],
+        tags: '픽시 컬러코드 각도 방향',
+      },
+      {
+        sig: 'pixy.lamp(on)',
+        keys: ['Pixy2.lamp'],
+        text: L('Pixy2 아래쪽 흰 조명을 켜고(True) 꺼요(False). 어두운 곳에서 색을 잘 보게 해요.', 'Turns the white lamp under the Pixy2 on (True) or off (False). Helps it see colors in the dark.'),
+        code: 'pixy.lamp(True)\nwait(1000)\npixy.lamp(False)',
+        needs: [PX],
+        tags: '픽시 조명 불빛 램프',
+      },
+      {
+        sig: 'OpenMV(port)',
+        keys: ['OpenMV'],
+        text: L('OpenMV 카메라에 우리 프로그램(ev3_openmv.py)을 넣으면 EV3 센서처럼 꽂아 써요. 화면은 320 × 240, 왼쪽 위가 0. 연결 방법은 위의 \'📷 카메라 연결 안내\'.', 'Put our program (ev3_openmv.py) on the OpenMV camera and it plugs in like an EV3 sensor. The picture is 320 × 240 with 0 at the top left. See \'📷 Camera setup\' above.'),
+        code: 'count, x, y, w, h = cam.blob()\nprint(count, x, y)',
+        needs: [MV],
+        tags: 'openmv 오픈엠브이 카메라 비전',
+      },
+      {
+        sig: 'cam.blob()',
+        keys: ['OpenMV.blob'],
+        text: L('가르쳐 둔 색의 가장 큰 물체 — (개수, x, y, 너비, 높이). 개수가 0 이면 안 보여요. 찾을 색은 OpenMV 프로그램 맨 위 COLOR 에서 바꿔요.', 'The biggest blob of the taught color: (count, x, y, width, height). A count of 0 means none is seen. Change the color in COLOR at the top of the OpenMV program.'),
+        code: 'count, x, y, w, h = cam.blob()\nif count > 0 and x < 140:\n    print("left")',
+        needs: [MV],
+        tags: 'openmv 색 물체 공 찾기',
+      },
+      {
+        sig: 'cam.line()',
+        keys: ['OpenMV.line'],
+        text: L('바닥의 검은 선 — (찾음, 각도, 위치). 각도는 −90 ~ 90(0 이 곧게 앞), 위치는 화면 가운데에서 −160 ~ 160. 찾음이 0 이면 선이 없어요.', 'The dark line on the floor: (found, angle, offset). The angle is -90 to 90 (0 points straight ahead); the offset is -160 to 160 from the middle. found is 0 when there is no line.'),
+        code: 'found, angle, offset = cam.line()\nif found:\n    print(angle, offset)',
+        needs: [MV],
+        tags: 'openmv 라인 선 따라가기 트레이싱',
+      },
+      {
+        sig: 'cam.tag()',
+        keys: ['OpenMV.tag'],
+        text: L('AprilTag(tag36h11) — (번호, x, y, 각도). 안 보이면 번호가 −1.', 'An AprilTag (tag36h11): (number, x, y, angle). The number is -1 when none is seen.'),
+        code: 'number, x, y, angle = cam.tag()\nif number == 3:\n    print("tag 3")',
+        needs: [MV],
+        tags: 'openmv 에이프릴태그 apriltag 표식 번호',
+      },
+      {
+        sig: 'cam.read()',
+        keys: ['OpenMV.read'],
+        text: L('OpenMV 프로그램의 my_values( ) 에서 내가 정한 숫자 8개(−32768 ~ 32767)를 받아요. 얼굴 · QR · 내가 만든 비전 처리 결과를 보낼 때 써요.', 'Reads the 8 numbers (-32768 to 32767) you set in my_values( ) of the OpenMV program, for faces, QR codes or your own vision code.'),
+        code: 'values = cam.read()\nprint(values[0], values[1])',
+        needs: [MV],
+        tags: 'openmv 내 값 직접',
       },
     ],
   },

@@ -18,6 +18,8 @@ import graphEn from './samples/graph.en.py?raw';
 import graphKo from './samples/graph.ko.py?raw';
 import showEn from './samples/robot_show.en.py?raw';
 import showKo from './samples/robot_show.ko.py?raw';
+import pixyEn from './samples/pixy_chase.en.py?raw';
+import pixyKo from './samples/pixy_chase.ko.py?raw';
 
 export interface Sample {
   /** 열었을 때 프로그램 이름 */
@@ -99,6 +101,18 @@ export const SAMPLES: Sample[] = [
     ],
     uses: [L('시간 재기', 'StopWatch'), L('목록', 'lists'), L('무작위', 'random'), L('버튼', 'buttons')],
     src: L(reactionKo, reactionEn),
+  },
+  {
+    file: 'pixy_chase',
+    name: L('색 물체 따라가기 (Pixy2)', 'Chase a color (Pixy2)'),
+    level: 2,
+    text: L('Pixy2 카메라가 서명 1 물체를 찾아 그쪽으로 가요. 가까워지면 멈춰요.', 'The Pixy2 camera finds signature 1 and drives toward it, stopping when it gets close.'),
+    steps: [
+      L('가상 브릭에서 1번 센서를 Pixy2 로 바꾸고 \'서명 1\' 을 고르세요.', 'On the virtual brick, set sensor 1 to Pixy2 and pick \'Signature 1\'.'),
+      L('작은 카메라 화면에서 물체를 왼쪽 · 오른쪽으로 끌면 B · C 모터가 달라져요. 크기를 키우면 멈춰요.', 'Drag the object left and right in the camera view and watch motors B and C. Make it bigger and the robot stops.'),
+    ],
+    uses: [L('카메라', 'camera'), L('바퀴 로봇', 'DriveBase'), L('조건', 'if')],
+    src: L(pixyKo, pixyEn),
   },
   {
     file: 'line_follow',

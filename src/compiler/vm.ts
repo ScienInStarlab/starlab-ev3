@@ -70,6 +70,8 @@ export class Vm {
   private nextHandle = 1;
   steps = 0;
   sensor: (port: number, mode: number) => number = () => 0;
+  /** I2C 센서(Pixy2 등) — 쓴 바이트(맨 앞은 주소) → 읽을 n 바이트(0 ~ 255) */
+  iic: (port: number, write: number[], n: number) => number[] = () => [];
   io?: VmIo;
   random: (lo: number, hi: number) => number = (lo) => lo;
   stopped = false;
@@ -572,6 +574,21 @@ export class Vm {
       for (let k = 0; k < cnt; k++) this.setFloat(f, P[5 + k], this.sensor(port, mode + k * 100));
       const layer = I(0, 'b');
       this.hw.push(layer ? { t: this.now, name: n, args: [port, mode], layer } : { t: this.now, name: n, args: [port, mode] });
+      return;
+    }
+    if (n === 'INPUT_DEVICE.SETUP') {
+      // (층, 포트, 반복, 시간, 쓸 길이, 쓸 배열, 읽을 길이, 읽을 배열) — 배열은 핸들로 받음
+      const port = I(1, 'b');
+      const wr = this.arr(I(5, 'h')).v.slice(0, I(4, 'b')).map((x) => x & 255);
+      const nr = I(6, 'b');
+      const got = this.iic(port, wr, nr);
+      const rd = this.arr(I(7, 'h'));
+      rd.v = Array.from({ length: nr }, (_, i) => {
+        const x = (got[i] ?? 0) & 255;
+        return x > 127 ? x - 256 : x;
+      });
+      const layer = I(0, 'b');
+      this.hw.push(layer ? { t: this.now, name: n, args: [port, ...wr], layer } : { t: this.now, name: n, args: [port, ...wr] });
       return;
     }
     if (n === 'UI_BUTTON.PRESSED' || n === 'UI_BUTTON.GET_BUMBED') {

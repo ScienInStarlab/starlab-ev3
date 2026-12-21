@@ -219,3 +219,60 @@ print(t.pressed(), c.reflection())`,
     expect(compilePython(HEAD + 'm = Motor(Port.A, brick=1)\nm.run(100)').sensors).toEqual(['none', 'none', 'none', 'none']);
   });
 });
+
+describe('카메라', () => {
+  const CAM = `from pybricks.iodevices import Pixy2, OpenMV
+`;
+  it('Pixy2 — I2C 로 묻고 0 ~ 255 로 읽음', () => {
+    const asked: number[][] = [];
+    const v = vm(
+      CAM +
+        `px = Pixy2(Port.S1)
+print(px.largest())
+s, x, y, w, h = px.signature(2)
+print(s, x, y, w, h)
+n = 3
+print(px.signature(n))
+print(px.color_code(12))
+px.lamp(True)`,
+      (v) => {
+        v.iic = (port, wr, n) => {
+          asked.push([port, ...wr, n]);
+          if (wr[1] === 0x50) return [2, 1, 200, 30, 40, 50];
+          if (wr[1] === 0x52) return [1, 128, 99, 10, 20];
+          if (wr[1] === 0x53) return [0, 0, 0, 0, 0];
+          if (wr[1] === 0x58) return [1, 60, 70, 8, 9, 256 - 64];
+          return [1];
+        };
+      },
+    );
+    expect(lines(v)).toEqual(['(258, 200, 30, 40, 50)', '1 128 99 10 20', '(0, 0, 0, 0, 0)', '(1, 60, 70, 8, 9, -90)']);
+    expect(asked).toEqual([
+      [0, 1, 0x50, 6],
+      [0, 1, 0x52, 5],
+      [0, 1, 0x53, 5],
+      [0, 1, 0x58, 10, 0, 6],
+      [0, 1, 0x62, 1, 1],
+    ]);
+  });
+  it('OpenMV — EV3 센서 모드로 읽음', () => {
+    const v = vm(
+      CAM +
+        `cam = OpenMV(Port.S3)
+print(cam.blob())
+print(cam.line())
+i, x, y, a = cam.tag()
+print(i, a)
+print(cam.read()[7])`,
+      (v) => {
+        v.sensor = (port, m) => (port === 2 ? (m % 100) * 10 + Math.floor(m / 100) : 0);
+      },
+    );
+    expect(lines(v)).toEqual(['(0, 1, 2, 3, 4)', '(10, 11, 12)', '20 23', '37']);
+  });
+  it('잘못 쓴 것을 알려 줌', () => {
+    expect(errs(CAM + `px = Pixy2(Port.S1)\nprint(px.signature(8))`)[0]).toContain('1 ~ 7');
+    expect(errs(CAM + `px = Pixy2(Port.S1)\nprint(px.color_code(19))`)[0]).toContain('1 ~ 7');
+    expect(errs(CAM + `px = Pixy2(Port.S1)\nc = ColorSensor(Port.S1)\nprint(c.color(), px.largest())`)[0]).toContain('S1');
+  });
+});

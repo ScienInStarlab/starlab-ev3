@@ -7,7 +7,7 @@ import { walkBlocks } from '../ev3file/program';
 import { h } from '../ui/dom';
 import { L } from '../i18n';
 
-export type SensorKind = 'none' | 'touch' | 'color' | 'ultra' | 'gyro' | 'ir';
+export type SensorKind = 'none' | 'touch' | 'color' | 'ultra' | 'gyro' | 'ir' | 'pixy' | 'openmv';
 const KIND_KO: Record<SensorKind, string> = {
   none: L('없음', 'None'),
   touch: L('터치', 'Touch'),
@@ -15,7 +15,24 @@ const KIND_KO: Record<SensorKind, string> = {
   ultra: L('초음파', 'Ultrasonic'),
   gyro: L('자이로', 'Gyro'),
   ir: L('적외선', 'Infrared'),
+  pixy: 'Pixy2',
+  openmv: 'OpenMV',
 };
+/** 카메라가 보는 것 — 위치 · 크기는 화면 비율(0 ~ 1) */
+interface Cam {
+  /** Pixy2: 0 안 보임 · 1 ~ 7 서명 / OpenMV: 0 안 보임 · 1 색 물체 보임 */
+  see: number;
+  x: number;
+  y: number;
+  size: number;
+  lamp: boolean;
+  /** AprilTag 번호(−1 없음) */
+  tag: number;
+  line: boolean;
+  angle: number;
+  offset: number;
+}
+const SIG_COLORS = ['#9ca3af', '#dc2626', '#16a34a', '#2563eb', '#facc15', '#9333ea', '#f97316', '#0891b2'];
 const COLORS = [
   { v: 0, ko: L('없음', 'No color'), c: '#d1d5db' },
   { v: 1, ko: L('검정', 'Black'), c: '#111827' },
@@ -37,6 +54,7 @@ interface Sensor {
   bumps: number;
   /** 적외선 리모컨에서 누르고 있는 버튼(펌웨어 번호) */
   remote?: number;
+  cam?: Cam;
 }
 
 interface Job {
@@ -154,6 +172,7 @@ export class VirtualBrick {
     };
     this.vm.io = io;
     this.vm.sensor = (port, mode) => this.sensorValue(port, mode);
+    this.vm.iic = (port, wr, n) => this.iicValue(port, wr, n);
     this.vm.random = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
   }
 
@@ -444,9 +463,41 @@ export class VirtualBrick {
         return mode === 1 || (mode === 3 && k === 1) ? 0 : s.v;
       case 'ir':
         return mode === 1 ? (k === 0 ? 0 : s.v) : mode === 2 ? (k === 0 ? (s.remote ?? 0) : 0) : s.v;
+      case 'openmv': {
+        // 우리 OpenMV 프로그램 — QVGA 320 × 240
+        const c = this.camOf(s);
+        const x = Math.round(c.x * 319);
+        const y = Math.round(c.y * 239);
+        const w = Math.round(c.size * 320);
+        const v = mode === 0 ? (c.see ? [1, x, y, w, w] : [0, 0, 0, 0, 0]) : mode === 1 ? (c.line ? [1, c.angle, c.offset] : [0, 0, 0]) : mode === 2 ? (c.tag >= 0 ? [c.tag, x, y, 0] : [-1, 0, 0, 0]) : [];
+        return v[k] ?? 0;
+      }
     }
     return 0;
   }
+
+  private camOf(s: Sensor): Cam {
+    return (s.cam ??= { see: 0, x: 0.5, y: 0.5, size: 0.2, lamp: false, tag: -1, line: false, angle: 0, offset: 0 });
+  }
+  /** Pixy2(레고판) I2C 응답 — 펌웨어 lego_getData() 의 꼴 */
+  private iicValue(port: number, wr: number[], n: number): number[] {
+    const s = this.sensors[port & 3];
+    if (s?.kind !== 'pixy') return [];
+    const c = this.camOf(s);
+    const cmd = wr[1];
+    const box = [Math.round(c.x * 255), Math.round(c.y * 255), Math.round(c.size * 255), Math.round(c.size * 255)];
+    const zero = new Array(n).fill(0);
+    if (cmd === 0x50) return c.see ? [c.see, 0, ...box] : zero;
+    if (cmd > 0x50 && cmd < 0x58) return c.see === cmd - 0x50 ? [1, ...box] : zero;
+    if (cmd === 0x62) {
+      c.lamp = !!wr[2];
+      this.redrawSensors?.();
+      return [1];
+    }
+    if (cmd === 0x58) return zero;
+    return [1];
+  }
+  private redrawSensors?: () => void;
 
   // ── 화면 ─────────────────────────────
 
@@ -618,6 +669,7 @@ export class VirtualBrick {
       sensorRows.textContent = '';
       this.sensors.forEach((s, i) => sensorRows.append(this.sensorRow(s, i, drawSensors)));
     };
+    this.redrawSensors = drawSensors;
     drawSensors();
 
     return h('div', { class: 'vbrick' },
@@ -627,6 +679,100 @@ export class VirtualBrick {
       sensorRows,
       this.status,
     );
+  }
+
+  /** 카메라 — 작은 화면에서 물체를 끌어 옮기고 무엇이 보이는지 고름 */
+  private camCtl(s: Sensor, redraw: () => void): HTMLElement {
+    const c = this.camOf(s);
+    const pixy = s.kind === 'pixy';
+    const cv = h('canvas', { class: 'vb-cam', width: '160', height: '120', title: L('물체를 끌어 옮겨 보세요', 'Drag the object around') });
+    const draw = () => {
+      const g = cv.getContext('2d')!;
+      g.fillStyle = '#1f2937';
+      g.fillRect(0, 0, 160, 120);
+      if (c.line && !pixy) {
+        const a = (c.angle * Math.PI) / 180;
+        const mx = 80 + (c.offset / 160) * 80;
+        g.strokeStyle = '#f9fafb';
+        g.lineWidth = 4;
+        g.beginPath();
+        g.moveTo(mx - Math.sin(a) * 70, 60 + Math.cos(a) * 70);
+        g.lineTo(mx + Math.sin(a) * 70, 60 - Math.cos(a) * 70);
+        g.stroke();
+      }
+      const r = c.size * 80;
+      if (c.see) {
+        g.fillStyle = pixy ? SIG_COLORS[c.see] : '#dc2626';
+        g.fillRect(c.x * 160 - r, c.y * 120 - r, r * 2, r * 2);
+      }
+      if (!pixy && c.tag >= 0) {
+        g.fillStyle = '#fff';
+        g.fillRect(c.x * 160 - 12, c.y * 120 - 12, 24, 24);
+        g.fillStyle = '#000';
+        g.font = 'bold 13px sans-serif';
+        g.textAlign = 'center';
+        g.fillText(String(c.tag), c.x * 160, c.y * 120 + 5);
+      }
+      if (pixy && c.lamp) {
+        g.fillStyle = '#fde68a';
+        g.beginPath();
+        g.arc(152, 8, 5, 0, 7);
+        g.fill();
+      }
+    };
+    const move = (e: PointerEvent) => {
+      const b = cv.getBoundingClientRect();
+      c.x = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width));
+      c.y = Math.max(0, Math.min(1, (e.clientY - b.top) / b.height));
+      draw();
+    };
+    cv.addEventListener('pointerdown', (e) => {
+      cv.setPointerCapture(e.pointerId);
+      move(e);
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (cv.hasPointerCapture(e.pointerId)) move(e);
+    });
+    const pick = (label: string, opts: [number, string][], now: number, set: (v: number) => void) => {
+      const el = h('select', { class: 'vb-kind', 'aria-label': label });
+      for (const [v, t] of opts) {
+        const o = h('option', { value: String(v) }, t);
+        if (v === now) o.selected = true;
+        el.append(o);
+      }
+      el.addEventListener('change', () => {
+        set(Number(el.value));
+        draw();
+      });
+      return el;
+    };
+    const range = (label: string, min: number, max: number, now: number, set: (v: number) => void) => {
+      const r = h('input', { type: 'range', min: String(min), max: String(max), value: String(now), class: 'vb-range', 'aria-label': label, title: label });
+      r.addEventListener('input', () => {
+        set(Number(r.value));
+        draw();
+      });
+      return r;
+    };
+    const size = range(L('물체 크기', 'Object size'), 2, 60, Math.round(c.size * 100), (v) => (c.size = v / 100));
+    const parts: HTMLElement[] = [];
+    if (pixy) {
+      parts.push(pick(L('보이는 서명', 'Signature seen'), [[0, L('안 보임', 'Nothing')], ...[1, 2, 3, 4, 5, 6, 7].map((n): [number, string] => [n, L(`서명 ${n}`, `Signature ${n}`)])], c.see, (v) => (c.see = v)), size);
+      parts.push(h('span', { class: 'vb-val muted' }, c.lamp ? L('조명 켜짐', 'Lamp on') : ''));
+    } else {
+      parts.push(pick(L('색 물체', 'Color blob'), [[0, L('색 물체 없음', 'No blob')], [1, L('색 물체 보임', 'Blob seen')]], c.see, (v) => (c.see = v)), size);
+      parts.push(pick('AprilTag', [[-1, L('태그 없음', 'No tag')], ...Array.from({ length: 10 }, (_, n): [number, string] => [n, L(`태그 ${n}`, `Tag ${n}`)])], c.tag, (v) => (c.tag = v)));
+      const ln = h('input', { type: 'checkbox' }) as HTMLInputElement;
+      ln.checked = c.line;
+      ln.addEventListener('change', () => {
+        c.line = ln.checked;
+        draw();
+      });
+      parts.push(h('label', { class: 'vb-val' }, ln, L(' 선', ' Line')), range(L('선 각도', 'Line angle'), -90, 90, c.angle, (v) => (c.angle = v)), range(L('선 위치', 'Line offset'), -160, 160, c.offset, (v) => (c.offset = v)));
+    }
+    draw();
+    void redraw;
+    return h('span', { class: 'vb-ctl col' }, cv, h('span', { class: 'vb-ctl' }, ...parts));
   }
 
   private sensorRow(s: Sensor, i: number, redraw: () => void): HTMLElement {
@@ -691,6 +837,7 @@ export class VirtualBrick {
       keys.addEventListener('change', () => (s.remote = Number(keys.value)));
       ctl = h('span', { class: 'vb-ctl col' }, slider(0, 100, ''), keys);
     }
+    else if (s.kind === 'pixy' || s.kind === 'openmv') ctl = this.camCtl(s, redraw);
     return h('div', { class: 'vb-sensor' }, h('b', {}, String(i + 1)), sel, ctl);
   }
 }

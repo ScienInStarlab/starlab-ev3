@@ -1037,6 +1037,18 @@ class PyCompiler {
         return { k: 'tup', ts: [INT, INT, INT] };
       case 'InfraredSensor.beacon':
         return { k: 'tup', ts: [INT, INT] };
+      case 'Pixy2.largest':
+      case 'Pixy2.signature':
+      case 'OpenMV.blob':
+        return { k: 'tup', ts: [INT, INT, INT, INT, INT] };
+      case 'Pixy2.color_code':
+        return { k: 'tup', ts: [INT, INT, INT, INT, INT, INT] };
+      case 'OpenMV.line':
+        return { k: 'tup', ts: [INT, INT, INT] };
+      case 'OpenMV.tag':
+        return { k: 'tup', ts: [INT, INT, INT, INT] };
+      case 'OpenMV.read':
+        return { k: 'tup', ts: Array.from({ length: 8 }, () => INT) };
       case 'DriveBase.state':
         return { k: 'tup', ts: [INT, INT, INT, INT] };
       case 'builtin.set':
@@ -3700,7 +3712,7 @@ class PyCompiler {
       c.op('MOVE32_32', 0, this.state(this.own(o) + 'acc', 'w'));
       c.op('MOVE8_8', 1, this.state(this.own(o) + 'on', 'b'));
     } else if (o.port !== undefined) {
-      const kinds: Record<string, SensorKind> = { TouchSensor: 'touch', ColorSensor: 'color', UltrasonicSensor: 'ultra', InfraredSensor: 'ir', GyroSensor: 'gyro' };
+      const kinds: Record<string, SensorKind> = { TouchSensor: 'touch', ColorSensor: 'color', UltrasonicSensor: 'ultra', InfraredSensor: 'ir', GyroSensor: 'gyro', Pixy2: 'pixy', OpenMV: 'openmv' };
       const i = o.port - 10;
       const k = kinds[o.c];
       // 이 브릭(층 0)은 실행 화면 · 가상 브릭이 보는 목록에, 이어 붙인 브릭은 따로 겹침만 봄
@@ -3724,6 +3736,32 @@ class PyCompiler {
     const f = this.tmp('f');
     this.c.op('INPUT_DEVICE.READY_SI', this.ly(o), o.port! - 10, 0, mode, f);
     return f;
+  }
+  /** Pixy2(레고판) — I2C 주소 1 에 명령 바이트를 쓰고 n 바이트를 읽음(펌웨어 INPUT_DEVICE SETUP). 0 ~ 255, signed 자리는 −128 ~ 127 */
+  private pixy(o: ObjInfo, out: Arg[], n: number, signed: number[] = []): Var[] {
+    const c = this.c;
+    const k = 'px' + this.pk(o);
+    const arr = (s: string, size: number): Var => {
+      let a = this.keep.get(k + s);
+      if (!a) {
+        this.keep.set(k + s, (a = this.G.alloc('a', undefined, k + s)));
+        this.init.op('ARRAY.CREATE8', size, a);
+      }
+      return a;
+    };
+    const w = arr('w', 4);
+    const r = arr('r', 6);
+    c.op('ARRAY_WRITE', w, 0, 1);
+    out.forEach((x, i) => c.op('ARRAY_WRITE', w, i + 1, x));
+    c.op('INPUT_DEVICE.SETUP', this.ly(o), o.port! - 10, 1, 0, out.length + 1, { hnd: w }, n, { hnd: r });
+    return Array.from({ length: n }, (_, i) => {
+      const b = this.tmp('b');
+      c.op('ARRAY_READ', r, i, b);
+      const x = this.tmp('w');
+      c.op('MOVE8_32', b, x);
+      if (!signed.includes(i)) c.op('AND32', x, 255, x);
+      return x;
+    });
   }
   private sis(o: ObjInfo, mode: number, n: number): Var[] {
     const vs = Array.from({ length: n }, () => this.tmp('f'));
@@ -4422,6 +4460,45 @@ class PyCompiler {
           c.op('MOVEF_F', 0, h);
           c.mark(ok);
           return this.tuple([this.round(d, 'w'), this.round(this.f('MULF', h, 3), 'w')]);
+        }
+        case 'Pixy2.largest': {
+          // 0x50 — 가장 큰 물체: 서명(2바이트) · x · y · 너비 · 높이
+          const v = this.pixy(o, [0x50], 6);
+          const sig = this.tmp('w');
+          c.op('MUL32', v[1], 256, sig);
+          c.op('ADD32', sig, v[0], sig);
+          return this.tuple([sig, v[2], v[3], v[4], v[5]]);
+        }
+        case 'Pixy2.signature': {
+          // 0x51 ~ 0x57 — 그 서명의 물체 수 · 가장 큰 것의 x · y · 너비 · 높이
+          const x = b.number!;
+          let cmd: Arg;
+          if (x.t === 'num') {
+            if (!x.int || x.v < 1 || x.v > 7) this.fail(x, L('서명 번호는 1 ~ 7 이에요', 'The signature number is 1 to 7'));
+            cmd = 0x50 + x.v;
+          } else cmd = this.as(this.f('ADDF', this.clamp(this.num(x, 'f'), 1, 7), 0x50), 'b');
+          return this.tuple(this.pixy(o, [cmd], 5));
+        }
+        case 'Pixy2.color_code': {
+          // 0x58 + 컬러 코드(2바이트) — 수 · x · y · 너비 · 높이 · 각도(바이트 × 128 / 91 = 도)
+          const x = b.code!;
+          const ok = x.t === 'num' && x.int && /^[1-7]{2,5}$/.test(String(x.v));
+          if (!ok) this.fail(x, L('컬러 코드는 12 · 135 처럼 서명 번호(1 ~ 7)를 2 ~ 5 개 이어 적어 주세요', 'Write the color code as 2 to 5 signature numbers (1 to 7) in a row, like 12 or 135'));
+          const cc = parseInt(String((x as ExprOf<'num'>).v), 8);
+          const v = this.pixy(o, [0x58, cc & 255, cc >> 8], 6, [5]);
+          v[5] = this.round(this.f('DIVF', this.f('MULF', this.as(v[5], 'f'), 128), 91), 'w') as Var;
+          return this.tuple(v);
+        }
+        case 'Pixy2.lamp':
+          this.pixy(o, [0x62, this.as(this.num(b.on!, 'w'), 'b')], 1);
+          return;
+        case 'OpenMV.blob':
+        case 'OpenMV.line':
+        case 'OpenMV.tag':
+        case 'OpenMV.read': {
+          // 우리 OpenMV 프로그램의 모드 — 0 색 물체 · 1 선 · 2 AprilTag · 3 내가 정한 값 8개
+          const [mode, n] = ({ 'OpenMV.blob': [0, 5], 'OpenMV.line': [1, 3], 'OpenMV.tag': [2, 4], 'OpenMV.read': [3, 8] } as Record<string, number[]>)[key];
+          return this.tuple(this.sis(o, mode, n).map((x) => this.round(x, 'w')));
         }
         case 'InfraredSensor.buttons': {
           const v = this.as(this.sis(o, 2, 4)[this.channel(b.channel!)], 'w');

@@ -688,3 +688,4 @@ html.in-project #app { height: 100vh; }
 .media-field canvas { image-rendering: pixelated; border: 1px solid #e5e7eb; margin-right: 6px; height: auto !important; }
 .media-lib { margin: 4px 0 10px; }
 .media-lib p { margin: 0 0 6px; }
+.vb-cam { width: 160px; height: 120px; border-radius: 6px; cursor: crosshair; touch-action: none; margin: 2px 0; }
