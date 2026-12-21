@@ -46,6 +46,8 @@ export interface PythonViewOptions {
   support?: Support;
   toast(msg: string): void;
   onBack(): void;
+  /** 뒤로 단추 글 · 설명 (블록 프로젝트에서 바꿔 왔으면 '← 블록으로') */
+  back?: { label: string; title: string };
   /** 연 파일 — 없으면 지난번에 쓰던 글 */
   file?: { name: string; src: string };
 }
@@ -202,7 +204,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   };
   const bar = h('div', { class: 'py-bar' },
     h('div', { class: 'py-file' },
-      btn(L('← 처음', '← Home'), L('첫 화면으로 — 쓰던 글은 남아 있어요', 'Back to the home screen — your code is kept'), 'btn-ghost', () => o.onBack()),
+      btn(o.back?.label ?? L('← 처음', '← Home'), o.back?.title ?? L('첫 화면으로 — 쓰던 글은 남아 있어요', 'Back to the home screen — your code is kept'), 'btn-ghost', () => o.onBack()),
       name,
       h('span', { class: 'py-ext' }, '.py'),
       btn(L('새로', 'New'), L('처음 글로 새로 시작', 'Start over with a new program'), 'btn-ghost', () => replace({ name: 'main', src: STARTER })),

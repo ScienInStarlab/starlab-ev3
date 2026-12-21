@@ -4624,6 +4624,11 @@ class PyCompiler {
         return this.wait(this.num(b.time!, 'w'));
       case 'time.sleep':
         return this.wait(this.round(this.f('MULF', this.num(b.seconds!, 'f'), 1000), 'w'));
+      case 'sys.exit':
+        // 프로그램 끝 — 모터를 멈추고 다른 줄(Thread)까지 모두 끝냄
+        for (const ly of this.motorLayers) c.op('OUTPUT_STOP', ly, 15, 0);
+        c.op('PROGRAM_STOP', -1);
+        return;
       case 'time.time': {
         const w = this.tmp('w');
         c.op('TIMER_READ', w);

@@ -51,10 +51,10 @@ function toast(msg: string) {
 }
 
 /** 파이썬 화면 — 편집기가 커서 열 때만 불러옴 */
-async function showPython(file?: { name: string; src: string }) {
+async function showPython(file?: { name: string; src: string }, back?: { go(): void; label: string; title: string }) {
   try {
     const { pythonView } = await import('./python/view');
-    show(pythonView({ support, toast, file, onBack: goHome }), true);
+    show(pythonView({ support, toast, file, onBack: back?.go ?? goHome, back }), true);
   } catch (e) {
     toast((e as Error).message || L('파이썬 화면을 열지 못했어요.', 'Could not open the Python editor.'));
   }
@@ -77,7 +77,31 @@ async function openFile(f: File) {
 }
 
 function showProject(proj: Ev3Project, start?: string) {
-  show(projectView(proj, goHome, { support, toast, start, reopen: (s) => showProject(proj, s) }), true);
+  show(projectView(proj, goHome, { support, toast, start, reopen: (s) => showProject(proj, s), toPython: (f) => void toPython(proj, f) }), true);
+}
+
+/** 블록 프로그램 → 파이썬 편집기 (뒤로 가면 그 블록 프로그램으로) */
+async function toPython(proj: Ev3Project, file: string) {
+  try {
+    const { ev3ToPython } = await import('./python/from-ev3');
+    const r = ev3ToPython(proj, file);
+    if (!r.src) return toast(r.notes[0] ?? L('바꾸지 못했어요.', 'Could not convert.'));
+    const name = proj.programs.find((p) => p.file === file)?.name ?? proj.title;
+    await showPython({ name, src: r.src }, {
+      go: () => showProject(proj, file),
+      label: L('← 블록으로', '← Blocks'),
+      title: L('블록 프로젝트로 돌아가요 — 파이썬 글도 남아 있어요', 'Back to the block project — the Python code is kept'),
+    });
+    toast(
+      r.todo
+        ? L(`파이썬으로 바꿨어요 — 블록 ${r.blocks}개 중 ${r.todo}개는 바꾸지 못해 TODO 로 남겼어요. 확인할 곳은 글 맨 아래에 있어요.`, `Converted to Python — ${r.todo} of ${r.blocks} blocks could not be converted and are left as TODO. Things to check are at the bottom.`)
+        : r.notes.length
+          ? L(`파이썬으로 바꿨어요 (블록 ${r.blocks}개). 조금 달라지는 곳은 글 맨 아래에 적어 두었어요.`, `Converted to Python (${r.blocks} blocks). Small differences are noted at the bottom.`)
+          : L(`파이썬으로 바꿨어요 (블록 ${r.blocks}개).`, `Converted to Python (${r.blocks} blocks).`),
+    );
+  } catch (e) {
+    toast((e as Error).message || L('파이썬으로 바꾸지 못했어요.', 'Could not convert to Python.'));
+  }
 }
 
 const actions = {

@@ -113,6 +113,7 @@ export const API: Record<string, [string, Ret]> = {
 
   'tools.wait': ['time', 'none'],
   'time.sleep': ['seconds', 'none'],
+  'sys.exit': ['code=', 'none'],
   'time.time': ['', 'float'],
 
   'random.randint': ['a,b', 'int'],
@@ -235,6 +236,7 @@ export const MODULES: Record<string, Record<string, string>> = {
   math: Object.fromEntries([...Object.keys(API).filter((k) => k.startsWith('math.')).map((k) => [k.slice(5), k]), ['pi', 'math.pi'], ['e', 'math.e']]),
   random: { randint: 'random.randint', random: 'random.random', choice: 'random.choice', shuffle: 'random.shuffle' },
   time: { sleep: 'time.sleep', time: 'time.time' },
+  sys: { exit: 'sys.exit' },
 };
 
 /** 고르는 값 — 컬러는 센서 번호, 버튼은 펌웨어 번호 */
