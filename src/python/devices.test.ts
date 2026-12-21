@@ -179,3 +179,43 @@ print(t.read())`;
     expect(lines(v)).toEqual(['7.5  False', 'hello']);
   });
 });
+
+describe('데이지체인 (brick=2 ~ 4)', () => {
+  it('이어 붙인 브릭의 모터 · 센서는 그 층으로 · 기다림은 OUTPUT_TEST 되풀이', () => {
+    let busy = 3;
+    const v = vm(
+      `a = Motor(Port.A)
+b = Motor(Port.B, brick=2)
+t = TouchSensor(Port.S1, brick=3)
+c = ColorSensor(Port.S1)
+b.run_angle(300, 90)
+a.run(100)
+print(t.pressed(), c.reflection())`,
+      (v) => {
+        v.sensor = () => 1;
+      },
+      { busy: (n, args) => n === 'OUTPUT_READY' && args[0] === 1 && busy-- > 0 },
+    );
+    const outs = v.outputs.map((o) => `${o.name}:${o.layer}:${o.nos}`);
+    expect(outs).toContain('OUTPUT_STEP_SPEED:1:2');
+    expect(outs).toContain('OUTPUT_SPEED:0:1');
+    // 끝날 때 모터를 쓴 두 브릭을 모두 멈춤
+    expect(outs.filter((s) => s.startsWith('OUTPUT_STOP:') && s.endsWith(':15'))).toEqual(['OUTPUT_STOP:0:15', 'OUTPUT_STOP:1:15']);
+    // OUTPUT_READY 가 아니라 OUTPUT_TEST 로 기다려서, 바쁜 동안 되풀이한 뒤 넘어감
+    expect(busy).toBeLessThan(0);
+    expect(calls(v, 'OUTPUT_READY')).toContainEqual([1, 2]);
+    const si = v.hw.filter((x) => x.name === 'INPUT_DEVICE.READY_SI');
+    expect(si.some((x) => x.layer === 2 && x.args[0] === 0)).toBe(true);
+    expect(si.some((x) => !x.layer && x.args[0] === 0)).toBe(true);
+  });
+  it('잘못 쓴 brick · 다른 브릭의 두 바퀴 · 같은 자리 다른 센서', () => {
+    expect(errs('m = Motor(Port.A, brick=5)')[0]).toMatch(/1 ~ 4/);
+    expect(errs('n = 2\nm = Motor(Port.A, brick=n)')[0]).toMatch(/1 ~ 4/);
+    expect(errs('l = Motor(Port.B)\nr = Motor(Port.C, brick=2)\nd = DriveBase(l, r, 56, 114)')[0]).toMatch(/같은 브릭/);
+    expect(errs('a = TouchSensor(Port.S1, brick=2)\nb = ColorSensor(Port.S1, brick=2)\nprint(a.pressed(), b.color())')[0]).toMatch(/브릭 2/);
+    // 다른 브릭이면 같은 칸에 다른 센서여도 됨
+    expect(errs('a = TouchSensor(Port.S1)\nb = ColorSensor(Port.S1, brick=2)\nprint(a.pressed(), b.color())')).toEqual([]);
+    // brick=1 은 이 브릭
+    expect(compilePython(HEAD + 'm = Motor(Port.A, brick=1)\nm.run(100)').sensors).toEqual(['none', 'none', 'none', 'none']);
+  });
+});

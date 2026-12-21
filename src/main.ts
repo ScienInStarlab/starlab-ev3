@@ -66,7 +66,7 @@ async function openFile(f: File) {
     return;
   }
   if (!/\.ev3$/i.test(f.name)) {
-    toast(L('.ev3 파일만 열 수 있어요.', 'Only .ev3 files can be opened.'));
+    toast(L('.ev3 · .py 파일만 열 수 있어요.', 'Only .ev3 and .py files can be opened.'));
     return;
   }
   try {

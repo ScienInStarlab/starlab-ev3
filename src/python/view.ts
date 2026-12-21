@@ -21,7 +21,9 @@ import { brick, connect, onBrick } from '../ui/connection';
 import { h, put } from '../ui/dom';
 import { importButton, importGuide, mediaPicker } from '../ui/media-picker';
 import { API, BUILTINS, ENUMS, MEDIA, MODULES } from './api';
+import { askAiDialog, type AskMode } from './ask-ai';
 import { compilePython, type PyProblem, type PyResult } from './compile';
+import { explain } from './explain';
 import { GUIDE, type GuideItem, insertItem, itemFor, searchGuide } from './guide';
 import { findMedia, resolveMedia, type Resolved } from './media';
 import { type Sample, SAMPLES } from './samples';
@@ -206,6 +208,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
       btn(L('새로', 'New'), L('처음 글로 새로 시작', 'Start over with a new program'), 'btn-ghost', () => replace({ name: 'main', src: STARTER })),
       btn(L('열기', 'Open'), L('.py 파일 열기', 'Open a .py file'), 'btn-ghost', pick),
       btn(L('저장', 'Save'), L('.py 파일로 저장 (Ctrl/⌘ + S)', 'Save as a .py file (Ctrl/⌘ + S)'), 'btn-ghost', () => void saveFile()),
+      btn(L('🤖 AI 에게 물어보기', '🤖 Ask an AI'), L('코드 · 오류를 정리해 내가 쓰는 AI 에 붙여 넣을 글을 만들어요', 'Make a message with your code and errors to paste into the AI you use'), 'btn-ghost', () => ask(problems.length ? 'hint' : 'explain')),
     ),
     h('div', { class: 'runbar' }, dlBtn, runBtn, simBtn, stopBtn, status),
   );
@@ -351,10 +354,39 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   name.addEventListener('input', () => keep());
   if (o.file) keep(true);
 
+  function ask(mode: AskMode) {
+    const r = check(text());
+    askAiDialog(() => {
+      const res = check(text());
+      return { name: title(), src: text(), errors: res.errors, warnings: res.warnings };
+    }, r.errors.length ? mode : mode === 'hint' ? 'explain' : mode);
+  }
+  /** 고칠 곳 한 줄 — 쉬운 설명이 있으면 '왜?' 로 펼침 */
+  function errRow(p: PyProblem): HTMLElement {
+    const ex = explain(p.text);
+    const item = h('button', { type: 'button', class: 'err-item', onclick: () => jump(p) }, h('b', {}, L(`${p.line}줄 `, `Line ${p.line} `)), p.text);
+    if (!ex) return h('li', {}, item);
+    const more = h('div', { class: 'err-why', hidden: true },
+      h('p', {}, h('b', {}, L('왜 그럴까요? ', 'Why? ')), ex.why),
+      h('p', {}, h('b', {}, L('이렇게 고쳐요 ', 'How to fix ')), ex.fix),
+      ex.bad && ex.good ? h('div', { class: 'err-eg' },
+        h('div', {}, h('span', { class: 'eg-bad' }, L('✗ 틀린 예', '✗ Wrong')), h('pre', {}, ex.bad)),
+        h('div', {}, h('span', { class: 'eg-good' }, L('✓ 맞는 예', '✓ Right')), h('pre', {}, ex.good))) : null);
+    const why = h('button', { type: 'button', class: 'btn btn-sm btn-ghost err-whybtn', 'aria-expanded': 'false' }, L('왜?', 'Why?'));
+    why.addEventListener('click', () => {
+      more.hidden = !more.hidden;
+      why.setAttribute('aria-expanded', String(!more.hidden));
+      why.textContent = more.hidden ? L('왜?', 'Why?') : L('접기', 'Hide');
+    });
+    return h('li', {}, h('div', { class: 'err-line' }, item, why), more);
+  }
   function drawErrs() {
     put(errBox, ...(problems.length ? [
       h('h3', {}, L(`고칠 곳 ${problems.length}개`, `${problems.length} problem(s) to fix`)),
-      h('ul', { class: 'errs' }, ...problems.slice(0, 20).map((p) => h('li', {}, h('button', { type: 'button', class: 'err-item', onclick: () => jump(p) }, h('b', {}, L(`${p.line}줄 `, `Line ${p.line} `)), p.text)))),
+      h('ul', { class: 'errs' }, ...problems.slice(0, 20).map(errRow)),
+      h('div', { class: 'err-ai' },
+        h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => ask('hint') }, L('🤖 AI 에게 힌트 받기', '🤖 Get hints from an AI')),
+        h('span', { class: 'hint' }, L('코드와 오류를 복사해 내가 쓰는 AI 에 물어봐요', 'Copies your code and errors to ask the AI you use'))),
     ] : []));
     errBox.hidden = !problems.length;
   }

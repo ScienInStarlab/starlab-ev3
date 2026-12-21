@@ -72,3 +72,36 @@
   .py-file .btn { padding: 0 10px; flex: none; }
   .py-name { flex: 1; width: 40px; min-width: 40px; }
 }
+
+/* 고칠 곳의 쉬운 설명 · AI 에게 물어보기 */
+.err-line { display: flex; align-items: stretch; }
+.err-line .err-item { flex: 1 1 auto; }
+.err-line .err-whybtn { flex: 0 0 auto; margin-left: 6px; height: auto; min-height: 34px; }
+.err-why { margin: 6px 0 2px; padding: 8px 10px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; font-size: 13px; line-height: 1.55; }
+.err-why p { margin: 0 0 6px; }
+.err-eg { display: flex; flex-wrap: wrap; }
+.err-eg > div { flex: 1 1 160px; min-width: 0; margin: 0 8px 4px 0; }
+.err-eg pre { margin: 2px 0 0; padding: 6px 8px; background: #fff; border: 1px solid var(--line, #d0d7de); border-radius: 6px; font-size: 12px; overflow-x: auto; }
+.eg-bad { color: #b91c1c; font-weight: 600; }
+.eg-good { color: #15803d; font-weight: 600; }
+.err-ai { display: flex; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.err-ai > * + * { margin-left: 8px; }
+.ai-dialog { border: 1px solid var(--line, #d0d7de); border-radius: 10px; padding: 16px 18px; width: min(620px, 94vw); max-height: 90vh; overflow: auto; }
+.ai-dialog::backdrop { background: rgba(0, 0, 0, .3); }
+.ai-dialog h2 { margin: 0 0 6px; font-size: 1.05rem; }
+.ai-modes { display: flex; flex-wrap: wrap; margin: 10px 0 8px; }
+.ai-modes > * { margin: 0 6px 6px 0; }
+.ai-q { width: 100%; box-sizing: border-box; height: auto; min-height: 56px; padding: 8px 10px; resize: vertical; font: inherit; }
+.ai-btns { display: flex; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.ai-btns > * { margin: 0 8px 6px 0; }
+.ai-btns [hidden] { display: none; }
+.ai-note:empty { display: none; }
+.ai-answer { white-space: pre-wrap; margin: 8px 0; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--line, #d0d7de); border-radius: 8px; font-size: 14px; line-height: 1.6; max-height: 50vh; overflow: auto; }
+.ai-answer.busy { color: #64748b; }
+.ai-answer.err { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.ai-show, .ai-key { margin-top: 10px; }
+.ai-show summary, .ai-key summary { cursor: pointer; font-size: 14px; }
+.ai-preview { white-space: pre-wrap; font-size: 12px; max-height: 40vh; overflow: auto; background: #f8fafc; border: 1px solid var(--line, #d0d7de); border-radius: 6px; padding: 8px; }
+.ai-keyrow { display: flex; flex-wrap: wrap; align-items: center; }
+.ai-keyrow > * { margin: 0 6px 6px 0; }
+.ai-keyrow input { flex: 1 1 200px; min-width: 0; }

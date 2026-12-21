@@ -137,6 +137,13 @@ export const GUIDE: GuideGroup[] = [
         tags: '기어 톱니 감속 비율 gear',
       },
       {
+        sig: 'Motor(port, brick=2) · TouchSensor(port, brick=2)',
+        keys: [],
+        text: L('브릭을 USB 줄로 이어 붙이면(데이지체인) 다른 브릭의 모터 · 센서도 써요. brick=1 이 컴퓨터와 이은 브릭, 2 ~ 4 는 그 뒤로 이은 브릭이에요. 각 브릭은 펌웨어 설정에서 데이지체인을 켜 두세요. Pybricks 에는 없는 이 앱만의 기능이고, 가상 브릭은 브릭 1 만 그려요.', 'Link bricks with a USB cable (daisy chain) to use motors and sensors on the other bricks. brick=1 is the brick connected to the computer, 2 to 4 are the bricks chained after it. Turn on daisy chain in each brick\'s settings. This is a feature of this app, not of Pybricks, and the virtual brick only draws brick 1.'),
+        code: 'arm2 = Motor(Port.A, brick=2)\ntouch2 = TouchSensor(Port.S1, brick=2)\narm2.run_angle(300, 180)\nprint(touch2.pressed())',
+        tags: '데이지체인 브릭 여러 대 이어 붙이기 daisy chain brick 2',
+      },
+      {
         sig: 'motor.run_until_stalled(speed, duty_limit)',
         keys: [],
         text: L('duty_limit 으로 힘을 1 ~ 100 으로 줄이면 집게가 물건을 세게 누르지 않아요.', 'duty_limit keeps the power low (1 to 100), so a gripper does not squeeze too hard.'),
@@ -909,7 +916,7 @@ export function insertItem(src: string, pos: number, item: Pick<GuideItem, 'code
   let at = src.slice(0, pos).split('\n').length - 1;
   const { imports, setup: want } = missingSetup(src, item);
   // 그 센서 포트를 이미 쓰고 있으면 빈 포트로
-  const used = new Set([...src.matchAll(/Sensor\(\s*Port\.(S[1-4])/g)].map((m) => m[1]));
+  const used = new Set([...src.matchAll(/Sensor\(\s*Port\.(S[1-4])(?![^)]*\bbrick\s*=\s*[234])/g)].map((m) => m[1]));
   const setup = want.map((s) =>
     s.replace(/(Sensor\(Port\.)(S[1-4])/, (_, a: string, p: string) => {
       const q = used.has(p) ? (['S1', 'S2', 'S3', 'S4'].find((x) => !used.has(x)) ?? p) : p;

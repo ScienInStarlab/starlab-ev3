@@ -5,12 +5,12 @@ export type Ret = 'int' | 'float' | 'bool' | 'str' | 'color' | 'buttons' | 'none
 /** 인자 이름들('=' 이 붙으면 없어도 됨, '*' 이면 개수 자유) · 돌려주는 값 */
 export const API: Record<string, [string, Ret]> = {
   EV3Brick: ['', 'special'],
-  Motor: ['port,positive_direction=,gears=', 'special'],
-  TouchSensor: ['port', 'special'],
-  ColorSensor: ['port', 'special'],
-  UltrasonicSensor: ['port', 'special'],
-  InfraredSensor: ['port', 'special'],
-  GyroSensor: ['port,positive_direction=', 'special'],
+  Motor: ['port,positive_direction=,gears=,brick=', 'special'],
+  TouchSensor: ['port,brick=', 'special'],
+  ColorSensor: ['port,brick=', 'special'],
+  UltrasonicSensor: ['port,brick=', 'special'],
+  InfraredSensor: ['port,brick=', 'special'],
+  GyroSensor: ['port,positive_direction=,brick=', 'special'],
   DriveBase: ['left_motor,right_motor,wheel_diameter,axle_track', 'special'],
   StopWatch: ['', 'special'],
 

@@ -50,6 +50,8 @@ interface ObjInfo {
   /** 같은 자리 = 같은 물건 */
   id: string;
   port?: number;
+  /** 데이지체인 — 0 = 이 브릭, 1 ~ 3 = 이어 붙인 둘째 ~ 넷째 브릭 */
+  layer?: number;
   dir?: number;
   /** 톱니 — 모터가 이만큼 돌면 끝 톱니가 1 */
   gear?: number;
@@ -408,6 +410,8 @@ class PyCompiler {
   errors: PyProblem[] = [];
   warnings: PyProblem[] = [];
   sensors: SensorKind[] = ['none', 'none', 'none', 'none'];
+  /** 이어 붙인 브릭의 센서 — 층 × 10 + 칸 */
+  private chained = new Map<number, SensorKind>();
   private G = new Frame(true);
   private c = new Code();
   private init = new Code();
@@ -418,6 +422,8 @@ class PyCompiler {
   private loops: { brk: Label; cont: Label }[] = [];
   private changed = false;
   private usesMotor = false;
+  /** 모터를 쓴 브릭 층 — 끝날 때 모두 멈춤 */
+  private motorLayers = new Set<number>([0]);
 
   // ── 알림 ─────────────────────────────
   private fail(p: Pos, text: string): never {
@@ -1113,6 +1119,7 @@ class PyCompiler {
       const r = b.right_motor && this.infer(b.right_motor);
       if (l?.k !== 'obj' || l.o.c !== 'Motor') return bad(b.left_motor ?? e, L('첫째 칸에는 왼쪽 모터(Motor)를 넣어 주세요', 'The first value must be the left Motor'));
       if (r?.k !== 'obj' || r.o.c !== 'Motor') return bad(b.right_motor ?? e, L('둘째 칸에는 오른쪽 모터(Motor)를 넣어 주세요', 'The second value must be the right Motor'));
+      if ((l.o.layer ?? 0) !== (r.o.layer ?? 0)) return bad(e, L('왼쪽 · 오른쪽 모터는 같은 브릭(brick)에 꽂아야 해요', 'The left and right motors must be on the same brick'));
       if (l.o.port === r.o.port) return bad(e, L('왼쪽 · 오른쪽 모터의 포트가 같아요', 'The left and right motors use the same port'));
       if ((l.o.gear ?? 1) !== (r.o.gear ?? 1)) return bad(e, L('왼쪽 · 오른쪽 모터의 톱니(gears)가 같아야 해요', 'The left and right motors must use the same gears'));
       return { c: cls, id: 'db' + site, left: l.o, right: r.o };
@@ -1138,7 +1145,13 @@ class PyCompiler {
         gear *= ns[ns.length - 1] / ns[0];
       }
     }
-    return { c: cls, id: `${cls}${p.v}${dir}${gear === 1 ? '' : 'g' + gear}`, port: p.v, dir, gear };
+    let layer = 0;
+    if (b.brick) {
+      const k = b.brick;
+      if (k.t !== 'num' || !k.int || k.v < 1 || k.v > 4) return bad(k, L('brick 에는 1 ~ 4 를 바로 적어 주세요 — 1 이 컴퓨터와 이은 브릭, 2 ~ 4 는 그 뒤로 이어 붙인 브릭', 'Write brick as a plain number from 1 to 4 — 1 is the brick linked to the computer, 2 to 4 are the bricks chained after it'));
+      layer = (k as ExprOf<'num'>).v - 1;
+    }
+    return { c: cls, id: `${layer ? 'L' + layer : ''}${cls}${p.v}${dir}${gear === 1 ? '' : 'g' + gear}`, port: p.v, layer, dir, gear };
   }
 
   /** 인자를 이름에 맞춤 */
@@ -3498,7 +3511,7 @@ class PyCompiler {
       c.op('JR', { lab: k.back });
     });
     c.mark(over);
-    c.op('OUTPUT_STOP', 0, 15, 0);
+    for (const ly of this.motorLayers) c.op('OUTPUT_STOP', ly, 15, 0);
     this.printLine({ str: 'RecursionError' });
     const t = this.G.alloc('w');
     c.op('TIMER_WAIT', 5000, t);
@@ -3661,10 +3674,10 @@ class PyCompiler {
       // 큰 · 중간 모터마다 최고 속도가 달라 꽂힌 것을 보고 정함
       const type = this.tmp('b');
       const mode = this.tmp('b');
-      const k = this.state('k' + o.port, 'f');
+      const k = this.state('k' + this.pk(o), 'f');
       const big = c.label();
       c.op('MOVEF_F', 100 / DPS_LARGE, k);
-      c.op('INPUT_DEVICE.GET_TYPEMODE', 0, 16 + o.port!, type, mode);
+      c.op('INPUT_DEVICE.GET_TYPEMODE', this.ly(o), 16 + o.port!, type, mode);
       c.op('JR_NEQ8', type, 8, { lab: big });
       c.op('MOVEF_F', 100 / DPS_MEDIUM, k);
       c.mark(big);
@@ -3690,19 +3703,31 @@ class PyCompiler {
       const kinds: Record<string, SensorKind> = { TouchSensor: 'touch', ColorSensor: 'color', UltrasonicSensor: 'ultra', InfraredSensor: 'ir', GyroSensor: 'gyro' };
       const i = o.port - 10;
       const k = kinds[o.c];
-      if (this.sensors[i] !== 'none' && this.sensors[i] !== k) this.fail(e, L(`Port.S${i + 1} 에 센서를 두 가지 꽂았어요`, `Two different sensors are on Port.S${i + 1}`));
-      this.sensors[i] = k;
+      // 이 브릭(층 0)은 실행 화면 · 가상 브릭이 보는 목록에, 이어 붙인 브릭은 따로 겹침만 봄
+      const was = o.layer ? this.chained.get(o.layer * 10 + i) ?? 'none' : this.sensors[i];
+      const where = o.layer ? L(` (브릭 ${o.layer + 1})`, ` (brick ${o.layer + 1})`) : '';
+      if (was !== 'none' && was !== k) this.fail(e, L(`Port.S${i + 1}${where} 에 센서를 두 가지 꽂았어요`, `Two different sensors are on Port.S${i + 1}${where}`));
+      if (o.layer) this.chained.set(o.layer * 10 + i, k);
+      else this.sensors[i] = k;
       if (o.c === 'GyroSensor') this.gyroReset(o, 0);
     }
   }
+  /** 브릭 층(데이지체인) */
+  private ly(o: ObjInfo): number {
+    return o.layer ?? 0;
+  }
+  /** 브릭마다 따로인 자리 이름 */
+  private pk(o: ObjInfo): string {
+    return o.layer ? `${o.layer}_${o.port}` : String(o.port);
+  }
   private si(o: ObjInfo, mode: number): Var {
     const f = this.tmp('f');
-    this.c.op('INPUT_DEVICE.READY_SI', 0, o.port! - 10, 0, mode, f);
+    this.c.op('INPUT_DEVICE.READY_SI', this.ly(o), o.port! - 10, 0, mode, f);
     return f;
   }
   private sis(o: ObjInfo, mode: number, n: number): Var[] {
     const vs = Array.from({ length: n }, () => this.tmp('f'));
-    this.c.op('INPUT_DEVICE.READY_SI', 0, o.port! - 10, 0, mode, ...vs);
+    this.c.op('INPUT_DEVICE.READY_SI', this.ly(o), o.port! - 10, 0, mode, ...vs);
     return vs;
   }
   private channel(e: Expr): number {
@@ -3722,25 +3747,25 @@ class PyCompiler {
     return o.dir === -1 ? this.f('MULF', f, -1) : f;
   }
   private gyroReset(o: ObjInfo, to: Arg): void {
-    this.c.op('SUBF', to, this.gyroRaw(o, 0), this.state('gy' + o.port, 'f'));
+    this.c.op('SUBF', to, this.gyroRaw(o, 0), this.state('gy' + this.pk(o), 'f'));
   }
   private count(o: ObjInfo): Var {
     const w = this.tmp('w');
-    this.c.op('OUTPUT_GET_COUNT', 0, o.port!, w);
+    this.c.op('OUTPUT_GET_COUNT', this.ly(o), o.port!, w);
     if (o.dir === -1) this.c.op('MUL32', w, -1, w);
     return (o.gear ?? 1) === 1 ? w : (this.round(this.f('DIVF', this.as(w, 'f'), o.gear!), 'w') as Var);
   }
   private resetAngle(o: ObjInfo, to: Arg): void {
-    this.c.op('SUB32', to, this.count(o), this.state('off' + o.port + o.dir, 'w'));
+    this.c.op('SUB32', to, this.count(o), this.state('off' + this.pk(o) + o.dir, 'w'));
   }
   private angle(o: ObjInfo): Var {
     const w = this.count(o);
-    this.c.op('ADD32', w, this.state('off' + o.port + o.dir, 'w'), w);
+    this.c.op('ADD32', w, this.state('off' + this.pk(o) + o.dir, 'w'), w);
     return w;
   }
   /** 속도(도/초) → 펌웨어 속도(−100 ~ 100) */
   private pct(o: ObjInfo, dps: Arg, dir = o.dir!): Arg {
-    const x = this.f('MULF', this.geared(o, dps), this.state('k' + o.port, 'f'));
+    const x = this.f('MULF', this.geared(o, dps), this.state('k' + this.pk(o), 'f'));
     return this.clamp(dir === -1 ? this.f('MULF', x, -1) : x, -100, 100);
   }
   /** 끝 톱니의 값 → 모터의 값 */
@@ -3750,16 +3775,16 @@ class PyCompiler {
   /** stalled( ) 가 볼 것 — 시킨 빠르기의 1/4 · 시킨 때 · 끝이 있는 일인지 */
   private watch(o: ObjInfo, p: Arg, job: 0 | 1): void {
     if (!this.stalls) return;
-    const cmd = this.state('cmd' + o.port, 'f');
+    const cmd = this.state('cmd' + this.pk(o), 'f');
     this.c.op('DIVF', this.as(p, 'f'), 4, cmd);
     this.c.op('MATH.ABS', cmd, cmd);
-    this.c.op('TIMER_READ', this.state('mov' + o.port, 'w'));
-    this.c.op('MOVE8_8', job, this.state('job' + o.port, 'b'));
+    this.c.op('TIMER_READ', this.state('mov' + this.pk(o), 'w'));
+    this.c.op('MOVE8_8', job, this.state('job' + this.pk(o), 'b'));
   }
   /** 도는 중인가(시간 · 각도를 정한 것만) */
-  private doing(nos: number): Var {
+  private doing(nos: number, ly = 0): Var {
     const t = this.tmp('b');
-    this.c.op('OUTPUT_TEST', 0, nos, t);
+    this.c.op('OUTPUT_TEST', ly, nos, t);
     return t;
   }
   private then(e: Expr | undefined): number {
@@ -3768,16 +3793,26 @@ class PyCompiler {
     if (t?.k !== 'enum' || t.c !== 'Stop') this.fail(e, L('Stop.HOLD · Stop.BRAKE · Stop.COAST 가운데 하나를 넣어 주세요', 'Use Stop.HOLD, Stop.BRAKE or Stop.COAST'));
     return t.v ? 1 : 0;
   }
-  private waitMotors(nos: number, e: Expr | undefined): void {
+  private waitMotors(nos: number, e: Expr | undefined, ly = 0): void {
     const c = this.c;
-    if (!e) {
-      c.op('OUTPUT_READY', 0, nos);
+    const skip = c.label();
+    if (e) this.jump(e, false, skip);
+    this.ready(nos, ly);
+    c.mark(skip);
+  }
+  /**
+   * 모터가 끝날 때까지 기다림. 이어 붙인 브릭(층 1 ~ 3)은 펌웨어 OUTPUT_READY 가 바쁨 값을 버려서(lms2012 c_output.c
+   * cOutputReady 의 `Bits = 0;`) 기다리지 않음 → OUTPUT_TEST(이건 데이지 바쁨을 읽음)를 되풀이 — 블록 버전과 같음.
+   */
+  private ready(nos: number, ly: number): void {
+    const c = this.c;
+    if (!ly) {
+      c.op('OUTPUT_READY', ly, nos);
       return;
     }
-    const skip = c.label();
-    this.jump(e, false, skip);
-    c.op('OUTPUT_READY', 0, nos);
-    c.mark(skip);
+    const top = c.label();
+    c.mark(top);
+    c.op('JR_TRUE', this.doing(nos, ly), { lab: top });
   }
   /** 거리가 음수면 속도를 뒤집고, 0 이면(펌웨어는 '계속'이 됨) 건너뜀 */
   private steps(speed: Arg, dist: Arg, run: (s: Arg, d: Arg) => void): void {
@@ -3814,10 +3849,11 @@ class PyCompiler {
     const sr = spin ? -r.dir! : r.dir!;
     const [a, z] = l.port! < r.port! ? [sl, sr] : [sr, sl];
     const nos = (1 << l.port!) | (1 << r.port!);
+    const ly = this.ly(l);
     const brake = this.then(b.then);
     this.steps(a === -1 ? this.f('MULF', speed, -1) : speed, this.geared(l, deg), (s, d) => {
-      this.c.op('OUTPUT_STEP_SYNC', 0, nos, s, a === z ? 0 : 200, d, brake);
-      this.waitMotors(nos, b.wait);
+      this.c.op('OUTPUT_STEP_SYNC', ly, nos, s, a === z ? 0 : 200, d, brake);
+      this.waitMotors(nos, b.wait, ly);
     });
   }
 
@@ -3978,6 +4014,7 @@ class PyCompiler {
     const l = o.left!;
     const r = o.right!;
     const nos = (1 << l.port!) | (1 << r.port!);
+    const ly = this.ly(l);
     const brake = this.then(b.then);
     const [rad, far] = this.nums([b.radius!, b.angle ?? b.distance!], 'f');
     const dpm = this.state(o.id + 'dpm', 'f');
@@ -3996,8 +4033,8 @@ class PyCompiler {
       else c.op('MUL16', mag, -1, t);
       const sp = this.state(o.id + 'sp', 'f');
       this.steps(outer.dir === -1 ? this.f('MULF', sp, -1) : sp, deg, (s, d) => {
-        c.op('OUTPUT_STEP_SYNC', 0, nos, s, t, d, brake);
-        this.waitMotors(nos, b.wait);
+        c.op('OUTPUT_STEP_SYNC', ly, nos, s, t, d, brake);
+        this.waitMotors(nos, b.wait, ly);
       });
     };
     const left = c.label();
@@ -4141,18 +4178,19 @@ class PyCompiler {
 
     if (group === 'Motor' && o) {
       const nos = 1 << o.port!;
+      const ly = this.ly(o);
       let pctv: Arg;
       switch (fn) {
         case 'run':
           this.watch(o, (pctv = this.pct(o, this.num(b.speed!, 'f'))), 0);
-          c.op('OUTPUT_SPEED', 0, nos, this.round(pctv, 'b'));
-          c.op('OUTPUT_START', 0, nos);
+          c.op('OUTPUT_SPEED', ly, nos, this.round(pctv, 'b'));
+          c.op('OUTPUT_START', ly, nos);
           return;
         case 'dc': {
           const d = this.num(b.duty!, 'f');
           this.watch(o, d, 0);
-          c.op('OUTPUT_POWER', 0, nos, this.round(this.clamp(o.dir === -1 ? this.f('MULF', d, -1) : d, -100, 100), 'b'));
-          c.op('OUTPUT_START', 0, nos);
+          c.op('OUTPUT_POWER', ly, nos, this.round(this.clamp(o.dir === -1 ? this.f('MULF', d, -1) : d, -100, 100), 'b'));
+          c.op('OUTPUT_START', ly, nos);
           return;
         }
         case 'run_time': {
@@ -4163,8 +4201,8 @@ class PyCompiler {
           const skip = c.label();
           c.op('JR_LTEQ32', t, 0, { lab: skip });
           this.watch(o, p, 1);
-          c.op('OUTPUT_TIME_SPEED', 0, nos, p, 0, t, 0, brake);
-          this.waitMotors(nos, b.wait);
+          c.op('OUTPUT_TIME_SPEED', ly, nos, p, 0, t, 0, brake);
+          this.waitMotors(nos, b.wait, ly);
           c.mark(skip);
           return;
         }
@@ -4183,8 +4221,8 @@ class PyCompiler {
           const brake = this.then(b.then);
           this.steps(p, this.geared(o, d), (sp, n) => {
             this.watch(o, sp, 1);
-            c.op('OUTPUT_STEP_SPEED', 0, nos, sp, 0, n, 0, brake);
-            this.waitMotors(nos, b.wait);
+            c.op('OUTPUT_STEP_SPEED', ly, nos, sp, 0, n, 0, brake);
+            this.waitMotors(nos, b.wait, ly);
           });
           return;
         }
@@ -4201,18 +4239,18 @@ class PyCompiler {
             // 힘을 정한 만큼만 — 속도 맞추기 없이
             const most = this.num(b.duty_limit, 'f');
             if (typeof most !== 'number' || most <= 0) this.fail(b.duty_limit, L('duty_limit 에는 1 ~ 100 을 바로 적어 주세요', 'Write a plain number from 1 to 100 for duty_limit'));
-            c.op('OUTPUT_POWER', 0, nos, this.round(this.clamp(p, -most, most as number), 'b'));
-          } else c.op('OUTPUT_SPEED', 0, nos, this.round(p, 'b'));
-          c.op('OUTPUT_START', 0, nos);
+            c.op('OUTPUT_POWER', ly, nos, this.round(this.clamp(p, -most, most as number), 'b'));
+          } else c.op('OUTPUT_SPEED', ly, nos, this.round(p, 'b'));
+          c.op('OUTPUT_START', ly, nos);
           this.wait(300);
           const top = c.label();
           c.mark(top);
           this.wait(20);
-          c.op('OUTPUT_READ', 0, o.port!, sp, n);
+          c.op('OUTPUT_READ', ly, o.port!, sp, n);
           c.op('MOVE8_F', sp, now);
           c.op('MATH.ABS', now, now);
           c.op('JR_GTF', now, lim, { lab: top });
-          c.op('OUTPUT_STOP', 0, nos, b.then ? this.then(b.then) : 0);
+          c.op('OUTPUT_STOP', ly, nos, b.then ? this.then(b.then) : 0);
           return this.angle(o);
         }
         case 'track_target': {
@@ -4223,7 +4261,7 @@ class PyCompiler {
           const end = c.label();
           c.op('SUB32', this.num(b.target_angle!, 'w'), this.angle(o), d);
           c.op('JR_NEQ32', d, 0, { lab: go });
-          c.op('OUTPUT_STOP', 0, nos, 1);
+          c.op('OUTPUT_STOP', ly, nos, 1);
           c.op('JR', { lab: end });
           c.mark(go);
           const g = this.geared(o, this.as(d, 'f'));
@@ -4231,36 +4269,36 @@ class PyCompiler {
           const p = this.clamp(a, 8, 100);
           this.steps(o.dir === -1 ? this.f('MULF', p, -1) : p, g, (sp, n) => {
             this.watch(o, sp, 1);
-            c.op('OUTPUT_STEP_SPEED', 0, nos, sp, 0, n, 0, 1);
+            c.op('OUTPUT_STEP_SPEED', ly, nos, sp, 0, n, 0, 1);
           });
           c.mark(end);
           return;
         }
         case 'done': {
-          const t = this.doing(nos);
+          const t = this.doing(nos, ly);
           c.op('CP_EQ8', t, 0, t);
           return t;
         }
         case 'stalled': {
           // 시킨 빠르기의 1/4 보다 느린 채로 0.2초가 지나면 막힌 것
           const [st, sp, n, now] = [this.tmp('b'), this.tmp('b'), this.tmp('w'), this.tmp('w')];
-          const cmd = this.state('cmd' + o.port, 'f');
-          const t0 = this.state('mov' + o.port, 'w');
+          const cmd = this.state('cmd' + this.pk(o), 'f');
+          const t0 = this.state('mov' + this.pk(o), 'w');
           const x = this.tmp('f');
           const [slow, end] = [c.label(), c.label()];
           c.op('MOVE8_8', 0, st);
           c.op('TIMER_READ', now);
-          c.op('OUTPUT_READ', 0, o.port!, sp, n);
+          c.op('OUTPUT_READ', ly, o.port!, sp, n);
           c.op('MOVE8_F', sp, x);
           c.op('MATH.ABS', x, x);
           c.op('JR_LTF', x, cmd, { lab: slow });
           c.op('MOVE32_32', now, t0);
           c.op('JR', { lab: end });
           c.mark(slow);
-          const job = this.state('job' + o.port, 'b');
+          const job = this.state('job' + this.pk(o), 'b');
           const go = c.label();
           c.op('JR_FALSE', job, { lab: go });
-          c.op('JR_FALSE', this.doing(nos), { lab: end });
+          c.op('JR_FALSE', this.doing(nos, ly), { lab: end });
           c.mark(go);
           c.op('SUB32', now, t0, now);
           c.op('CP_GT32', now, 200, st);
@@ -4271,15 +4309,15 @@ class PyCompiler {
         case 'brake':
         case 'hold':
           this.watch(o, 0, 0);
-          c.op('OUTPUT_STOP', 0, nos, fn === 'stop' ? 0 : 1);
+          c.op('OUTPUT_STOP', ly, nos, fn === 'stop' ? 0 : 1);
           return;
         case 'angle':
           return this.angle(o);
         case 'speed': {
           const s = this.tmp('b');
           const w = this.tmp('w');
-          c.op('OUTPUT_READ', 0, o.port!, s, w);
-          const v = this.f('DIVF', this.f('DIVF', this.as(s, 'f'), this.state('k' + o.port, 'f')), o.gear ?? 1);
+          c.op('OUTPUT_READ', ly, o.port!, s, w);
+          const v = this.f('DIVF', this.f('DIVF', this.as(s, 'f'), this.state('k' + this.pk(o), 'f')), o.gear ?? 1);
           return this.round(o.dir === -1 ? this.f('MULF', v, -1) : v, 'w');
         }
         case 'reset_angle':
@@ -4290,11 +4328,12 @@ class PyCompiler {
       const dpm = this.state(o.id + 'dpm', 'f');
       const ax = this.state(o.id + 'ax', 'f');
       const nos = (1 << o.left!.port!) | (1 << o.right!.port!);
+      const ly = this.ly(o.left!);
       switch (fn) {
         case 'arc':
           return this.arc(o, b, e);
         case 'done': {
-          const t = this.doing(nos);
+          const t = this.doing(nos, ly);
           c.op('CP_EQ8', t, 0, t);
           return t;
         }
@@ -4303,8 +4342,8 @@ class PyCompiler {
           const [l, r] = this.driven(o);
           const sp = [o.left!, o.right!].map((m) => {
             const [s, w] = [this.tmp('b'), this.tmp('w')];
-            c.op('OUTPUT_READ', 0, m.port!, s, w);
-            const v = this.f('DIVF', this.f('DIVF', this.as(s, 'f'), this.state('k' + m.port, 'f')), m.gear ?? 1);
+            c.op('OUTPUT_READ', ly, m.port!, s, w);
+            const v = this.f('DIVF', this.f('DIVF', this.as(s, 'f'), this.state('k' + this.pk(m), 'f')), m.gear ?? 1);
             return m.dir === -1 ? this.f('MULF', v, -1) : v;
           });
           const half = (op: string, x: Arg, y: Arg, by: Arg) => this.round(this.f('DIVF', this.f('DIVF', this.f(op, x, y), 2), by), 'w');
@@ -4320,14 +4359,14 @@ class PyCompiler {
           const diff = this.f('MULF', w, ax);
           const l = this.round(this.pct(o.left!, this.f('ADDF', base, diff)), 'b');
           const r = this.round(this.pct(o.right!, this.f('SUBF', base, diff)), 'b');
-          c.op('OUTPUT_SPEED', 0, 1 << o.left!.port!, l);
-          c.op('OUTPUT_SPEED', 0, 1 << o.right!.port!, r);
-          c.op('OUTPUT_START', 0, nos);
+          c.op('OUTPUT_SPEED', ly, 1 << o.left!.port!, l);
+          c.op('OUTPUT_SPEED', ly, 1 << o.right!.port!, r);
+          c.op('OUTPUT_START', ly, nos);
           return;
         }
         case 'stop':
         case 'brake':
-          c.op('OUTPUT_STOP', 0, nos, fn === 'stop' ? 0 : 1);
+          c.op('OUTPUT_STOP', ly, nos, fn === 'stop' ? 0 : 1);
           return;
         case 'reset':
           return this.driveReset(o);
@@ -4404,7 +4443,7 @@ class PyCompiler {
           if (b.silent && b.silent.t !== 'bool') this.fail(b.silent, L('silent 에는 True 나 False 를 바로 적어 주세요', 'Write True or False for silent'));
           return this.round(this.f('MULF', this.si(o, b.silent?.t === 'bool' && b.silent.v ? 3 : 0), 10), 'w');
         case 'GyroSensor.angle':
-          return this.round(this.f('ADDF', this.gyroRaw(o, 0), this.state('gy' + o.port, 'f')), 'w');
+          return this.round(this.f('ADDF', this.gyroRaw(o, 0), this.state('gy' + this.pk(o), 'f')), 'w');
         case 'GyroSensor.speed':
           return this.round(this.gyroRaw(o, 1), 'w');
         case 'GyroSensor.reset_angle':
@@ -5705,6 +5744,8 @@ class PyCompiler {
     const main: ObjDef = { kind: 'thread', code: this.c, locals: 0 };
     this.objs.push(main);
     // 화면에 글을 쓰는 프로그램은 시작할 때 화면부터 지움 — 브릭이 그리던 화면이 남아 겹쳐 보여서
+    // 이어 붙인 브릭 — 재귀 오류 때 · 끝날 때 멈출 모터 층을 미리 앎(모터를 만들기 전에 그 코드가 나올 수 있어서)
+    for (const m of src.matchAll(/\bMotor\s*\([^)]*\bbrick\s*=\s*([234])\b/g)) this.motorLayers.add(Number(m[1]) - 1);
     if (/\bprint\s*\(|\.screen\b/.test(src)) {
       this.init.op('UI_DRAW.FILLWINDOW', 0, 0, 0);
       this.init.op('UI_DRAW.UPDATE');
@@ -5718,7 +5759,7 @@ class PyCompiler {
     const ths = [...this.threads.values()];
     for (let i = 0; i < Math.min(2, ths.length); i++) for (const t of ths) if (!t.daemon) this.c.op('OBJECT_WAIT', t.id);
     // Pybricks 처럼 프로그램이 끝나면 모터를 멈춤
-    if (this.usesMotor) this.c.op('OUTPUT_STOP', 0, 15, 0);
+    if (this.usesMotor) for (const ly of this.motorLayers) this.c.op('OUTPUT_STOP', ly, 15, 0);
     if (ths.some((t) => t.daemon)) this.c.op('PROGRAM_STOP', -1);
     this.c.op('OBJECT_END');
     if (this.errors.length) return done();

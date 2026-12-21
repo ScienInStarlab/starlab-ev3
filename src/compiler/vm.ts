@@ -8,6 +8,8 @@ export interface HwCall {
   t: number;
   name: string;
   args: (number | string)[];
+  /** 데이지체인 층(이어 붙인 브릭의 센서 읽기만, 0 이면 없음) */
+  layer?: number;
 }
 
 /** 가상 브릭 — 장치 명령을 받아 화면 · 모터 · 소리를 움직이고, 모터 · 버튼 값을 돌려줌 */
@@ -568,7 +570,8 @@ export class Vm {
       const mode = I(3, 'b');
       const cnt = I(4, 'b');
       for (let k = 0; k < cnt; k++) this.setFloat(f, P[5 + k], this.sensor(port, mode + k * 100));
-      this.hw.push({ t: this.now, name: n, args: [port, mode] });
+      const layer = I(0, 'b');
+      this.hw.push(layer ? { t: this.now, name: n, args: [port, mode], layer } : { t: this.now, name: n, args: [port, mode] });
       return;
     }
     if (n === 'UI_BUTTON.PRESSED' || n === 'UI_BUTTON.GET_BUMBED') {
