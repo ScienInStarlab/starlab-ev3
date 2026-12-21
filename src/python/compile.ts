@@ -3695,6 +3695,8 @@ class PyCompiler {
       c.mark(big);
       this.resetAngle(o, 0);
     } else if (o.c === 'DriveBase') {
+      // DriveBase(Motor(Port.B), Motor(Port.C), …) 처럼 바로 적은 모터도 준비(속도 계수 · 각도)
+      for (const m of [b.left_motor, b.right_motor]) if (m?.t === 'call') this.call(m);
       const d = this.num(b.wheel_diameter!, 'f');
       const dd = this.guard(d, [b.axle_track!]);
       const a = this.num(b.axle_track!, 'f');
