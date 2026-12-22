@@ -906,7 +906,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   queueMicrotask(() => {
     if (vb.isRunning) link.reset();
   });
-  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rw = { match: () => match, pose: () => pose, arena: () => arena, cfg: () => S.cfg, can: () => can, things: () => T, held: () => held, grip: () => gripDeg, rough: () => rough, courses: () => COURSES, mz: () => mzMatch, maze: () => st.maze, draw: () => { place(); if (flat) drawFlat(); }, flat: () => flat };
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rw = { match: () => match, pose: () => pose, arena: () => arena, cfg: () => S.cfg, can: () => can, things: () => T, held: () => held, grip: () => gripDeg, rough: () => rough, courses: () => COURSES, mz: () => mzMatch, maze: () => st.maze, draw: () => { place(); if (flat) drawFlat(); }, flat: () => flat, gl: (c?: number[]) => { place(); if (!renderer) return null; if (c) { cam.position.set(c[0], c[1], c[2]); ctl.target.set(c[3], c[4], c[5]); } ctl.update(); renderer.render(scene, cam); return renderer.domElement; } };
 
   // 놓기 — 실행 중이 아닐 때 매트를 누르면 그 자리로
   const ray = new THREE.Raycaster();
