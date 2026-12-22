@@ -24,6 +24,8 @@ import matEn from './samples/mat_line.en.py?raw';
 import matKo from './samples/mat_line.ko.py?raw';
 import rescueEn from './samples/rescue.en.py?raw';
 import rescueKo from './samples/rescue.ko.py?raw';
+import mazeEn from './samples/maze.en.py?raw';
+import mazeKo from './samples/maze.ko.py?raw';
 
 export interface Sample {
   /** 열었을 때 프로그램 이름 */
@@ -183,5 +185,18 @@ export const SAMPLES: Sample[] = [
     ],
     uses: [L('가상 매트', 'virtual mat'), L('컬러 둘', 'two color sensors'), L('초음파', 'ultrasonic'), L('집게 모터', 'gripper motor'), 'math'],
     src: L(rescueKo, rescueEn),
+  },
+  {
+    file: 'maze',
+    name: L('메이즈 베이직 (매트)', 'Maze Basic (mat)'),
+    level: 3,
+    text: L('로보컵 메이즈 베이직 경기장에서 초음파 둘(앞 · 오른쪽)로 오른쪽 벽을 따라 미로를 지나고, 검정 · 빨강 칸 미션을 한 뒤 파란 선 출구로 나가요.', 'On the RoboCup Maze Basic field, two ultrasonic sensors (front and right) follow the right-hand wall; it does the black and red tile missions and leaves over the blue exit line.'),
+    steps: [
+      L('위의 🤖 매트에서 실행 을 누르세요. 메이즈 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Run on the mat above. The maze field opens with the time and score.'),
+      L('🏁 새 경기 를 누를 때마다 미로가 새로 만들어져요(미리 짠 길로는 못 가요). 여러 번 해 보세요.', 'Each 🏁 New match makes a new maze, so no path can be planned ahead. Try several.'),
+      L('요철을 45° 섞어서 로 바꿔 보세요. 자이로가 방향을 바로잡아요.', 'Set the bumps to some at 45°. The gyro keeps the heading straight.'),
+    ],
+    uses: [L('가상 매트', 'virtual mat'), L('초음파 둘', 'two ultrasonic sensors'), L('자이로', 'gyro'), L('컬러', 'color'), L('화면 · 불빛', 'screen and light')],
+    src: L(mazeKo, mazeEn),
   },
 ];
