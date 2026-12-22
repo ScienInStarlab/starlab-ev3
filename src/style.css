@@ -700,7 +700,7 @@ html.in-project #app { height: 100vh; }
 .rw-tools { display: flex; gap: 6px; align-items: center; }
 .rw-bigonly { display: none; }
 .vb-world.rw-big { position: fixed; inset: 0; z-index: 1000; margin: 0; padding: 10px 14px; background: #fff; overflow: auto; }
-.vb-world.rw-big .rw-bigonly { display: inline-flex; }
+.vb-world.rw-big .rw-bigonly { display: inline-flex; align-items: center; justify-content: center; }
 .vb-world.rw-big > .rw-bar:not(.rw-board), .vb-world.rw-big > .rw-info, .vb-world.rw-big > .rw-note { display: none; }
 .vb-world.rw-big .rw-view { display: flex; justify-content: center; border: 0; }
 .vb-world.rw-big .rw-board { font-size: 16px; }
