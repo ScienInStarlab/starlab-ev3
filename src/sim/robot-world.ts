@@ -7,36 +7,45 @@ import { LDrawLoader } from 'three/examples/jsm/loaders/LDrawLoader.js';
 import { LDrawConditionalLineMaterial } from 'three/examples/jsm/materials/LDrawConditionalLineMaterial.js';
 import { h } from '../ui/dom';
 import { L } from '../i18n';
-import type { SensorKind, VirtualBrick, WorldLink } from './virtual-brick';
+import { takeWorldMat, type SensorKind, type VirtualBrick, type WorldLink } from './virtual-brick';
 import { modelText, flattenParts } from './io-file';
-import { drive, sense, type Arena, type Box, type DriveCfg, type Kind, type Mount, type Pose } from './drive';
+import { drive, sense, at, reflect, type Arena, type Box, type Disc, type DriveCfg, type Kind, type Mount, type Pose } from './drive';
+import { COURSES, KINDS, rbCourse, OBSTACLES, TILE, CAN_R, CAN_H, MATCH_MS, drawCourse, things, heightAt, victimSpots, courseOrder, endsOf, toTile, RescueMatch, tileIndexAt, type Foul, type Course, type Place, type Things, type TileKind, type Obstacle, type Side } from './rescue';
 
 const LDRAW = 'https://cdn.jsdelivr.net/gh/gkjohnson/ldraw-parts-library@master/complete/ldraw/';
-const MAT_W = 180;
-const MAT_D = 120;
+// 매트 크기 — 레스큐 경기장은 코스 타일 수에 따라 바뀜
+let MAT_W = 180;
+let MAT_D = 120;
 const PX = 10; // 매트 그림 1 cm = 10 px
 const SENSOR_PART: Record<string, Kind> = { '95650.dat': 'color', '95652.dat': 'ultra', '95648.dat': 'touch', '99380.dat': 'gyro', '95654.dat': 'ir' };
 const DEFAULT_MOUNT: Record<Kind, Mount> = { color: { fwd: 8, side: 0 }, ultra: { fwd: 9, side: 0 }, touch: { fwd: 10, side: 0 }, gyro: { fwd: 0, side: 0 }, ir: { fwd: 9, side: 0 } };
 
-type MatKind = 'line' | 'blank' | 'colors' | 'custom';
+type MatKind = 'line' | 'blank' | 'colors' | 'custom' | 'rescue';
 interface Saved {
   mat: MatKind;
+  /** 레스큐 코스 — 연습 코스 id 또는 'my'(내 코스) */
+  course: string;
   walls: boolean;
   box: boolean;
   cfg: DriveCfg;
   start: Pose;
   flip: boolean;
   view: 'angle' | 'top' | 'follow';
+  /** 레스큐 심판 — 선 이탈 · 출입문 접촉이면 멈춤 */
+  judge: boolean;
+  /** 요철(1 × 1 cm 막대) — 없음 · 선과 직각 · 45° 섞어서 */
+  rough: 'none' | 'square' | 'mixed';
 }
 const START: Record<MatKind, Pose> = {
   line: { x: 70, z: 100, h: 0 },
   blank: { x: 30, z: 60, h: 0 },
   colors: { x: 20, z: 60, h: 0 },
   custom: { x: 30, z: 60, h: 0 },
+  rescue: { x: 22, z: 90, h: 0 },
 };
 
 function loadSaved(): Saved {
-  const d: Saved = { mat: 'line', walls: true, box: false, cfg: { wheel: 5.6, track: 12, left: 1, right: 2, dir: 1, radius: 9 }, start: START.line, flip: false, view: 'angle' };
+  const d: Saved = { mat: 'line', course: 'rb', walls: true, box: false, cfg: { wheel: 5.6, track: 12, left: 1, right: 2, dir: 1, radius: 9 }, start: START.line, flip: false, view: 'angle', judge: true, rough: 'square' };
   try {
     const s = JSON.parse(localStorage.getItem('ev3.world') ?? 'null');
     if (s && typeof s === 'object') return { ...d, ...s, cfg: { ...d.cfg, ...s.cfg } };
@@ -51,7 +60,35 @@ const st = {
   saved: loadSaved(),
   model: null as null | { name: string; text: string },
   customMat: null as HTMLCanvasElement | null,
+  myCourse: null as Course | null,
 };
+try {
+  const c = JSON.parse(localStorage.getItem('ev3.world.course') ?? 'null');
+  if (c && c.cols > 0 && c.rows > 0 && Array.isArray(c.tiles)) st.myCourse = c;
+} catch {
+  /* 없음 */
+}
+const saveCourse = () => {
+  try {
+    localStorage.setItem('ev3.world.course', JSON.stringify(st.myCourse));
+  } catch {
+    /* 꽉 참 */
+  }
+};
+function curCourse(): Course {
+  if (st.saved.course === 'my' && st.myCourse) return st.myCourse;
+  return (COURSES.find((c) => c.id === st.saved.course) ?? COURSES[0]).c;
+}
+const HEAD: Record<Side, number> = { E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2 };
+/** 레스큐 출발 자리 — 출발 타일 안, 선 쪽을 봄 */
+function rescueStart(c: Course): Pose {
+  const i = c.tiles.findIndex((t) => t?.k === 'start');
+  if (i < 0) return { x: 30, z: 30, h: 0 };
+  const p = c.tiles[i]!;
+  const [x, z] = toTile(p, 18, 29.2); // 컬러 센서가 선의 왼쪽 가장자리에 오게
+  return { x: (i % c.cols) * TILE + x, z: Math.floor(i / c.cols) * TILE + z, h: HEAD[endsOf(p)[0]] };
+}
+const startFor = (k: MatKind): Pose => (k === 'rescue' ? rescueStart(curCourse()) : { ...START[k] });
 try {
   const m = JSON.parse(localStorage.getItem('ev3.world.model') ?? 'null');
   if (m?.text) st.model = m;
@@ -68,6 +105,14 @@ const save = () => {
 
 // ── 매트 그림 ─────────────────────────────
 function drawMat(kind: MatKind): HTMLCanvasElement {
+  if (kind === 'rescue') {
+    const cr = curCourse();
+    MAT_W = cr.cols * TILE;
+    MAT_D = cr.rows * TILE;
+  } else {
+    MAT_W = 180;
+    MAT_D = 120;
+  }
   if (kind === 'custom' && st.customMat) return st.customMat;
   const c = document.createElement('canvas');
   c.width = MAT_W * PX;
@@ -75,6 +120,11 @@ function drawMat(kind: MatKind): HTMLCanvasElement {
   const g = c.getContext('2d')!;
   g.fillStyle = '#ffffff';
   g.fillRect(0, 0, c.width, c.height);
+  if (kind === 'rescue') {
+    g.scale(PX, PX);
+    drawCourse(g, curCourse(), L);
+    return c;
+  }
   g.strokeStyle = '#e5e7eb';
   g.lineWidth = 2;
   for (let x = 0; x <= MAT_W; x += 10) {
@@ -169,14 +219,19 @@ function basicRobot(kinds: SensorKind[]): Robot {
   for (const k of kinds) {
     if (k === 'none' || k === 'pixy' || k === 'openmv' || used.has(k)) continue;
     used.add(k);
-    const m = DEFAULT_MOUNT[k];
-    mounts[k] = [m];
-    if (k === 'gyro') continue;
-    const s = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 2.4), mat(k === 'color' ? 0xdc2626 : k === 'ultra' ? 0x0ea5e9 : 0xf59e0b));
-    s.position.set(m.fwd - 1, k === 'color' ? 1.8 : 5, m.side);
-    g.add(s);
+    // 같은 센서가 여럿이면(레스큐처럼 컬러 둘) 앞에 나란히 — 5 cm 간격, 낮은 포트가 왼쪽
+    const n = k === 'gyro' ? 1 : kinds.filter((x) => x === k).length;
+    mounts[k] = [];
+    for (let i = 0; i < n; i++) {
+      const m = { ...DEFAULT_MOUNT[k], side: (i - (n - 1) / 2) * 5 };
+      mounts[k]!.push(m);
+      if (k === 'gyro') continue;
+      const s = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 2.4), mat(k === 'color' ? 0xdc2626 : k === 'ultra' ? 0x0ea5e9 : 0xf59e0b));
+      s.position.set(m.fwd - 1, k === 'color' ? 1.8 : 5, m.side);
+      g.add(s);
+    }
   }
-  return { obj: g, mounts, track: 13.2, radius: 9, name: L('기본 로봇', 'Basic robot') };
+  return { obj: g, mounts, track: 13.2, radius: 8, name: L('기본 로봇', 'Basic robot') };
 }
 
 /** LDraw 모형 받기 — 없는 부품이 있으면 그 줄을 빼고 다시 */
@@ -249,7 +304,8 @@ function ldrawRobot(group: THREE.Group, text: string, name: string, flip: boolea
   }
   for (const k of Object.keys(mounts) as Kind[]) mounts[k]!.sort((a, b) => a.side - b.side);
   const width = Math.max(4, rb.max.z - rb.min.z);
-  const radius = Math.max(4, Math.min(30, 0.5 * Math.hypot(rb.max.x - rb.min.x, width) * 0.85));
+  // 부딪힘 반지름 = 몸 폭의 절반(출입문 19 cm 를 지날 수 있게)
+  const radius = Math.max(4, Math.min(30, width / 2));
   return { obj: root, mounts, track: Math.max(6, Math.min(30, Math.round((width - 2.5) * 10) / 10)), radius, name };
 }
 
@@ -310,6 +366,12 @@ function topSprite(obj: THREE.Object3D): { c: HTMLCanvasElement; x0: number; z0:
 // ── 화면 ─────────────────────────────
 export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void): void {
   const S = st.saved;
+  // 프로그램이 매트를 골랐으면(샘플 맨 위 주석) 그 매트 · 처음 자리로
+  const want = takeWorldMat();
+  if (want && want in START && want !== 'custom') {
+    S.mat = want as MatKind;
+    S.start = startFor(S.mat);
+  }
   const wrap = h('div', { class: 'rw-view' });
   const info = h('p', { class: 'rw-info muted' });
   const note = h('p', { class: 'rw-note muted' });
@@ -347,32 +409,252 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   scene.add(matMesh);
   const wallMat = new THREE.MeshStandardMaterial({ color: 0xc8a97e, roughness: 0.8 });
   const walls = new THREE.Group();
-  for (const [x, z, w, d] of [[MAT_W / 2, -1, MAT_W + 4, 2], [MAT_W / 2, MAT_D + 1, MAT_W + 4, 2], [-1, MAT_D / 2, 2, MAT_D], [MAT_W + 1, MAT_D / 2, 2, MAT_D]]) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 8, d), wallMat);
-    m.position.set(x, 4, z);
-    walls.add(m);
-  }
+  const buildWalls = () => {
+    walls.clear();
+    for (const [x, z, w, d] of [[MAT_W / 2, -1, MAT_W + 4, 2], [MAT_W / 2, MAT_D + 1, MAT_W + 4, 2], [-1, MAT_D / 2, 2, MAT_D], [MAT_W + 1, MAT_D / 2, 2, MAT_D]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 8, d), wallMat);
+      m.position.set(x, 4, z);
+      walls.add(m);
+    }
+  };
+  buildWalls();
   scene.add(walls);
   const OBST: Box = { x0: 140, z0: 50, x1: 160, z1: 70 };
   const obst = new THREE.Mesh(new THREE.BoxGeometry(20, 14, 20), new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.7 }));
   obst.position.set(150, 7, 60);
   scene.add(obst);
 
-  const arena: Arena = { w: MAT_W, d: MAT_D, walls: S.walls, boxes: [], color: sampler(matCanvas) };
+  // ── 레스큐 경기장 — 장애물 · 조난자 캔 · 경기 ──
+  const rq = new THREE.Group();
+  scene.add(rq);
+  const can: Disc = { x: 0, z: 0, r: CAN_R, move: true };
+  let dice: [number, number] = [1, 2];
+  const canMesh = new THREE.Mesh(new THREE.CylinderGeometry(CAN_R, CAN_R, CAN_H, 24), new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.85, roughness: 0.25 }));
+  canMesh.position.y = 6;
+  let T: Things = things(curCourse());
+  let match: RescueMatch | null = null;
+  const rescue = () => S.mat === 'rescue';
+  /** 주사위로 조난자 자리 — keepX 면 x 는 그대로 y 만 바꿈(재출발, 규정 1.7.3) */
+  // 집게 — 바퀴 아닌 첫 모터(보통 A). + 로 60° 넘게 돌면 닫혀 바로 앞 캔을 잡고, 30° 아래로 돌아오면 놓음
+  let gripDeg = 0;
+  let held = false;
+  const gripPort = () => [0, 1, 2, 3].find((i) => i !== S.cfg.left && i !== S.cfg.right) ?? 0;
+  const holdCan = (on: boolean) => {
+    held = on;
+    // 잡은 캔은 로봇의 일부 — 밀기 · 초음파에서 뺌
+    arena.discs = rescue() ? [...T.discs, ...(on ? [] : [can])] : [];
+  };
+  const carry = () => {
+    const f = robot.radius + CAN_R + 0.5;
+    const q = at(pose, { fwd: f, side: 0 });
+    can.x = Math.max(CAN_R, Math.min(MAT_W - CAN_R, q.x));
+    can.z = Math.max(CAN_R, Math.min(MAT_D - CAN_R, q.z));
+  };
+  const placeCan = (keepX = false) => {
+    let spots = victimSpots(curCourse());
+    if (keepX) {
+      const same = spots.filter((q) => q.dice[0] === dice[0] && q.dice[1] !== dice[1]);
+      if (same.length) spots = same;
+    }
+    if (!spots.length) {
+      can.x = can.z = -100;
+      return;
+    }
+    const s = spots[Math.floor(Math.random() * spots.length)];
+    can.x = s.x;
+    can.z = s.z;
+    dice = s.dice;
+  };
+  let bottleMeshes: THREE.Mesh[] = [];
+  // 요철 — 경기마다 선 위 아무 자리에 1 × 1 cm 막대(길이 16 cm), 선과 직각 또는 45°
+  type Rough = { x0: number; z0: number; x1: number; z1: number };
+  let rough: Rough[] = [];
+  const ROUGH_KINDS: TileKind[] = ['straight', 'curve', 'sharp', 'zigzag', 'peak', 'gap', 'hook', 'ladderc', 'hillc', 'hill', 'snake', 'rhombus', 'arc', 'ring', 'ladder'];
+  const makeRough = () => {
+    rough = [];
+    justOver[0] = justOver[1] = null;
+    if (S.rough === 'none') return;
+    const c = curCourse();
+    const dark = (x: number, z: number) => reflect(arena.color(x, z)) < 20;
+    const pts: [number, number][] = [];
+    c.tiles.forEach((p, i) => {
+      if (!p || p.ob || !ROUGH_KINDS.includes(p.k)) return;
+      const ox = (i % c.cols) * TILE, oz = Math.floor(i / c.cols) * TILE;
+      for (let u = 10; u <= 50; u += 1) for (let v = 10; v <= 50; v += 1) if (dark(ox + u, oz + v)) pts.push([ox + u, oz + v]);
+    });
+    const n = S.rough === 'square' ? 4 : 6;
+    for (let tries = 0; rough.length < n && tries < 400 && pts.length; tries++) {
+      const [x, z] = pts[Math.floor(Math.random() * pts.length)];
+      if (rough.some((r) => Math.hypot((r.x0 + r.x1) / 2 - x, (r.z0 + r.z1) / 2 - z) < 25)) continue;
+      // 선 방향 — 이 점을 지나는 방향 중 검정이 가장 길게 이어지는 쪽
+      let best = 0, bestN = -1;
+      for (let a = 0; a < 180; a += 5) {
+        const r = (a * Math.PI) / 180;
+        let k = 0;
+        for (let t = -5; t <= 5; t += 0.5) if (dark(x + Math.cos(r) * t, z + Math.sin(r) * t)) k++;
+        if (k > bestN) {
+          bestN = k;
+          best = r;
+        }
+      }
+      const tilt = S.rough === 'mixed' && Math.random() < 0.5 ? (Math.random() < 0.5 ? 45 : 135) : 90;
+      const a = best + (tilt * Math.PI) / 180;
+      const hl = 8;
+      rough.push({ x0: x - Math.cos(a) * hl, z0: z - Math.sin(a) * hl, x1: x + Math.cos(a) * hl, z1: z + Math.sin(a) * hl });
+    }
+  };
+  /** 바퀴마다 막 넘은 요철 — 그 요철에서 2 cm 넘게 멀어질 때까지는 다시 세지 않음(제자리에서 넘나들며 빙빙 돌지 않게) */
+  const justOver: (Rough | null)[] = [null, null];
+  const segDist = (r: Rough, x: number, z: number) => {
+    const vx = r.x1 - r.x0, vz = r.z1 - r.z0;
+    const t = Math.max(0, Math.min(1, ((x - r.x0) * vx + (z - r.z0) * vz) / (vx * vx + vz * vz)));
+    return Math.hypot(r.x0 + vx * t - x, r.z0 + vz * t - z);
+  };
+  /** 바퀴 w 가 (ax, az) → (bx, bz) 로 가며 요철을 넘었는지 */
+  const crossRough = (w: number, ax: number, az: number, bx: number, bz: number) => {
+    const j = justOver[w];
+    if (j && segDist(j, bx, bz) > 2) justOver[w] = null;
+    const hit = rough.find((r) => {
+      if (r === justOver[w]) return false;
+      const d1 = (bx - ax) * (r.z0 - az) - (bz - az) * (r.x0 - ax);
+      const d2 = (bx - ax) * (r.z1 - az) - (bz - az) * (r.x1 - ax);
+      const d3 = (r.x1 - r.x0) * (az - r.z0) - (r.z1 - r.z0) * (ax - r.x0);
+      const d4 = (r.x1 - r.x0) * (bz - r.z0) - (r.z1 - r.z0) * (bx - r.x0);
+      return d1 * d2 < 0 && d3 * d4 < 0;
+    });
+    if (hit) justOver[w] = hit;
+    return !!hit;
+  };
+  const newMatch = () => {
+    match = new RescueMatch(curCourse());
+    foul = null;
+    buildRescue();
+    makeRough();
+    buildRough();
+    syncArena();
+    placeCan();
+  };
+  let foul: Foul | null = null;
+  /** 페트병이 제 방 안에 있는지(규정 1.4.3) — order 의 차례로 */
+  const bottleHome = (k: number) => {
+    if (!match) return true;
+    const room = match.order[k];
+    return T.bottles.every((b, j) => b !== room || tileIndexAt(curCourse(), T.discs[j].x, T.discs[j].z) === room);
+  };
+  const toWorld = (i: number, p: Place, u: number, v: number): [number, number] => {
+    const c = curCourse();
+    const [x, z] = toTile(p, u, v);
+    return [(i % c.cols) * TILE + x, Math.floor(i / c.cols) * TILE + z];
+  };
+  const buildRescue = () => {
+    rq.clear();
+    T = things(curCourse());
+    if (!rescue()) return;
+    const std = (c: number, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, ...o });
+    // 출입문 — 기둥 둘(2 개씩 들어 있음) + 위 막대
+    for (let j = 0; j + 1 < T.boxes.length; j += 2) {
+      const a = T.boxes[j], b = T.boxes[j + 1];
+      for (const q of [a, b]) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(q.x1 - q.x0, 22, q.z1 - q.z0), std(0xef4444));
+        m.position.set((q.x0 + q.x1) / 2, 11, (q.z0 + q.z1) / 2);
+        rq.add(m);
+      }
+      const x0 = Math.min(a.x0, b.x0), x1 = Math.max(a.x1, b.x1), z0 = Math.min(a.z0, b.z0), z1 = Math.max(a.z1, b.z1);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 3, z1 - z0), std(0x2563eb));
+      bar.position.set((x0 + x1) / 2, 23.5, (z0 + z1) / 2);
+      rq.add(bar);
+    }
+    // 페트병 기둥(은박) — 밀리면 따라 움직임
+    bottleMeshes = T.discs.map((d) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(d.r, d.r, 30, 28), std(0xc0c4cc, { metalness: 0.8, roughness: 0.3 }));
+      m.position.set(d.x, 15, d.z);
+      rq.add(m);
+      return m;
+    });
+    // 언덕 — 높이 5 · 길이 28 · 폭 30, 가운데 검은 선
+    for (const r of T.ramps) {
+      const pt = (u: number, v: number, y: number) => {
+        const [x, z] = toWorld(r.i, r.p, u, v);
+        return [x, y, z];
+      };
+      const quad = (a: number[], b: number[], c: number[], d: number[]) => [...a, ...b, ...c, ...a, ...c, ...d];
+      const tri = (a: number[], b: number[], c: number[]) => [...a, ...b, ...c];
+      const verts = [
+        ...quad(pt(16, 15, 0), pt(30, 15, 5), pt(30, 45, 5), pt(16, 45, 0)),
+        ...quad(pt(30, 15, 5), pt(44, 15, 0), pt(44, 45, 0), pt(30, 45, 5)),
+        ...tri(pt(16, 15, 0), pt(44, 15, 0), pt(30, 15, 5)),
+        ...tri(pt(16, 45, 0), pt(30, 45, 5), pt(44, 45, 0)),
+      ];
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geo.computeVertexNormals();
+      rq.add(new THREE.Mesh(geo, std(0xe5e7eb, { side: THREE.DoubleSide })));
+      const lv = [...quad(pt(16, 29, 0.05), pt(30, 29, 5.05), pt(30, 31, 5.05), pt(16, 31, 0.05)), ...quad(pt(30, 29, 5.05), pt(44, 29, 0.05), pt(44, 31, 0.05), pt(30, 31, 5.05))];
+      const lg = new THREE.BufferGeometry();
+      lg.setAttribute('position', new THREE.Float32BufferAttribute(lv, 3));
+      rq.add(new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.DoubleSide })));
+    }
+    // 과속방지턱 — 막대 셋
+    for (const b of T.bumps) {
+      for (const u of [20, 30, 40]) {
+        const [x, z] = toWorld(b.i, b.p, u, 30);
+        const [x2] = toWorld(b.i, b.p, u + 1, 30);
+        const alongX = Math.abs(x2 - x) > 0.5;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(alongX ? 1.2 : 30, 0.8, alongX ? 30 : 1.2), std(0xf8fafc));
+        m.position.set(x, 0.4, z);
+        rq.add(m);
+      }
+    }
+    rq.add(canMesh);
+  };
+  const roughGroup = new THREE.Group();
+  const buildRough = () => {
+    roughGroup.clear();
+    for (const r of rough) {
+      const len = Math.hypot(r.x1 - r.x0, r.z1 - r.z0);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(len, 1, 1), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 }));
+      m.position.set((r.x0 + r.x1) / 2, 0.5, (r.z0 + r.z1) / 2);
+      m.rotation.y = -Math.atan2(r.z1 - r.z0, r.x1 - r.x0);
+      roughGroup.add(m);
+    }
+    if (!roughGroup.parent) rq.add(roughGroup);
+  };
+
+  const arena: Arena = { w: MAT_W, d: MAT_D, walls: S.walls, boxes: [], discs: [], color: sampler(matCanvas) };
   const syncArena = () => {
     arena.walls = S.walls;
-    arena.boxes = S.box ? [OBST] : [];
+    arena.boxes = [...(rescue() ? T.boxes : []), ...(S.box ? [OBST] : [])];
+    arena.discs = rescue() ? [...T.discs, ...(held ? [] : [can])] : [];
     walls.visible = S.walls;
     obst.visible = S.box;
   };
-  syncArena();
+  const camK = () => Math.max(MAT_W / 180, MAT_D / 120);
   const setMat = (k: MatKind) => {
     S.mat = k;
+    const w0 = MAT_W, d0 = MAT_D;
     matCanvas = drawMat(k);
     tex.image = matCanvas;
     tex.needsUpdate = true;
     arena.color = sampler(matCanvas);
+    if (w0 !== MAT_W || d0 !== MAT_D) {
+      matMesh.geometry.dispose();
+      matMesh.geometry = new THREE.PlaneGeometry(MAT_W, MAT_D);
+      matMesh.position.set(MAT_W / 2, 0, MAT_D / 2);
+      buildWalls();
+      arena.w = MAT_W;
+      arena.d = MAT_D;
+      setView(S.view);
+      size();
+    }
+    buildRescue();
+    if (rescue()) newMatch();
+    syncArena();
+    board.hidden = editBar.hidden = !rescue();
+    if (!rescue()) editing = false;
   };
+  buildRescue();
+  if (rescue()) newMatch();
+  syncArena();
 
   // 지나간 길
   const MAXP = 6000;
@@ -431,9 +713,32 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   };
   setRobot(robot);
   if (flat) sprite = topSprite(robot.obj);
+  // 집게(레스큐 매트) — 로봇 앞 두 집게발, 집게 모터 각도만큼 오므라듦
+  const jawMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
+  const jaws = new THREE.Group();
+  const jawBase = new THREE.Mesh(new THREE.BoxGeometry(1, 3, 13), jawMat);
+  const jawL = new THREE.Mesh(new THREE.BoxGeometry(7.5, 3, 0.8), jawMat);
+  const jawR = new THREE.Mesh(new THREE.BoxGeometry(7.5, 3, 0.8), jawMat);
+  jaws.add(jawBase, jawL, jawR);
+  robotHolder.add(jaws);
+  /** 집게발 사이 반 폭(cm) — 열림 6, 닫힘이면 캔에 닿는 데까지 */
+  const jawOpen = () => {
+    const t = Math.max(0, Math.min(1, gripDeg / 60));
+    return Math.max(held ? CAN_R + 0.4 : 1, 6 - t * 5);
+  };
+  const placeJaws = () => {
+    jaws.visible = rescue();
+    if (!jaws.visible) return;
+    const f = robot.radius;
+    const w = jawOpen();
+    jawBase.position.set(f, 3, 0);
+    jawL.position.set(f + 3.75, 3, -w - 0.4);
+    jawR.position.set(f + 3.75, 3, w + 0.4);
+  };
   const place = () => {
-    robotHolder.position.set(pose.x, 0, pose.z);
+    robotHolder.position.set(pose.x, rescue() ? heightAt(curCourse(), T, pose.x, pose.z) : 0, pose.z);
     robotHolder.rotation.y = -pose.h;
+    placeJaws();
   };
   place();
 
@@ -463,6 +768,18 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   // 링크
   const link: WorldLink = {
     reset() {
+      gripDeg = 0;
+      held = false;
+      if (rescue()) {
+        if (!match || match.over || match.done) newMatch();
+        else if (match.time > 0) {
+          match.restarts++;
+          match.restart();
+          placeCan(true);
+        }
+        foul = null;
+        wasRunning = true;
+      }
       pose = { ...S.start };
       h0 = pose.h;
       rate = 0;
@@ -473,9 +790,61 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     step(dt, moved) {
       const before = pose.h;
       const r = drive(pose, S.cfg, arena, moved[S.cfg.left] ?? 0, moved[S.cfg.right] ?? 0);
+      if (rescue() && rough.length) {
+        // 요철을 넘는 바퀴는 0.6 cm 덜 감 — 한쪽 바퀴만 넘으면(비스듬한 요철) 로봇이 그쪽으로 살짝 틀어짐
+        const half = S.cfg.track / 2;
+        const back = Math.sign((r.pose.x - pose.x) * Math.cos(pose.h) + (r.pose.z - pose.z) * Math.sin(pose.h));
+        let lose = 0, turnBy = 0;
+        for (const sd of [-half, half]) {
+          const a = at(pose, { fwd: 0, side: sd }), b = at(r.pose, { fwd: 0, side: sd });
+          if (crossRough(sd < 0 ? 0 : 1, a.x, a.z, b.x, b.z)) {
+            lose += 0.3;
+            turnBy += (sd < 0 ? -1 : 1) * (0.6 / S.cfg.track);
+          }
+        }
+        if (lose) {
+          // 넘은 자리에서 뒤로 밀지는 않음(그러면 다시 넘느라 그 자리에 갇힘) — 간 거리만 조금 줄이고 방향을 틂
+          const step = Math.hypot(r.pose.x - pose.x, r.pose.z - pose.z);
+          const k = Math.min(lose, step * 0.3);
+          r.pose.x -= Math.cos(r.pose.h) * k * back;
+          r.pose.z -= Math.sin(r.pose.h) * k * back;
+          r.pose.h += turnBy * back;
+        }
+      }
       pose = r.pose;
+      if (rescue()) {
+        const was = gripDeg;
+        gripDeg += moved[gripPort()] ?? 0;
+        if (!held && was < 60 && gripDeg >= 60) {
+          // 닫힐 때 캔이 집게 사이(로봇 앞 몇 cm, 가운데)에 있으면 잡음
+          const dx = can.x - pose.x, dz = can.z - pose.z;
+          const f = dx * Math.cos(pose.h) + dz * Math.sin(pose.h);
+          const sd = -dx * Math.sin(pose.h) + dz * Math.cos(pose.h);
+          if (f > robot.radius - 1 && f < robot.radius + CAN_R + 5 && Math.abs(sd) < 4) holdCan(true);
+        } else if (held && gripDeg <= 30) holdCan(false);
+        if (held) carry();
+      }
       rate = dt > 0 ? (((pose.h - before) * 180) / Math.PI) * (1000 / dt) : 0;
       addTrail(pose.x, pose.z);
+      if (rescue() && match && !match.over && !match.done) {
+        // 두 바퀴 사이에 선이 있는지 · 바퀴가 경기장(놓인 타일) 밖인지
+        const c = curCourse();
+        const half = S.cfg.track / 2;
+        let onLine = false, out = false;
+        for (let sd = -half; sd <= half + 0.01; sd += 1) {
+          const q = at(pose, { fwd: 0, side: sd });
+          if (reflect(arena.color(q.x, q.z)) < 45) onLine = true;
+          if (Math.abs(sd) > half - 0.5) {
+            const ti = tileIndexAt(c, q.x, q.z);
+            if (ti < 0 || !c.tiles[ti]) out = true;
+          }
+        }
+        const f = match.update(dt, pose.x, pose.z, onLine, out);
+        if (r.bump && T.boxes.some((b) => pose.x > b.x0 - S.cfg.radius - 1 && pose.x < b.x1 + S.cfg.radius + 1 && pose.z > b.z0 - S.cfg.radius - 1 && pose.z < b.z1 + S.cfg.radius + 1)) {
+          match.gate();
+          foul = 'gate';
+        } else if (f && S.judge) foul = f;
+      }
     },
     sense(port, kind, mode, k) {
       if (kind !== 'color' && kind !== 'ultra' && kind !== 'gyro' && kind !== 'touch' && kind !== 'ir') return undefined;
@@ -483,6 +852,11 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     },
   };
   vb.world = link;
+  // 매트가 늦게 열려 프로그램이 이미 돌고 있으면(🤖 매트에서 실행) 지금을 출발로
+  queueMicrotask(() => {
+    if (vb.isRunning) link.reset();
+  });
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rw = { match: () => match, pose: () => pose, arena: () => arena, cfg: () => S.cfg, can: () => can, things: () => T, held: () => held, grip: () => gripDeg, rough: () => rough, courses: () => COURSES, draw: () => { place(); if (flat) drawFlat(); }, flat: () => flat };
 
   // 놓기 — 실행 중이 아닐 때 매트를 누르면 그 자리로
   const ray = new THREE.Raycaster();
@@ -502,6 +876,12 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       px = hit.point.x;
       pz = hit.point.z;
     }
+    if (editing && rescue()) {
+      const c = curCourse();
+      const col = Math.floor(px / TILE), row = Math.floor(pz / TILE);
+      if (col >= 0 && row >= 0 && col < c.cols && row < c.rows) pickCell(row * c.cols + col);
+      return;
+    }
     S.start = { x: Math.round(px), z: Math.round(pz), h: S.start.h };
     pose = { ...S.start };
     save();
@@ -516,11 +896,12 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   // 보기
   const setView = (v: Saved['view']) => {
     S.view = v;
+    const k = camK();
     if (v === 'top') {
-      cam.position.set(MAT_W / 2, 210, MAT_D / 2 + 0.01);
+      cam.position.set(MAT_W / 2, 210 * k, MAT_D / 2 + 0.01);
       ctl.target.set(MAT_W / 2, 0, MAT_D / 2);
     } else if (v === 'angle') {
-      cam.position.set(MAT_W / 2, 120, MAT_D + 110);
+      cam.position.set(MAT_W / 2, 120 * k, MAT_D + 110 * k);
       ctl.target.set(MAT_W / 2, 0, MAT_D / 2);
     }
     ctl.enabled = v !== 'follow';
@@ -530,8 +911,12 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
 
   // 그리기
   const size = () => {
-    const w = wrap.clientWidth || 600;
+    let w = wrap.clientWidth || 600;
+    // 크게 보기 — 창 높이에 맞춤(위 머리줄 · 점수판 몫을 빼고)
+    const big = box.classList.contains('rw-big');
+    const room = big ? Math.max(240, window.innerHeight - wrap.getBoundingClientRect().top - 16) : 0;
     if (flat) {
+      if (big) w = Math.min(w, (room * MAT_W) / MAT_D);
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       flat.width = Math.round(w * dpr);
       flat.height = Math.round(((w * MAT_D) / MAT_W) * dpr);
@@ -539,7 +924,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       flat.style.height = (w * MAT_D) / MAT_W + 'px';
       return;
     }
-    const hh = Math.round(Math.min(520, Math.max(260, w * 0.62)));
+    const hh = big ? Math.round(room) : Math.round(Math.min(520, Math.max(260, w * 0.62)));
     renderer!.setSize(w, hh);
     cam.aspect = w / hh;
     cam.updateProjectionMatrix();
@@ -553,6 +938,19 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       return;
     }
     place();
+    const runTxt = vb.isRunning ? L('■ 멈춤', '■ Stop') : L('▶ 실행', '▶ Run');
+    if (bigRun.textContent !== runTxt) bigRun.textContent = runTxt;
+    if (rescue()) {
+      canMesh.position.set(can.x, CAN_H / 2, can.z);
+      bottleMeshes.forEach((m, j) => T.discs[j] && m.position.set(T.discs[j].x, 15, T.discs[j].z));
+      selMesh.visible = editing && cell >= 0;
+      if ((match?.over || foul) && vb.isRunning) vb.stop();
+      if (wasRunning && !vb.isRunning) {
+        wasRunning = false;
+        if (match && !foul && !held) match.end(pose.x, pose.z, can);
+      }
+      showBoard();
+    }
     if (flat) {
       drawFlat();
       raf = requestAnimationFrame(loop);
@@ -576,6 +974,58 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       g.fillStyle = '#8b5cf6';
       g.fillRect(OBST.x0, OBST.z0, OBST.x1 - OBST.x0, OBST.z1 - OBST.z0);
     }
+    if (rescue()) {
+      for (const r of T.ramps) {
+        const [ax, az] = toWorld(r.i, r.p, 16, 15), [bx, bz] = toWorld(r.i, r.p, 44, 45);
+        g.fillStyle = 'rgba(100,116,139,0.28)';
+        g.fillRect(Math.min(ax, bx), Math.min(az, bz), Math.abs(bx - ax), Math.abs(bz - az));
+        const [cx, cz] = toWorld(r.i, r.p, 30, 15), [dx, dz] = toWorld(r.i, r.p, 30, 45);
+        g.strokeStyle = 'rgba(71,85,105,0.7)';
+        g.lineWidth = 0.4;
+        g.beginPath();
+        g.moveTo(cx, cz);
+        g.lineTo(dx, dz);
+        g.stroke();
+      }
+      g.strokeStyle = '#94a3b8';
+      g.lineWidth = 1.2;
+      for (const b of T.bumps) for (const u of [20, 30, 40]) {
+        const [ax, az] = toWorld(b.i, b.p, u, 15), [bx, bz] = toWorld(b.i, b.p, u, 45);
+        g.beginPath();
+        g.moveTo(ax, az);
+        g.lineTo(bx, bz);
+        g.stroke();
+      }
+      g.strokeStyle = '#475569';
+      g.lineWidth = 1;
+      for (const r of rough) {
+        g.beginPath();
+        g.moveTo(r.x0, r.z0);
+        g.lineTo(r.x1, r.z1);
+        g.stroke();
+      }
+      g.fillStyle = '#ef4444';
+      for (const q of T.boxes) g.fillRect(q.x0, q.z0, q.x1 - q.x0, q.z1 - q.z0);
+      g.fillStyle = 'rgba(34,197,94,0.55)';
+      for (const d of T.discs) {
+        g.beginPath();
+        g.arc(d.x, d.z, d.r, 0, 7);
+        g.fill();
+      }
+      g.fillStyle = '#a1a1aa';
+      g.strokeStyle = '#52525b';
+      g.lineWidth = 0.4;
+      g.beginPath();
+      g.arc(can.x, can.z, can.r, 0, 7);
+      g.fill();
+      g.stroke();
+      if (editing && cell >= 0) {
+        const c = curCourse();
+        g.strokeStyle = '#f97316';
+        g.lineWidth = 1.2;
+        g.strokeRect((cell % c.cols) * TILE + 0.6, Math.floor(cell / c.cols) * TILE + 0.6, TILE - 1.2, TILE - 1.2);
+      }
+    }
     if (S.walls) {
       g.strokeStyle = '#c8a97e';
       g.lineWidth = 1.5;
@@ -593,6 +1043,14 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     g.translate(pose.x, pose.z);
     g.rotate(pose.h);
     if (sprite) g.drawImage(sprite.c, sprite.x0, sprite.z0, sprite.c.width / 10, sprite.c.height / 10);
+    if (rescue()) {
+      // 집게
+      const f = robot.radius, w = jawOpen();
+      g.fillStyle = '#334155';
+      g.fillRect(f - 0.5, -6.5, 1, 13);
+      g.fillRect(f, -w - 0.8, 7.5, 0.8);
+      g.fillRect(f, w, 7.5, 0.8);
+    }
     vb.sensorKinds().forEach((kd, port) => {
       if (kd !== 'color' && kd !== 'ultra' && kd !== 'ir') return;
       const m = mountOf(port, kd);
@@ -676,25 +1134,234 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     matSel.value = 'custom';
     save();
   });
-  const matSel = sel<MatKind>(L('매트', 'Mat'), [['line', L('매트: 검은 선 따라가기', 'Mat: follow the black line')], ['colors', L('매트: 색 칸', 'Mat: color squares')], ['blank', L('매트: 빈 바닥', 'Mat: empty floor')], ['custom', L('매트: 내 그림…', 'Mat: my picture…')]], S.mat, (v) => {
+  const matSel = sel<MatKind>(L('매트', 'Mat'), [['line', L('매트: 검은 선 따라가기', 'Mat: follow the black line')], ['colors', L('매트: 색 칸', 'Mat: color squares')], ['blank', L('매트: 빈 바닥', 'Mat: empty floor')], ['rescue', L('매트: 레스큐 경기장', 'Mat: rescue field')], ['custom', L('매트: 내 그림…', 'Mat: my picture…')]], S.mat, (v) => {
     if (v === 'custom' && !st.customMat) pic.click();
     setMat(v);
     if (!vb.isRunning) {
-      S.start = { ...START[v] };
+      S.start = startFor(v);
       pose = { ...S.start };
+      clearTrail();
     }
+    showEdit();
     save();
   });
+  // ── 레스큐: 채점판 · 코스 꾸미기 ──
+  let editing = false;
+  let cell = -1;
+  const clearTrail = () => {
+    trailN = 0;
+    trailGeo.setDrawRange(0, 0);
+  };
+  const selMesh = new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0.6, 0, 0.6), new THREE.Vector3(TILE - 0.6, 0, 0.6), new THREE.Vector3(TILE - 0.6, 0, TILE - 0.6), new THREE.Vector3(0.6, 0, TILE - 0.6)]),
+    new THREE.LineBasicMaterial({ color: 0xf97316 }),
+  );
+  selMesh.visible = false;
+  scene.add(selMesh);
+  const moveSel = () => {
+    if (cell < 0) return;
+    const c = curCourse();
+    selMesh.position.set((cell % c.cols) * TILE, 0.4, Math.floor(cell / c.cols) * TILE);
+  };
+  const mmss = (ms: number) => {
+    const t = Math.floor(Math.min(ms, MATCH_MS) / 1000);
+    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  };
+  const scoreTxt = h('span', { class: 'rw-score' });
+  let lastScore = '';
+  let wasRunning = false;
+  const FOUL: Record<Foul, [string, string]> = {
+    line: ['선 이탈 — 이 방 점수 없음', 'Left the line: no points for this room'],
+    gate: ['출입문 기둥에 닿음 — 처음 자리부터 재출발', 'Touched the gate: restart from the start'],
+    ramp: ['언덕 밖으로 떨어짐 — 이 방 점수 없음', 'Fell off the ramp: no points for this room'],
+    out: ['바퀴가 경기장 밖으로 나감', 'A wheel left the field'],
+  };
+  const showBoard = () => {
+    if (!match) return;
+    const n = Math.max(0, match.order.length - 1);
+    const rooms = match.roomPoints(bottleHome);
+    const total = rooms + (match.rescued ? 10 : 0);
+    let t = L(
+      `⏱ ${mmss(match.time)} / 3:00 · 통과한 방 ${rooms / 10}/${n} (${rooms}점) · 구조 ${match.rescued ? '✔ 10점' : '–'} · 합계 ${total}점${match.restarts ? ` · 재출발 ${match.restarts}번` : ''} · 🎲 조난자 x${dice[0]} y${dice[1]}`,
+      `⏱ ${mmss(match.time)} / 3:00 · rooms passed ${rooms / 10}/${n} (${rooms} pts) · rescue ${match.rescued ? '✔ 10 pts' : '–'} · total ${total} pts${match.restarts ? ` · restarts ${match.restarts}` : ''} · 🎲 victim x${dice[0]} y${dice[1]}`,
+    );
+    if (match.done) t += L(' · 🎉 구조 완료 — 경기 끝 (🏁 새 경기)', ' · 🎉 Rescued: match over (🏁 New match)');
+    else if (match.over) t += L(' · ⏰ 시간 끝', ' · ⏰ Time is up');
+    else if (match.foul) t += ' · ⚠️ ' + L(...FOUL[match.foul]) + (vb.isRunning ? '' : L(' — 다시 실행하면 재출발(시간은 이어짐)', ': run again to restart (the clock keeps going)'));
+    if (t !== lastScore) scoreTxt.textContent = lastScore = t;
+  };
+  const refreshCourse = () => {
+    setMat('rescue');
+    S.start = rescueStart(curCourse());
+    if (!vb.isRunning) pose = { ...S.start };
+    clearTrail();
+    cell = Math.min(cell, curCourse().tiles.length - 1);
+    moveSel();
+    showEdit();
+    save();
+  };
+  const courseSel = sel<string>(L('코스', 'Course'), [...COURSES.map((c): [string, string] => [c.id, L(c.ko, c.en)]), ['my', L('내 코스', 'My course')]], S.course, (v) => {
+    if (vb.isRunning) {
+      courseSel.value = S.course;
+      return;
+    }
+    if (v === 'my' && !st.myCourse) {
+      st.myCourse = JSON.parse(JSON.stringify(curCourse()));
+      saveCourse();
+    }
+    S.course = v;
+    refreshCourse();
+  });
+  const board = h('div', { class: 'rw-bar rw-board' },
+    scoreTxt,
+    btn(L('🏁 새 경기', '🏁 New match'), L('시간 · 점수를 처음으로, 조난자를 새로 놓기', 'Reset time and score, place the victim again'), () => {
+      if (vb.isRunning) return;
+      // 레스큐 베이직 12장 — 경기마다 가운데 열 장을 새로 섞음
+      if (S.course === 'rb') {
+        const c = COURSES.find((x) => x.id === 'rb')!;
+        c.c = rbCourse();
+        refreshCourse();
+      }
+      newMatch();
+      pose = { ...S.start };
+      clearTrail();
+    }),
+    btn(L('🎲 조난자 다시 놓기', '🎲 Move the victim'), L('주사위로 조난자 자리를 새로', 'Roll the dice for a new victim spot'), () => {
+      if (!vb.isRunning) placeCan();
+    }),
+    check(L('심판 (선 이탈 · 출입문 접촉이면 멈춤)', 'Referee (stop when leaving the line or touching the gate)'), S.judge, (v) => (S.judge = v)),
+    sel<Saved['rough']>(L('요철', 'Bumps'), [['none', L('요철 없음', 'No bumps')], ['square', L('요철 4개 (선과 직각)', '4 bumps (square to the line)')], ['mixed', L('요철 6개 (45° 섞어서)', '6 bumps (some at 45°)')]], S.rough, (v) => {
+      S.rough = v;
+      save();
+      if (!vb.isRunning && rescue()) {
+        makeRough();
+        buildRough();
+      }
+    }),
+  );
+  // 코스 꾸미기
+  const myC = () => st.myCourse!;
+  const kindSel = sel<string>(L('타일', 'Tile'), [['', L('타일: 빈 칸', 'Tile: empty')], ...(Object.keys(KINDS) as TileKind[]).filter((k) => k !== 'gap').map((k): [string, string] => [k, L('타일: ' + KINDS[k].ko, 'Tile: ' + KINDS[k].en)])], '', (v) => {
+    if (cell < 0) return;
+    const old = myC().tiles[cell];
+    myC().tiles[cell] = v ? { k: v as TileKind, r: old?.r ?? 0, ...(old?.f ? { f: true } : {}), ...(old?.ob && v !== 'victim' ? { ob: old.ob } : {}) } : null;
+    saveCourse();
+    refreshCourse();
+  });
+  const obSel = sel<string>(L('장애물', 'Obstacle'), [['', L('장애물: 없음', 'Obstacle: none')], ...(Object.keys(OBSTACLES) as Obstacle[]).map((k): [string, string] => [k, L('장애물: ' + OBSTACLES[k].ko, 'Obstacle: ' + OBSTACLES[k].en)])], '', (v) => {
+    const p = cell >= 0 ? myC().tiles[cell] : null;
+    if (!p) return;
+    if (v && p.k !== 'victim') p.ob = v as Obstacle;
+    else delete p.ob;
+    saveCourse();
+    refreshCourse();
+  });
+  const tweak = (f: (p: Place) => void) => () => {
+    const p = cell >= 0 ? myC().tiles[cell] : null;
+    if (!p) return;
+    f(p);
+    saveCourse();
+    refreshCourse();
+  };
+  const resize = (cols: number, rows: number) => {
+    const c = myC();
+    const tiles: (Place | null)[] = [];
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) tiles.push(r < c.rows && q < c.cols ? c.tiles[r * c.cols + q] : null);
+    st.myCourse = { cols, rows, tiles };
+    cell = -1;
+    saveCourse();
+    refreshCourse();
+  };
+  const colsSel = sel<string>(L('가로 타일 수', 'Tiles across'), [2, 3, 4, 5, 6].map((n): [string, string] => [String(n), L(`가로 ${n}`, `${n} across`)]), '3', (v) => resize(+v, myC().rows));
+  const rowsSel = sel<string>(L('세로 타일 수', 'Tiles down'), [2, 3, 4, 5].map((n): [string, string] => [String(n), L(`세로 ${n}`, `${n} down`)]), '2', (v) => resize(myC().cols, +v));
+  const editInfo = h('span', { class: 'rw-lab' });
+  const tools = h('div', { class: 'rw-bar' },
+    kindSel,
+    btn(L('↻ 돌리기', '↻ Rotate'), L('고른 타일을 90° 돌리기', 'Rotate the chosen tile 90°'), tweak((p) => (p.r = (p.r + 1) % 4))),
+    btn(L('⇋ 뒤집기', '⇋ Mirror'), L('고른 타일을 거울처럼 뒤집기', 'Mirror the chosen tile'), tweak((p) => (p.f = !p.f))),
+    obSel, colsSel, rowsSel, editInfo);
+  const editBtn = btn(L('✏️ 코스 꾸미기', '✏️ Edit course'), L('타일을 골라 내 코스를 만들기', 'Build your own course from tiles'), () => {
+    if (vb.isRunning) return;
+    if (editing) {
+      editing = false;
+      showEdit();
+      return;
+    }
+    if (S.course !== 'my') {
+      if (!st.myCourse || confirm(L('지금 코스를 바탕으로 내 코스를 새로 꾸밀까요?\n(취소 = 전에 만든 내 코스를 고치기)', 'Start your course from the current one?\n(Cancel = keep editing your earlier course)'))) {
+        st.myCourse = JSON.parse(JSON.stringify(curCourse()));
+        saveCourse();
+      }
+      S.course = 'my';
+      courseSel.value = 'my';
+      refreshCourse();
+    }
+    editing = true;
+    showEdit();
+  });
+  const pickCell = (i: number) => {
+    cell = i;
+    moveSel();
+    showEdit();
+  };
+  function showEdit() {
+    const on = rescue() && editing;
+    tools.hidden = !on;
+    editBtn.textContent = editing ? L('✔ 꾸미기 끝', '✔ Done editing') : L('✏️ 코스 꾸미기', '✏️ Edit course');
+    if (!on || !st.myCourse) return;
+    const c = myC();
+    const p = cell >= 0 ? c.tiles[cell] : null;
+    kindSel.value = p?.k ?? '';
+    obSel.value = p?.ob ?? '';
+    colsSel.value = String(c.cols);
+    rowsSel.value = String(c.rows);
+    const o = courseOrder(c);
+    const ok = o.length > 1 && c.tiles[o[o.length - 1]]?.k === 'victim';
+    const starts = c.tiles.filter((t) => t?.k === 'start').length;
+    editInfo.textContent = (cell < 0 ? L('매트에서 타일 칸을 누르세요. ', 'Click a tile spot on the mat. ') : '')
+      + (starts !== 1 ? L('출발 타일을 하나 놓으세요.', 'Place one start tile.') : ok ? L(`✔ 출발부터 조난자 방까지 ${o.length}개 타일이 이어져요`, `✔ ${o.length} tiles connect from start to the rescue room`) : L(`출발부터 ${o.length}개 타일이 이어져요 — 조난자 방까지 이어 주세요`, `${o.length} tiles connect from the start; connect them to the rescue room`));
+  }
+  const editBar = h('div', { class: 'rw-bar' }, courseSel, editBtn);
+  tools.hidden = true;
+  board.hidden = editBar.hidden = !rescue();
+
   const ports = (['A', 'B', 'C', 'D'] as const).map((p, i): [string, string] => [String(i), p]);
   const trackIn = num(L('바퀴 사이 (cm)', 'Wheel spacing (cm)'), S.cfg.track, (v) => (S.cfg.track = v));
 
+  // ⛶ 크게 보기 — 브라우저 전체 화면(안 되면 창 가득), 다시 누르거나 Esc 로 돌아옴
+  const bigBtn = btn(L('⛶ 크게 보기', '⛶ Full screen'), L('매트를 화면 가득 크게', 'Show the mat full screen'), () => setBig(!box.classList.contains('rw-big')));
+  const bigRun = btn(L('▶ 실행', '▶ Run'), L('프로그램 실행 · 멈춤', 'Run or stop the program'), () => (vb.isRunning ? vb.stop() : vb.start()));
+  bigRun.classList.add('rw-bigonly');
+  const setBig = (on: boolean) => {
+    if (on === box.classList.contains('rw-big')) return;
+    box.classList.toggle('rw-big', on);
+    document.documentElement.classList.toggle('rw-noscroll', on);
+    bigBtn.textContent = on ? L('🗗 작게 보기', '🗗 Exit full screen') : L('⛶ 크게 보기', '⛶ Full screen');
+    if (on) {
+      if (box.requestFullscreen) box.requestFullscreen().catch(() => undefined);
+    } else if (document.fullscreenElement === box) document.exitFullscreen().catch(() => undefined);
+    requestAnimationFrame(size);
+  };
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && box.classList.contains('rw-big')) setBig(false);
+    else requestAnimationFrame(size);
+  });
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && box.classList.contains('rw-big')) setBig(false);
+  };
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('resize', () => box.classList.contains('rw-big') && size());
   box.append(
     h('div', { class: 'rw-head' },
       h('h3', { class: 'vb-h' }, L('🤖 3D 로봇 · 매트', '🤖 3D robot and mat')),
-      btn('✕', L('닫기', 'Close'), () => {
-        stopAll();
-        close();
-      })),
+      h('span', { class: 'rw-tools' },
+        bigRun,
+        bigBtn,
+        btn('✕', L('닫기', 'Close'), () => {
+          setBig(false);
+          stopAll();
+          close();
+        }))),
     h('div', { class: 'rw-bar' },
       btn(L('📂 모형 넣기 (.io)', '📂 Load a model (.io)'), L('BrickLink Studio .io · LDraw .ldr · .mpd', 'BrickLink Studio .io, LDraw .ldr or .mpd'), () => file.click()),
       btn(L('기본 로봇', 'Basic robot'), L('단순한 바퀴 로봇으로', 'Use a simple wheeled robot'), () => {
@@ -717,7 +1384,10 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       }),
       flat ? h('span', { class: 'rw-lab' }, L('위에서 본 그림 (이 브라우저는 3D 를 못 써요)', 'Top view (this browser cannot show 3D)')) : sel(L('보기', 'View'), [['angle', L('보기: 비스듬히', 'View: angled')], ['top', L('보기: 위에서', 'View: from above')], ['follow', L('보기: 따라가기', 'View: follow')]], S.view, setView),
       file, pic),
+    editBar,
+    tools,
     wrap,
+    board,
     h('div', { class: 'rw-bar' },
       h('span', { class: 'rw-lab' }, L('바퀴 모터 왼쪽', 'Wheel motors: left')),
       sel(L('왼쪽 바퀴 모터', 'Left wheel motor'), ports, String(S.cfg.left), (v) => {
@@ -747,7 +1417,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       btn('⟳', L('오른쪽으로 15° 돌리기', 'Turn 15° right'), () => turn(15)),
       btn(L('처음 자리', 'Start spot'), L('매트의 처음 자리로', 'Back to the mat start spot'), () => {
         if (vb.isRunning) return;
-        S.start = { ...START[S.mat] };
+        S.start = startFor(S.mat);
         pose = { ...S.start };
         save();
       }),
@@ -755,7 +1425,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     info,
     note,
   );
-  note.append(L('컬러 · 초음파 · 자이로 · 터치 · 적외선(거리) 센서는 매트에서 값을 읽어요. 팔 · 집게 같은 다른 모터는 움직이지 않아요. 부품 모양: ', 'Color, ultrasonic, gyro, touch and infrared (distance) sensors read the mat. Other motors (arms, grabbers) do not move. Part shapes: '),
+  note.append(L('컬러 · 초음파 · 자이로 · 터치 · 적외선(거리) 센서는 매트에서 값을 읽어요. 팔 같은 다른 모터는 움직이지 않지만, 레스큐 매트에서는 바퀴가 아닌 첫 모터(보통 A)가 집게예요 — + 방향으로 60° 넘게 돌리면 닫혀서 바로 앞의 캔을 잡고, 30° 아래로 되돌리면 놓아요. 레스큐 경기장: 타일 60 cm, 출입문 안쪽 19 cm, 조난자는 내용물이 든 코코팜 캔(지름 5.3 cm · 높이 13 cm), 집게로 잡거나 로봇 몸으로 밀어서 초록 칸에 넣어요(언덕 · 과속방지턱은 모양만). 빨강 · 파랑 표시의 뜻은 대회 규칙서를 따라 프로그램하세요. 부품 모양: ', 'Color, ultrasonic, gyro, touch and infrared (distance) sensors read the mat. Other motors (arms) do not move, but on the rescue mat the first non-wheel motor (usually A) is a gripper: turn it more than 60° in the + direction to close it on the can right in front, and back below 30° to let go. Rescue field: 60 cm tiles, gates 19 cm wide inside; the victim is a full Coco Palm can (5.3 cm wide, 13 cm tall); grab it or push it into the green area with the robot body (ramps and bumps are only shapes). Program the red and blue marks as the rulebook says. Part shapes: '),
     h('a', { href: 'https://www.ldraw.org/', target: '_blank', rel: 'noopener' }, 'LDraw.org'), ' (CC BY 2.0)');
   info.textContent = L('기본 로봇이에요. 📂 모형 넣기로 Studio 모형을 넣어 보세요.', 'This is the basic robot. Use 📂 Load a model to bring in a Studio model.');
   size();

@@ -114,9 +114,21 @@ export interface WorldLink {
 let worldOpen = false;
 let worldScroll = false;
 /** '🤖 매트에서 실행' — 다음 가상 브릭에서 매트를 바로 열고 그 자리로 화면을 옮김 */
-export function openWorldNext(): void {
+export function openWorldNext(mat?: string | null): void {
   worldOpen = true;
   worldScroll = true;
+  worldMat = mat ?? null;
+}
+/** 프로그램이 고른 매트 — 맨 위 주석 '# 매트: rescue' (파이썬) 처럼 */
+let worldMat: string | null = null;
+export function takeWorldMat(): string | null {
+  const m = worldMat;
+  worldMat = null;
+  return m;
+}
+/** 프로그램 글에서 매트 이름 찾기 — '# 매트: rescue' · '# mat: line' */
+export function matFromText(t: string): string | null {
+  return /^\s*#\s*(?:매트|mat)\s*[:=]\s*([a-z]+)/im.exec(t)?.[1]?.toLowerCase() ?? null;
 }
 
 export interface VirtualBrickOptions {
@@ -202,7 +214,26 @@ export class VirtualBrick {
 
   // ── 실행 ─────────────────────────────
 
+  /** 한 번 돈 프로그램을 처음부터 다시 — 새 Vm 에 같은 연결 */
+  private ran = false;
   start(): void {
+    if (this.ran) {
+      const old = this.vm;
+      this.vm = new Vm(this.o.rbf);
+      this.vm.io = old.io;
+      this.vm.sensor = old.sensor;
+      this.vm.iic = old.iic;
+      this.vm.random = old.random;
+      for (const m of this.motors) {
+        m.deg = 0;
+        m.speed = 0;
+        m.set = 0;
+        m.job = null;
+      }
+      this.clearAll();
+      this.flush();
+    }
+    this.ran = true;
     try {
       this.audio = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
     } catch {
@@ -244,6 +275,9 @@ export class VirtualBrick {
       this.t0 += el - this.last - 16;
       el = this.last + 16;
     }
+    // 개발 때만 — 빨리 감기(window.__turbo = 한 번에 갈 ms)로 샘플 시험
+    const turbo = import.meta.env.DEV ? (window as unknown as { __turbo?: number }).__turbo : 0;
+    if (turbo) el = this.last + turbo;
     while (this.last < el) {
       const target = Math.min(el, this.last + 5);
       vm.run(2500, target, true); // 5ms 에 2,500 걸음 — 실제 브릭 빠르기쯤

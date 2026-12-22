@@ -1,3 +1,4 @@
+# mat: line
 # Follow the line on the mat — click '🤖 Run on the mat' above
 # Goes once around the black line on the virtual mat and stops on the red square.
 # Plug in: motors B and C (wheels), sensor 3 color — it runs the same on a real robot

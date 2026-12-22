@@ -22,6 +22,8 @@ import pixyEn from './samples/pixy_chase.en.py?raw';
 import pixyKo from './samples/pixy_chase.ko.py?raw';
 import matEn from './samples/mat_line.en.py?raw';
 import matKo from './samples/mat_line.ko.py?raw';
+import rescueEn from './samples/rescue.en.py?raw';
+import rescueKo from './samples/rescue.ko.py?raw';
 
 export interface Sample {
   /** 열었을 때 프로그램 이름 */
@@ -168,5 +170,18 @@ export const SAMPLES: Sample[] = [
     ],
     uses: [L('함수', 'functions'), L('재귀', 'recursion'), 'class', L('상속', 'inheritance'), L('동시 실행', 'threads'), L('목록', 'lists'), L('사전', 'dict'), L('집합', 'set'), L('모터', 'motors'), L('센서', 'sensors'), L('소리', 'sound'), L('화면', 'screen')],
     src: L(showKo, showEn),
+  },
+  {
+    file: 'rescue',
+    name: L('레스큐 베이직 (매트)', 'Rescue Basic (mat)'),
+    level: 3,
+    text: L('로보컵 레스큐 베이직 경기장에서 컬러 센서 둘로 선을 따라가고, 초음파로 조난자 캔을 찾아 집게로 초록 칸에 옮겨요.', 'On the RoboCup Rescue Basic field, two color sensors follow the line; the ultrasonic sensor finds the victim can and the gripper carries it to the green area.'),
+    steps: [
+      L('위의 🤖 매트에서 실행 을 누르세요. 레스큐 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Run on the mat above. The rescue field opens with the time and score.'),
+      L('🏁 새 경기 를 누를 때마다 출발 · 조난자 방 말고 가운데 타일 열 장이 새로 섞여요. 여러 번 해 보세요.', 'Each 🏁 New match shuffles the ten tiles between the start and the rescue room. Try several.'),
+      L('요철을 45° 섞어서 로 바꾸고, 🎲 조난자 다시 놓기 로 캔 자리도 바꿔 보세요.', 'Set the bumps to some at 45° and use 🎲 Move the victim too.'),
+    ],
+    uses: [L('가상 매트', 'virtual mat'), L('컬러 둘', 'two color sensors'), L('초음파', 'ultrasonic'), L('집게 모터', 'gripper motor'), 'math'],
+    src: L(rescueKo, rescueEn),
   },
 ];
