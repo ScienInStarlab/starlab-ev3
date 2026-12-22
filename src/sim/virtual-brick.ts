@@ -152,6 +152,8 @@ export class VirtualBrick {
   private motors: Motor[];
   private sensors: Sensor[];
   private led = 1;
+  /** 화면에 쓴 글(지울 때까지) — 매트 심판이 봄(메이즈 D · F) */
+  private texts: string[] = [];
   private ledEls: HTMLElement[] = [];
   private motorEls: { needle: SVGElement; deg: HTMLElement; spd: HTMLElement }[] = [];
   private pressed = new Set<number>();
@@ -231,6 +233,7 @@ export class VirtualBrick {
         m.job = null;
       }
       this.clearAll();
+      this.texts = [];
       this.flush();
     }
     this.ran = true;
@@ -336,11 +339,13 @@ export class VirtualBrick {
       case 'UI_DRAW.UPDATE':
         return this.flush();
       case 'UI_DRAW.CLEAN':
+        this.texts = [];
         return this.clearAll();
       case 'UI_DRAW.FILLWINDOW': {
         const y0 = N(1), y1 = N(2);
         this.bx.fillStyle = N(0) ? '#000' : '#fff';
         this.bx.fillRect(0, y0, W, y1 ? y1 : H - y0);
+        if (y0 === 0 && (!y1 || y1 >= H)) this.texts = [];
         return;
       }
       case 'UI_DRAW.SCROLL': {
@@ -359,6 +364,8 @@ export class VirtualBrick {
         this.bx.textBaseline = 'top';
         this.bx.fillStyle = N(0) ? '#000' : '#fff';
         this.bx.fillText(String(a[3] ?? ''), N(1), N(2));
+        this.texts.push(String(a[3] ?? ''));
+        if (this.texts.length > 30) this.texts.shift();
         return;
       }
       case 'UI_DRAW.PIXEL':
@@ -755,6 +762,15 @@ export class VirtualBrick {
   }
 
   /** 포트마다 꽂은 센서 종류 */
+  /** 화면에 쓴 글(지우기 전까지) */
+  screenText(): string {
+    return this.texts.join(' ');
+  }
+  /** 불빛 색 — '' 꺼짐 · 'green' · 'red' · 'orange' */
+  ledColor(): string {
+    const p = this.led;
+    return p === 0 ? '' : [2, 5, 8].includes(p) ? 'red' : [3, 6, 9].includes(p) ? 'orange' : 'green';
+  }
   sensorKinds(): SensorKind[] {
     return this.sensors.map((s) => s.kind);
   }

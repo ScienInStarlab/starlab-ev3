@@ -28,7 +28,8 @@ export interface DriveCfg {
   radius: number;
 }
 /** 센서 자리 — 로봇 기준 앞(+) · 오른쪽(+) cm */
-export interface Mount { fwd: number; side: number }
+/** a = 센서가 보는 방향(도, 앞 0 · 오른쪽 +90) */
+export interface Mount { fwd: number; side: number; a?: number }
 
 export const fwdOf = (h: number) => ({ x: Math.cos(h), z: Math.sin(h) });
 export function at(p: Pose, m: Mount) {
@@ -173,13 +174,14 @@ export function sense(a: Arena, kind: Kind, m: Mount, pr: Probe, mode: number, k
     }
     case 'ultra': {
       // 초음파는 부채꼴로 퍼짐 — 가운데와 ±4° · ±8° 중 가장 가까운 것
-      const d = Math.min(...[-8, -4, 0, 4, 8].map((g) => ray(a, p.x, p.z, pr.pose.h + (g * Math.PI) / 180, 255)));
+      const look = pr.pose.h + ((m.a ?? 0) * Math.PI) / 180;
+      const d = Math.min(...[-8, -4, 0, 4, 8].map((g) => ray(a, p.x, p.z, look + (g * Math.PI) / 180, 255)));
       const cm = d === Infinity ? 255 : Math.min(255, Math.round(d * 10) / 10);
       return mode === 1 ? Math.round((cm / 2.54) * 10) / 10 : mode === 2 ? (cm < 255 ? 1 : 0) : cm;
     }
     case 'ir': {
       if (mode !== 0) return undefined;
-      const d = ray(a, p.x, p.z, pr.pose.h, 100);
+      const d = ray(a, p.x, p.z, pr.pose.h + ((m.a ?? 0) * Math.PI) / 180, 100);
       return d === Infinity ? 100 : Math.min(100, Math.round(d * 0.7));
     }
     case 'gyro': {

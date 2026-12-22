@@ -694,6 +694,7 @@ html.in-project #app { height: 100vh; }
 .vb-world { margin-top: 12px; }
 .rw-head { display: flex; justify-content: space-between; align-items: center; }
 .rw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.rw-bar[hidden] { display: none; }
 .rw-view { width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid #d1d5db; touch-action: none; }
 .rw-view canvas { display: block; }
 /* ⛶ 크게 보기 — 매트만 화면 가득(설정 줄은 숨김) */
