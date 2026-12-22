@@ -206,14 +206,15 @@ def inside(r, deg, lo, hi):
 
 def find_can(far):
     # Turn once around measuring with the ultrasonic sensor; the nearest thing within far cm inside the room is the can
-    # The beam spreads about ±8°, so a slanted wall reads short: keep only points still inside the room 8° to each side
+    # The field is open (no walls), so the sensor can also see things outside the room (a bottle on another tile, people,
+    # desks). The beam spreads about ±8°: keep only points still inside the room 8° to each side
     d = []
     ang = []
     for i in range(36):
         robot.turn(10)
         d.append(sonar.distance() / 10)
         ang.append(heading())
-    # Skip places already found to be a wall (NX, NY)
+    # Skip places already found not to be the can (NX, NY)
     best = -1
     bx = -1
     by = -1
@@ -260,8 +261,8 @@ def aim():
     return near / 10
 
 
-def wall_dist():
-    # The distance the ultrasonic sensor would read to the room walls (a 0-60 cm square) from here: the nearest within the ±8° spread
+def edge_dist():
+    # The distance from here to the room's edge (a 0-60 cm square): the nearest within the ±8° spread
     sx = X + 9 * math.sin(math.radians(TH))
     sy = Y + 9 * math.cos(math.radians(TH))
     best = 999
@@ -281,8 +282,8 @@ def wall_dist():
 
 
 def is_can():
-    # Over 4 cm nearer than the wall means the can; an echo from a slanted wall reads about the wall distance
-    return sonar.distance() / 10 < wall_dist() - 4
+    # Over 4 cm nearer than the room's edge means the can inside the room; things outside read farther
+    return sonar.distance() / 10 < edge_dist() - 4
 
 
 def catch_can():
@@ -305,12 +306,13 @@ NX = []
 NY = []
 follow_line()
 forward(10)
-# From the entrance only trust near readings (within 17 cm): farther, a slanted wall can look like the can
+# From the entrance only trust near readings (within 17 cm); farther ones are checked again from the middle (this also
+# filters slanted walls on fields that have them)
 cx, cy = find_can(17)
 found = False
 for t in range(4):
     if cx < 0:
-        # Go to the middle of the room and look again; after two walls, go where the far corner is easy to see (42, 42)
+        # Go to the middle of the room and look again; after two misses, go where the far corner is easy to see (42, 42)
         if t < 2:
             goto(30, 30)
         else:
@@ -330,7 +332,7 @@ for t in range(4):
     if is_can():
         found = True
         break
-    # It was a wall: note the place and look for the next one
+    # Not the can: note the place and look for the next one
     NX.append(cx)
     NY.append(cy)
     cx = -1

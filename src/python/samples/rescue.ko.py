@@ -206,14 +206,15 @@ def inside(r, deg, lo, hi):
 
 def find_can(far):
     # 한 바퀴 돌며 초음파로 재고, far cm 안에서 방 안에 있는 가장 가까운 것을 캔으로 봄
-    # 초음파는 ±8° 쯤 퍼져서 비스듬한 벽도 가깝게 재므로, 양옆 8° 로 놓아 봐도 방 안인 것만
+    # 경기장은 벽이 없는 개방형이라 방 밖의 것(다른 타일의 물통 · 사람 · 책상)도 잴 수 있음 — 초음파는 ±8° 쯤 퍼지므로,
+    # 양옆 8° 로 놓아 봐도 방 안인 것만
     d = []
     ang = []
     for i in range(36):
         robot.turn(10)
         d.append(sonar.distance() / 10)
         ang.append(heading())
-    # 벽이라고 밝혀진 자리(NX · NY) 근처는 건너뜀
+    # 캔이 아니라고 밝혀진 자리(NX · NY) 근처는 건너뜀
     best = -1
     bx = -1
     by = -1
@@ -260,8 +261,8 @@ def aim():
     return near / 10
 
 
-def wall_dist():
-    # 지금 자리 · 방향에서 초음파가 방 벽(0 ~ 60 cm 네모)까지 잴 거리 — 퍼지는 ±8° 중 가장 가까운 것
+def edge_dist():
+    # 지금 자리 · 방향에서 방 가장자리(0 ~ 60 cm 네모)까지 거리 — 퍼지는 ±8° 중 가장 가까운 것
     sx = X + 9 * math.sin(math.radians(TH))
     sy = Y + 9 * math.cos(math.radians(TH))
     best = 999
@@ -281,8 +282,8 @@ def wall_dist():
 
 
 def is_can():
-    # 벽까지보다 4 cm 넘게 가깝게 재면 캔 — 비스듬한 벽에서 온 것이면 벽 거리와 거의 같음
-    return sonar.distance() / 10 < wall_dist() - 4
+    # 방 가장자리보다 4 cm 넘게 가까우면 방 안의 캔 — 방 밖의 것이면 가장자리보다 멂
+    return sonar.distance() / 10 < edge_dist() - 4
 
 
 def catch_can():
@@ -305,12 +306,12 @@ NX = []
 NY = []
 follow_line()
 forward(10)
-# 입구에서는 가까운 것(17 cm 안)만 — 더 멀면 비스듬한 벽이 캔처럼 보일 수 있음
+# 입구에서는 가까운 것(17 cm 안)만 — 더 먼 것은 방 가운데에서 다시 봄(경기장에 벽이 있는 경우 비스듬한 벽도 거름)
 cx, cy = find_can(17)
 found = False
 for t in range(4):
     if cx < 0:
-        # 방 가운데로 가서 다시 찾음 — 두 번 벽이었으면 안쪽 구석이 잘 보이는 자리(42, 42)로
+        # 방 가운데로 가서 다시 찾음 — 두 번 캔이 아니었으면 안쪽 구석이 잘 보이는 자리(42, 42)로
         if t < 2:
             goto(30, 30)
         else:
@@ -330,7 +331,7 @@ for t in range(4):
     if is_can():
         found = True
         break
-    # 벽이었음 — 그 자리를 적어 두고 다음 것을 찾음
+    # 캔이 아니었음 — 그 자리를 적어 두고 다음 것을 찾음
     NX.append(cx)
     NY.append(cy)
     cx = -1
