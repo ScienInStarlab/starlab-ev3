@@ -12,7 +12,7 @@ import { L } from '../i18n';
 import type { Brick } from '../protocol/brick';
 import { mediaCached, mediaList } from '../media/library';
 import { brickSafe, sendAndRun } from '../protocol/upload';
-import { VirtualBrick, openWorldNext } from '../sim/virtual-brick';
+import { VirtualBrick, openWorldNext, matFromText } from '../sim/virtual-brick';
 import type { Support } from '../support';
 import { isMac } from '../transport/helper';
 import type { TransportKind } from '../transport/types';
@@ -196,7 +196,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   const runBtn = btn(L('▶ 다운로드 후 실행', '▶ Download and run'), L('컴파일해서 브릭에 보내고 바로 실행해요 — 브릭이 없으면 가상 브릭에서 (Ctrl/⌘ + Enter)', 'Compile, send to the brick and run — on a virtual brick if none is connected (Ctrl/⌘ + Enter)'), 'btn-run', () => void go(true));
   const dlBtn = btn(L('⬇ 다운로드', '⬇ Download'), L('컴파일해서 브릭에 보내기만 해요', 'Compile and send to the brick only'), 'btn-ghost btn-dl', () => void go(false));
   const matBtn = btn(L('🤖 매트에서 실행', '🤖 Run on the mat'), L('가상 브릭에서 돌리고 3D 로봇 · 매트를 바로 열어요', 'Run on the virtual brick and open the 3D robot and mat'), 'btn-ghost btn-sim', () => {
-    openWorldNext();
+    openWorldNext(matFromText(text()));
     void go(true, true);
   });
   const simBtn = btn(L('🖥 가상 브릭에서 실행', '🖥 Run on virtual brick'), L('브릭 연결은 그대로 두고 이 화면의 가상 브릭에서 돌려요', 'Keep the brick connected and run on the virtual brick on this screen'), 'btn-ghost btn-sim', () => void go(true, true));

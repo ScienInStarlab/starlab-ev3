@@ -4,11 +4,14 @@
 
 export interface Pose { x: number; z: number; h: number }
 export interface Box { x0: number; z0: number; x1: number; z1: number }
+/** 둥근 물체(페트병 기둥 · 조난자 캔) — move 면 로봇이 밀 수 있음 */
+export interface Disc { x: number; z: number; r: number; move?: boolean }
 export interface Arena {
   w: number;
   d: number;
   walls: boolean;
   boxes: Box[];
+  discs?: Disc[];
   /** 매트 색 (x, z) → [r, g, b] 0 ~ 255, 매트 밖이면 null */
   color(x: number, z: number): [number, number, number] | null;
 }
@@ -34,7 +37,39 @@ export function at(p: Pose, m: Mount) {
 
 function inside(a: Arena, x: number, z: number, pad: number): boolean {
   if (a.walls && (x < pad || z < pad || x > a.w - pad || z > a.d - pad)) return true;
-  return a.boxes.some((b) => x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad);
+  if (a.boxes.some((b) => x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad)) return true;
+  return (a.discs ?? []).some((d) => !d.move && Math.hypot(x - d.x, z - d.z) < d.r + pad);
+}
+
+/** 로봇이 움직이는 물체(캔)를 밂 — 로봇 몸(원)과 겹치면 바깥으로 밀어냄. 벽 · 기둥에 막히면 false */
+export function pushDiscs(p: Pose, radius: number, a: Arena): boolean {
+  for (const d of a.discs ?? []) {
+    if (!d.move) continue;
+    const dx = d.x - p.x, dz = d.z - p.z;
+    const dist = Math.hypot(dx, dz);
+    const need = radius + d.r;
+    // 로봇 앞은 납작한 판 — 앞에 있는 물체는 곧장 앞으로 밂(옆으로 미끄러지지 않게)
+    const c = Math.cos(p.h), sn = Math.sin(p.h);
+    const f = dx * c + dz * sn, sd = -dx * sn + dz * c;
+    let nx: number, nz: number;
+    if (f > 0 && Math.abs(sd) < radius * 0.8) {
+      if (f >= need) continue;
+      nx = p.x + c * need - sn * sd;
+      nz = p.z + sn * need + c * sd;
+    } else {
+      if (dist >= need) continue;
+      const ux = dist > 1e-6 ? dx / dist : c, uz = dist > 1e-6 ? dz / dist : sn;
+      nx = p.x + ux * need;
+      nz = p.z + uz * need;
+    }
+    const blocked = (a.walls && (nx < d.r || nz < d.r || nx > a.w - d.r || nz > a.d - d.r))
+      || a.boxes.some((b) => nx > b.x0 - d.r && nx < b.x1 + d.r && nz > b.z0 - d.r && nz < b.z1 + d.r)
+      || (a.discs ?? []).some((o) => o !== d && Math.hypot(nx - o.x, nz - o.z) < o.r + d.r);
+    if (blocked) return false;
+    d.x = nx;
+    d.z = nz;
+  }
+  return true;
 }
 
 /** 모터가 돈 각도(도)만큼 움직임 — 벽 · 상자에 막히면 그 자리 */
@@ -46,6 +81,13 @@ export function drive(p: Pose, c: DriveCfg, a: Arena, dL: number, dR: number): {
   const hm = p.h + dh / 2;
   const n: Pose = { x: p.x + Math.cos(hm) * s, z: p.z + Math.sin(hm) * s, h: p.h + dh };
   if (inside(a, n.x, n.z, c.radius) && !inside(a, p.x, p.z, c.radius)) return { pose: { ...p, h: n.h }, bump: true };
+  if (a.discs?.some((d) => d.move)) {
+    const save = a.discs.map((d) => [d.x, d.z]);
+    if (!pushDiscs(n, c.radius, a)) {
+      a.discs.forEach((d, i) => ((d.x = save[i][0]), (d.z = save[i][1])));
+      return { pose: { ...p, h: n.h }, bump: true };
+    }
+  }
   return { pose: n, bump: false };
 }
 
@@ -71,6 +113,16 @@ export function ray(a: Arena, x: number, z: number, h: number, max = 300): numbe
     if (t0 <= t1) hit(t0 > 0 ? t0 : t1 > 0 && t0 <= 0 ? 0.01 : -1);
   };
   for (const b of a.boxes) seg(b);
+  for (const d of a.discs ?? []) {
+    // 원과 반직선
+    const ox = x - d.x, oz = z - d.z;
+    const bq = ox * dx + oz * dz;
+    const cq = ox * ox + oz * oz - d.r * d.r;
+    const disc = bq * bq - cq;
+    if (disc < 0) continue;
+    const t = -bq - Math.sqrt(disc);
+    hit(t > 0 ? t : cq < 0 ? 0.01 : -1);
+  }
   if (a.walls) {
     if (dx > 0) hit((a.w - x) / dx);
     if (dx < 0) hit(-x / dx);
@@ -120,7 +172,8 @@ export function sense(a: Arena, kind: Kind, m: Mount, pr: Probe, mode: number, k
       return reflect(c);
     }
     case 'ultra': {
-      const d = ray(a, p.x, p.z, pr.pose.h, 255);
+      // 초음파는 부채꼴로 퍼짐 — 가운데와 ±4° · ±8° 중 가장 가까운 것
+      const d = Math.min(...[-8, -4, 0, 4, 8].map((g) => ray(a, p.x, p.z, pr.pose.h + (g * Math.PI) / 180, 255)));
       const cm = d === Infinity ? 255 : Math.min(255, Math.round(d * 10) / 10);
       return mode === 1 ? Math.round((cm / 2.54) * 10) / 10 : mode === 2 ? (cm < 255 ? 1 : 0) : cm;
     }
@@ -138,7 +191,8 @@ export function sense(a: Arena, kind: Kind, m: Mount, pr: Probe, mode: number, k
     case 'touch': {
       if (mode !== 0) return undefined;
       const f = fwdOf(pr.pose.h);
-      return inside(a, p.x + f.x * 1.2, p.z + f.z * 1.2, 0) ? 1 : 0;
+      const tx = p.x + f.x * 1.2, tz = p.z + f.z * 1.2;
+      return inside(a, tx, tz, 0) || (a.discs ?? []).some((d) => Math.hypot(tx - d.x, tz - d.z) < d.r) ? 1 : 0;
     }
   }
   return undefined;
