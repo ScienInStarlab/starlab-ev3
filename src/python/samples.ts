@@ -224,6 +224,7 @@ export const SAMPLES: Sample[] = [
     steps: [
       L('위의 🤖 매트에서 실행 을 누르세요. 레스큐 메이즈 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Run on the mat above. The Rescue Maze field opens with the time and score.'),
       L('🏁 새 경기 를 누를 때마다 미로 · 색 타일 · 피해자가 새로 만들어져요. 👤 피해자 보기 로 답을 볼 수 있어요.', 'Each 🏁 New match makes a new maze, colored tiles and victims. 👤 Show victims shows the answers.'),
+      L('경기장에는 빨간 입구 타일로 들어가는 위험 구역(잔해 · 높이 2 cm 과속방지턱 · 장애물), 경사로(지나면 10점), 계단(10점)도 있어요. 구석의 초록 테두리 창이 OpenMV 카메라가 보는 화면이에요(피해자를 찾으면 노란 네모).', 'The field also has a hazard zone behind a red entrance tile (debris, a 2 cm speed bump and an obstacle), a ramp (10 points once crossed) and stairs (10 points). The green-framed window in the corner shows what the OpenMV camera sees (a yellow box when it finds a victim).'),
       L('오른쪽 벽만 따라가서는 못 가는 \'떠 있는 타일\' 의 피해자는 점수가 3배예요. 왼쪽을 보는 OpenMV 를 하나 더 달고 고쳐 보세요.', 'Victims on \'floating\' tiles, which right-wall following never reaches, are worth 3 times as much. Add a second OpenMV looking left and improve the program.'),
     ],
     uses: [L('가상 매트', 'virtual mat'), L('초음파 둘', 'two ultrasonic sensors'), L('OpenMV 피해자 찾기', 'OpenMV victim detection'), L('컬러', 'color'), L('구조 키트 모터', 'rescue kit motor'), L('불빛', 'light'), L('함수', 'functions')],

@@ -12,7 +12,7 @@ import { modelText, flattenParts } from './io-file';
 import { drive, sense, at, reflect, type Arena, type Box, type Disc, type DriveCfg, type Kind, type Mount, type Pose } from './drive';
 import { COURSES, KINDS, rbCourse, OBSTACLES, TILE, CAN_R, CAN_H, MATCH_MS, drawCourse, things, heightAt, victimSpots, courseOrder, endsOf, toTile, RescueMatch, tileIndexAt, type Foul, type Course, type Place, type Things, type TileKind, type Obstacle, type Side } from './rescue';
 import { makeMaze, mazeWalls, mazeStart, drawMaze, mazeRough, MazeMatch, MAZE_W, MAZE_D, WALL_H, type Maze } from './maze';
-import { makeRMaze, rmazeWalls, rmazeStart, drawRMaze, drawVictim, victimLabel, RMazeMatch, RW, RD, RWALL_H, RMATCH_MS, VIC_Y, type RMaze, type Kit } from './rmaze';
+import { makeRMaze, rmazeWalls, rmazeStart, drawRMaze, drawVictim, victimLabel, RMazeMatch, RW, RD, RT as RMT, RWALL_H, RMATCH_MS, VIC_Y, rmazeH, stairEdges, OBST_H, STEP_L, STEP_H, type RMaze, type Kit } from './rmaze';
 import { darkView, legoLine, legoRGB, traceLine, viewPoint, PW, PH, type LineSeen } from './pixyline';
 import { makeLineCourse, drawLineCourse, poseAt, LineMatch, LW, LD, LT, LCOLS, LLINE, BLOCK_H, SEE_TILT, heightAt as lineH, tileH, setGrid, inZone, cellAt as lineCell, ZONE_WALL, TRI, TRI_H, BALL_R, inTri, type LCourse, type LFail } from './rline';
 import { zoneWalls, triWall, zoneBlobs, legoBlocks, onSilver, type Ball } from './rzone';
@@ -458,6 +458,22 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     }
   });
   wrap.append(pixyCv);
+  // OpenMV 카메라 화면(레스큐 메이즈) — 오른쪽 · 왼쪽 벽을 보는 카메라가 보는 것, 피해자를 찾으면 네모
+  const omvCv = h('canvas', { class: 'rw-pixy rw-omv', width: '256', height: '192', title: L('OpenMV 카메라가 보는 것 — 누르면 다른 구석으로', 'What the OpenMV camera sees — click to move it to another corner') }) as HTMLCanvasElement;
+  omvCv.hidden = true;
+  let omvAt = Math.max(0, PIXY_AT.indexOf(localStorage.getItem('ev3.omvAt') ?? 'br'));
+  const omvPlace = () => (omvCv.dataset.at = PIXY_AT[omvAt]);
+  omvPlace();
+  omvCv.addEventListener('click', () => {
+    omvAt = (omvAt + 1) % PIXY_AT.length;
+    omvPlace();
+    try {
+      localStorage.setItem('ev3.omvAt', PIXY_AT[omvAt]);
+    } catch {
+      /* 저장 못 해도 됨 */
+    }
+  });
+  wrap.append(omvCv);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xeef2f7);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
@@ -651,7 +667,8 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     rough = [];
     justOver[0] = justOver[1] = null;
     if (rmaze()) {
-      rough = st.rmaze.bumps.map((b) => ({ x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 }));
+      // 과속방지턱 · 계단 턱 · 잔해(이쑤시개)
+      rough = [...st.rmaze.bumps.map((b) => ({ x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 })), ...stairEdges(st.rmaze), ...(st.rmaze.debris ?? [])];
       return;
     }
     if (S.rough === 'none') return;
@@ -924,6 +941,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     kitMeshes.push(m);
   };
   /** OpenMV 피해자 모드(4) — 낮은 포트의 OpenMV 는 로봇 오른쪽, 다음 것은 왼쪽을 봄(가로 60°, 25 cm 까지) */
+  const seenVic = new Map<number, (typeof st.rmaze.victims)[number]>();
   const victimSeen = (port: number): number[] => {
     const cams = vb.sensorKinds().map((k, i) => (k === 'openmv' ? i : -1)).filter((i) => i >= 0);
     const side = cams.indexOf(port) === 1 ? -1 : 1;
@@ -932,6 +950,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     const fx = Math.cos(ah), fz = Math.sin(ah);
     let best: number[] = [0, 0, 0, 0];
     let bd = 1e9;
+    seenVic.delete(port);
     for (const v of st.rmaze.victims) {
       const dx = v.x - c.x, dz = v.z - c.z;
       const d = Math.hypot(dx, dz);
@@ -951,6 +970,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       }
       if (blocked || d >= bd) continue;
       bd = d;
+      seenVic.set(port, v);
       const cross = (fx * dz - fz * dx) / d; // + 면 그림 오른쪽
       best = [1, v.kind === 'cog' ? 2 : 1, v.state, Math.round(160 + cross * 320)];
     }
@@ -959,7 +979,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   const buildRescue = () => {
     rq.clear();
     T = things(curCourse());
-    mzBoxes = maze() ? mazeWalls(st.maze) : rmaze() ? rmazeWalls(st.rmaze) : [];
+    mzBoxes = maze() ? mazeWalls(st.maze) : rmaze() ? [...rmazeWalls(st.rmaze), ...(st.rmaze.obst ?? [])] : [];
     if (rline()) {
       buildLine3d();
       return;
@@ -968,13 +988,88 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       // 미로 벽 — 나무 판(메이즈 베이직 15 cm · 레스큐 메이즈 12.5 cm)
       const wood = new THREE.MeshStandardMaterial({ color: 0xc8a97e, roughness: 0.8 });
       const wh = rmaze() ? RWALL_H : WALL_H;
-      for (const b of mzBoxes) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(b.x1 - b.x0, wh, b.z1 - b.z0), wood);
-        m.position.set((b.x0 + b.x1) / 2, wh / 2, (b.z0 + b.z1) / 2);
+      for (const b of maze() ? mzBoxes : rmazeWalls(st.rmaze)) {
+        // 올라간 타일 · 경사로 옆 벽은 그 높이만큼 더 높게
+        let base = 0;
+        if (rmaze()) {
+          const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+          for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) base = Math.max(base, rmazeH(st.rmaze, cx + dx, cz + dz));
+          if (b.x1 - b.x0 > 3) for (const f of [0.1, 0.9]) for (const dz of [-2, 2]) base = Math.max(base, rmazeH(st.rmaze, b.x0 + (b.x1 - b.x0) * f, cz + dz));
+          if (b.z1 - b.z0 > 3) for (const f of [0.1, 0.9]) for (const dx of [-2, 2]) base = Math.max(base, rmazeH(st.rmaze, cx + dx, b.z0 + (b.z1 - b.z0) * f));
+        }
+        const m = new THREE.Mesh(new THREE.BoxGeometry(b.x1 - b.x0, wh + base, b.z1 - b.z0), wood);
+        m.position.set((b.x0 + b.x1) / 2, (wh + base) / 2, (b.z0 + b.z1) / 2);
         rq.add(m);
       }
     }
     if (rmaze()) {
+      // 경사로 · 올라간 타일 · 계단 — 윗면 네 모서리 높이를 주고 옆면은 바닥까지
+      const floorTex = new THREE.CanvasTexture(matCanvas);
+      const topMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, map: floorTex });
+      const block = (x0: number, z0: number, x1: number, z1: number, hh: (x: number, z: number) => number) => {
+        const P = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => [x, hh(x, z), z]);
+        const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+        const quad = (a: number[], b: number[], c: number[], d: number[]) => {
+          const k = pos.length / 3;
+          for (const q of [a, b, c, d]) {
+            pos.push(q[0], q[1], q[2]);
+            uv.push(q[0] / RW, 1 - q[2] / RD);
+          }
+          idx.push(k, k + 2, k + 1, k, k + 3, k + 2);
+        };
+        quad(P[0], P[1], P[2], P[3]);
+        const top = new THREE.BufferGeometry();
+        top.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        top.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        top.setIndex(idx);
+        top.computeVertexNormals();
+        rq.add(new THREE.Mesh(top, topMat));
+        pos.length = uv.length = idx.length = 0;
+        for (let i = 0; i < 4; i++) {
+          const a = P[i], b = P[(i + 1) % 4];
+          if (a[1] < 0.01 && b[1] < 0.01) continue;
+          quad([b[0], 0, b[2]], [a[0], 0, a[2]], a, b);
+        }
+        if (!pos.length) return;
+        const sg = new THREE.BufferGeometry();
+        sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        sg.setIndex(idx);
+        sg.computeVertexNormals();
+        rq.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9, side: THREE.DoubleSide })));
+      };
+      const m0 = st.rmaze;
+      const H = (x: number, z: number) => rmazeH(m0, x, z);
+      for (const q of m0.ramps ?? []) {
+        const x0 = q.c * RMT, z0 = q.r * RMT;
+        block(x0, z0, x0 + RMT, z0 + RMT, (x, z) => H(Math.min(Math.max(x, x0 + 0.01), x0 + RMT - 0.01), Math.min(Math.max(z, z0 + 0.01), z0 + RMT - 0.01)));
+      }
+      m0.el?.forEach((row, r) => row.forEach((e, c) => {
+        if (e > 0) block(c * RMT, r * RMT, (c + 1) * RMT, (r + 1) * RMT, () => e);
+      }));
+      for (const q of m0.stairs ?? []) {
+        const x0 = q.c * RMT, z0 = q.r * RMT;
+        const cuts = [0, STEP_L, RMT - STEP_L, RMT];
+        for (let i = 0; i < 3; i++) {
+          const hh = i === 1 ? 2 * STEP_H : STEP_H;
+          if (q.ew) block(x0 + cuts[i], z0, x0 + cuts[i + 1], z0 + RMT, () => hh);
+          else block(x0, z0 + cuts[i], x0 + RMT, z0 + cuts[i + 1], () => hh);
+        }
+      }
+      // 장애물(보라 상자, 높이 16 cm)
+      for (const b of m0.obst ?? []) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(b.x1 - b.x0, OBST_H, b.z1 - b.z0), new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.6 }));
+        m.position.set((b.x0 + b.x1) / 2, OBST_H / 2, (b.z0 + b.z1) / 2);
+        rq.add(m);
+      }
+      // 잔해(이쑤시개) · 과속방지턱(위험 구역은 2 cm)
+      for (const d of m0.debris ?? []) {
+        const len = Math.hypot(d.x1 - d.x0, d.z1 - d.z0);
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, len, 6), new THREE.MeshStandardMaterial({ color: 0xd6b47a }));
+        m.rotation.z = Math.PI / 2;
+        m.rotation.y = -Math.atan2(d.z1 - d.z0, d.x1 - d.x0);
+        m.position.set((d.x0 + d.x1) / 2, 0.15, (d.z0 + d.z1) / 2);
+        rq.add(m);
+      }
       // 피해자 — 벽 면에 붙인 그림(지름 4 · 5 cm)
       for (const v of st.rmaze.victims) {
         const cv = document.createElement('canvas');
@@ -1291,6 +1386,12 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       const hF = H(5, 0), hB = H(-5, 0), hL = H(0, -5), hR = H(0, 5);
       robotHolder.position.set(pose.x, Math.max(lineH(st.rline, pose.x, pose.z, see), (hF + hB) / 2), pose.z);
       robotHolder.rotation.set(Math.atan2(hL - hR, 10), -pose.h, Math.atan2(hF - hB, 10), 'YZX');
+    } else if (rmaze()) {
+      // 경사로 · 계단 위에서는 앞뒤 · 좌우로 기울임
+      const H = (f: number, s: number) => rmazeH(st.rmaze, pose.x + Math.cos(pose.h) * f - Math.sin(pose.h) * s, pose.z + Math.sin(pose.h) * f + Math.cos(pose.h) * s);
+      const hF = H(6, 0), hB = H(-6, 0), hL = H(0, -6), hR = H(0, 6);
+      robotHolder.position.set(pose.x, Math.max(H(0, 0), (hF + hB) / 2, (hL + hR) / 2), pose.z);
+      robotHolder.rotation.set(Math.atan2(hL - hR, 12), -pose.h, Math.atan2(hF - hB, 12), 'YZX');
     } else {
       robotHolder.position.set(pose.x, rescue() ? heightAt(curCourse(), T, pose.x, pose.z) : 0, pose.z);
       robotHolder.rotation.set(0, -pose.h, 0, 'YZX');
@@ -1652,6 +1753,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       showMazeBoard();
     }
     drawPixy();
+    drawOmv();
     if (flat) {
       drawFlat();
       raf = requestAnimationFrame(loop);
@@ -1745,6 +1847,90 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     g.fillRect(0, 0, W, 20);
     g.fillStyle = '#facc15';
     g.fillText(L('Pixy2 · 선 추적', 'Pixy2 · line') + (seen.n ? L(' · 교차로', ' · intersection') : !seen.tail ? L(' · 선 없음', ' · no line') : ''), 6, 4);
+  };
+  // OpenMV — 카메라 자리에서 3D 장면을 작게 그려 읽음(160 × 120), 포트마다
+  const OW = 160, OH = 120;
+  const omvRT = renderer ? new THREE.WebGLRenderTarget(OW, OH) : null;
+  if (omvRT) omvRT.texture.colorSpace = THREE.SRGBColorSpace;
+  const omvCam = new THREE.PerspectiveCamera((2 * Math.atan(Math.tan((35 * Math.PI) / 180) * 0.75) * 180) / Math.PI, OW / OH, 0.5, 500);
+  const omvBuf = new Uint8Array(OW * OH * 4);
+  const omvImg = new Map<number, HTMLCanvasElement>();
+  let omvTick = 0;
+  let omvPorts: number[] = [];
+  const drawOmv = () => {
+    const cams = rmaze() ? vb.sensorKinds().map((k, i) => (k === 'openmv' ? i : -1)).filter((i) => i >= 0) : [];
+    for (const p of omvPorts) if (!cams.includes(p)) vb.omvFrame(p, null);
+    omvPorts = cams;
+    omvCv.hidden = !cams.length;
+    if (!cams.length || omvTick++ % 3) return;
+    const W = 256 * cams.length, H = 192;
+    if (omvCv.width !== W) omvCv.width = W;
+    omvCv.classList.toggle('two', cams.length > 1);
+    const g = omvCv.getContext('2d');
+    if (!g) return;
+    cams.forEach((port, k) => {
+      const side = k === 1 ? -1 : 1;
+      let img = omvImg.get(port);
+      if (!img) omvImg.set(port, (img = Object.assign(document.createElement('canvas'), { width: OW, height: OH })));
+      const ig = img.getContext('2d')!;
+      const c = at(pose, { fwd: 0, side: side * (robot.radius + 1) });
+      const ah = pose.h + (side * Math.PI) / 2;
+      const y = VIC_Y + rmazeH(st.rmaze, pose.x, pose.z);
+      omvCam.position.set(c.x, y, c.z);
+      omvCam.lookAt(c.x + Math.cos(ah) * 10, y, c.z + Math.sin(ah) * 10);
+      omvCam.updateMatrixWorld();
+      if (renderer && omvRT) {
+        renderer.setRenderTarget(omvRT);
+        renderer.render(scene, omvCam);
+        renderer.readRenderTargetPixels(omvRT, 0, 0, OW, OH, omvBuf);
+        renderer.setRenderTarget(null);
+        const id = ig.createImageData(OW, OH);
+        // 아래에서 위로 읽힘 — 뒤집어 넣음
+        for (let r = 0; r < OH; r++) id.data.set(omvBuf.subarray((OH - 1 - r) * OW * 4, (OH - r) * OW * 4), r * OW * 4);
+        ig.putImageData(id, 0, 0);
+      } else {
+        ig.fillStyle = '#334155';
+        ig.fillRect(0, 0, OW, OH);
+        ig.fillStyle = '#cbd5e1';
+        ig.font = '11px system-ui, sans-serif';
+        ig.textAlign = 'center';
+        ig.fillText(L('3D 화면에서 보여요', 'Shown in the 3D view'), OW / 2, OH / 2);
+        ig.textAlign = 'start';
+      }
+      // 피해자를 찾았으면 네모 · 이름(프로그램이 받는 값과 같음)
+      const s = victimSeen(port);
+      const v = seenVic.get(port);
+      if (s[0] && v) {
+        const q = new THREE.Vector3(v.x, VIC_Y, v.z).project(omvCam);
+        const px = ((q.x + 1) / 2) * OW, py = ((1 - q.y) / 2) * OH;
+        const d = Math.hypot(v.x - c.x, v.z - c.z);
+        const half = Math.max(6, (2.6 / Math.max(3, d)) * OW * 0.7);
+        ig.strokeStyle = '#facc15';
+        ig.lineWidth = 2;
+        ig.strokeRect(px - half, py - half, half * 2, half * 2);
+        const name = (s[1] === 2 ? L('동심원', 'rings') : L('스마일', 'smiley')) + ' · ' + [L('다치지 않음', 'unharmed'), L('안정', 'stable'), L('다침', 'harmed')][s[2]];
+        ig.font = 'bold 10px system-ui, sans-serif';
+        const tw = ig.measureText(name).width + 6;
+        const lx = Math.max(0, Math.min(OW - tw, px - tw / 2)), ly = Math.max(0, py - half - 14);
+        ig.fillStyle = 'rgba(17,24,39,0.8)';
+        ig.fillRect(lx, ly, tw, 13);
+        ig.fillStyle = '#facc15';
+        ig.fillText(name, lx + 3, ly + 10);
+      }
+      vb.omvFrame(port, img);
+      g.imageSmoothingEnabled = true;
+      g.drawImage(img, k * 256, 0, 256, H);
+      g.fillStyle = 'rgba(31,41,55,0.75)';
+      g.fillRect(k * 256, 0, 256, 20);
+      g.fillStyle = '#4ade80';
+      g.font = 'bold 12px system-ui, sans-serif';
+      g.textBaseline = 'top';
+      g.fillText(`OpenMV · ${L('포트', 'port')} ${port + 1} · ${side > 0 ? L('오른쪽', 'right') : L('왼쪽', 'left')}`, k * 256 + 6, 4);
+      if (k) {
+        g.fillStyle = '#16a34a';
+        g.fillRect(k * 256 - 1, 0, 2, H);
+      }
+    });
   };
   const drawFlat = () => {
     const g = flat!.getContext('2d')!;
@@ -2166,8 +2352,8 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     const m = rmMatch;
     const vs = st.rmaze.victims;
     let t = L(
-      `⏱ ${mmss(m.time, RMATCH_MS)} / ${mmss(RMATCH_MS, RMATCH_MS)} · 피해자 ${m.found.size}/${vs.length} · 키트 ${m.kitCount} · 체크포인트 ${m.checkpoints.size} · 파랑 ${m.blues.size} · 과속방지턱 ${m.bumpsDone.size} · 잘못 찾음 ${m.misids} · 진행 실패 ${m.lops} · 합계 ${m.total}점`,
-      `⏱ ${mmss(m.time, RMATCH_MS)} / ${mmss(RMATCH_MS, RMATCH_MS)} · victims ${m.found.size}/${vs.length} · kits ${m.kitCount} · checkpoints ${m.checkpoints.size} · blue ${m.blues.size} · bumps ${m.bumpsDone.size} · misidentified ${m.misids} · LoP ${m.lops} · total ${m.total} pts`,
+      `⏱ ${mmss(m.time, RMATCH_MS)} / ${mmss(RMATCH_MS, RMATCH_MS)} · 피해자 ${m.found.size}/${vs.length} · 키트 ${m.kitCount} · 체크포인트 ${m.checkpoints.size} · 파랑 ${m.blues.size} · 과속방지턱 ${m.bumpsDone.size} · 경사로 ${m.rampsDone.size} · 계단 ${m.stairsDone.size} · 잘못 찾음 ${m.misids} · 진행 실패 ${m.lops} · 합계 ${m.total}점`,
+      `⏱ ${mmss(m.time, RMATCH_MS)} / ${mmss(RMATCH_MS, RMATCH_MS)} · victims ${m.found.size}/${vs.length} · kits ${m.kitCount} · checkpoints ${m.checkpoints.size} · blue ${m.blues.size} · bumps ${m.bumpsDone.size} · ramps ${m.rampsDone.size} · stairs ${m.stairsDone.size} · misidentified ${m.misids} · LoP ${m.lops} · total ${m.total} pts`,
     );
     if (m.exited) t += L(` · 🏁 탈출 보너스 +${m.exitBonus} · 신뢰 보너스 +${m.reliability} — 경기 끝`, ` · 🏁 exit bonus +${m.exitBonus} · reliability +${m.reliability}: match over`);
     else if (m.over) t += L(` · 경기 끝 (신뢰 보너스 +${m.reliability})`, ` · match over (reliability +${m.reliability})`);
@@ -2438,7 +2624,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     info,
     note,
   );
-  note.append(L('컬러 · 초음파 · 자이로 · 터치 · 적외선(거리) 센서는 매트에서 값을 읽어요. 팔 같은 다른 모터는 움직이지 않지만, 레스큐 매트에서는 바퀴가 아닌 첫 모터(보통 A)가 집게예요 — + 방향으로 60° 넘게 돌리면 닫혀서 바로 앞의 캔을 잡고, 30° 아래로 되돌리면 놓아요. 레스큐 경기장: 둘레에 벽이 없는 개방형, 타일 60 cm, 출입문 안쪽 19 cm, 조난자는 내용물이 든 코코팜 캔(지름 5.3 cm · 높이 13 cm), 집게로 잡거나 로봇 몸으로 밀어서 초록 칸에 넣어요(언덕 · 과속방지턱은 모양만). 빨강 · 파랑 표시의 뜻은 대회 규칙서를 따라 프로그램하세요. 메이즈 경기장: 25 cm 칸 6 × 4, 벽 높이 15 cm, 길 폭 24 cm, 경기마다 새 미로 — 초음파가 둘이면 앞 · 오른쪽, 셋이면 왼쪽 · 앞 · 오른쪽을 봐요(낮은 포트부터). 레스큐 라인 경기장: 30 cm 타일, 경기마다 새 코스 — 교차로 바로 앞 초록 표시(2.5 cm)는 그쪽으로 꺾으라는 뜻이고 양쪽 모두면 막다른 길, 도착 타일에 빨간 띠, CP 는 체크포인트(진행 실패면 거기서 다시). 2단계에는 장애물(높이 15 cm 벽돌, 초음파로 찾아 돌아가기 — 돌아가는 동안 코스 밖 8초까지는 봐줌), 경사로(10 cm 올라간 타일 · 그림에서 파란 칸), 시소(경첩을 지나면 반대로 기욺), 과속방지턱(높이 1 cm), 잔해(이쑤시개)가 나와요. 3단계는 경기장이 8 × 5 타일로 넓어지고 구조 구역(120 × 90 cm, 벽 10 cm)이 생겨요 — 입구에 은색 띠(컬러 센서 반사광이 흰 바닥보다 높음), 출구에 검은 띠, 구석 둘에 대피 지점(초록 · 빨강 직각삼각형, 빗변 벽 6 cm). 조난자 공(지름 4.5 cm)은 은색 둘(살아 있음) · 검정 하나(죽음) — 집게(바퀴 아닌 첫 모터, 보통 A)로 잡고, 팔(바퀴 아닌 둘째 모터, 보통 D)을 100° 넘게 올려 집게를 열면 로봇 위 바구니(3개)에 담겨요. 팔을 170° 넘게 올리면 바구니를 밀어 뒤로 쏟아요 — 빗변 벽(6 cm)에 뒤로 바짝 붙어 쏟아야 삼각형 안에 들어가 구조돼요. 로봇 몸과 집게도 벽에 막혀요. 살아 있는 둘은 초록, 죽은 하나는 둘 다음에 빨강에 넣을 때마다 점수 배율 ×1.4, 출구 띠로 나가면 30점. Pixy2 물체 신호: 1 은색 공 · 2 검정(공 · 출구 띠) · 3 초록 · 4 빨강 대피 지점(구역 안에서만, 가로 60°). Pixy2 를 달면 보라 테두리가 카메라가 보는 바닥, 보라 선이 선 추적 벡터(교차로면 끝이 주황). 구석의 작은 창은 Pixy2 카메라 화면이에요 — 구역 밖에서는 바닥과 선 추적 화살, 구역 안에서는 물체 신호 네모(누르면 다른 구석으로). 레스큐 메이즈 경기장: 30 cm 타일 8 × 5, 벽 높이 12.5 cm, 경기마다 새 미로 — 검정 타일(들어가면 진행 실패) · 파랑 타일(5초 멈춤, 30점) · 은색 체크포인트(10점) · 과속방지턱(5점). 벽의 피해자는 스마일(슬픔 = 다침 · 무표정 = 안정 · 웃음 = 다치지 않음)과 동심원(고리 다섯 색의 합 2 다침 · 1 안정 · 0 다치지 않음 — 검정 −2 · 빨강 −1 · 노랑 0 · 초록 1 · 파랑 2). 피해자 앞 15 cm 안에서 멈춰 불빛(빨강 · 주황 — 초록은 늘 켜진 불이라 신호가 아님)을 0.5초 켜고 0.5초 끄기를 5초 하면 찾음, 그 뒤 바퀴 아닌 첫 모터(보통 A)를 + 로 90° 돌릴 때마다 구조 키트 하나가 로봇 오른쪽에 떨어져요(다침 2개 · 안정 1개). OpenMV 의 cam.victim( ) 은 낮은 포트 것이 오른쪽, 다음 것이 왼쪽 벽을 봐요(25 cm · 가로 70°). 벽만 따라가서는 못 가는 \'떠 있는 타일\' 은 점수 3배, 출발 타일에서 불을 켠 채 5초 멈추면 탈출 보너스. 부품 모양: ', 'Color, ultrasonic, gyro, touch and infrared (distance) sensors read the mat. Other motors (arms) do not move, but on the rescue mat the first non-wheel motor (usually A) is a gripper: turn it more than 60° in the + direction to close it on the can right in front, and back below 30° to let go. Rescue field: open (no walls round it), 60 cm tiles, gates 19 cm wide inside; the victim is a full Coco Palm can (5.3 cm wide, 13 cm tall); grab it or push it into the green area with the robot body (ramps and bumps are only shapes). Program the red and blue marks as the rulebook says. Maze field: 6 × 4 cells of 25 cm, 15 cm walls, 24 cm paths, a new maze every match; with two ultrasonic sensors they face front and right, with three left, front and right (lowest port first). Rescue Line field: 30 cm tiles, a new course every match; a green marker (2.5 cm) just before an intersection means turn that way, green on both sides is a dead end, the goal tile has a red strip, and CP marks a checkpoint (restart there after a lack of progress). Stage 2 adds an obstacle (a 15 cm brick; find it with an ultrasonic sensor and go round it, and up to 8 s off the course is allowed while you do), ramps (tiles raised 10 cm, blue in the picture), a seesaw (it tips once you pass the hinge), speed bumps (1 cm high) and debris (toothpicks). Stage 3 widens the field to 8 × 5 tiles and adds the evacuation zone (120 × 90 cm, 10 cm walls): a silver strip at the entrance (brighter than the white floor for a color sensor), a black strip at the exit and two evacuation points in corners (green and red right triangles with a 6 cm wall on the long side). The victims are 4.5 cm balls, two silver (alive) and one black (dead): grab one with the gripper (first non-wheel motor, usually A), raise the arm (second non-wheel motor, usually D) past 100° and open the gripper to drop it into the basket on top (holds 3). Raise the arm past 170° and it tips the basket out backwards: back right up to the 6 cm triangle wall first so the balls land inside the triangle. The robot body and the gripper are stopped by walls. Each live victim in green, and the dead one in red after both live ones, multiplies the score by 1.4; leaving over the exit strip gives 30 points. Pixy2 colour signatures: 1 silver ball, 2 black (ball and exit strip), 3 green and 4 red evacuation point (inside the zone only, 60° wide). With a Pixy2, the purple outline is the floor the camera sees and the purple line is its line tracking vector (orange tip at an intersection). The small window in the corner is the Pixy2 camera view: the floor and the line vector outside the zone, signature boxes inside it (click it to move it to another corner). Rescue Maze field: 8 × 5 tiles of 30 cm, 12.5 cm walls, a new maze every match, with a black tile (entering it is a lack of progress), a blue tile (stop 5 s, 30 points), silver checkpoints (10 points) and speed bumps (5 points). Victims on the walls are smileys (sad = harmed, straight = stable, smiling = unharmed) and ring targets (the five ring colours add up to 2 harmed, 1 stable, 0 unharmed: black -2, red -1, yellow 0, green 1, blue 2). Stop within 15 cm of a victim and blink the light (red or orange; green is the normal running light and does not count) 0.5 s on and 0.5 s off for 5 s to identify it, then each time the first non-wheel motor (usually A) turns 90° in the + direction, a rescue kit drops on the robot\'s right (2 for harmed, 1 for stable). OpenMV cam.victim( ) on the lower port looks at the right wall and the next one at the left (25 cm, 70° wide). Floating tiles, which wall following never reaches, score 3 times; stopping 5 s on the start tile with the light on gives the exit bonus. Part shapes: '),
+  note.append(L('컬러 · 초음파 · 자이로 · 터치 · 적외선(거리) 센서는 매트에서 값을 읽어요. 팔 같은 다른 모터는 움직이지 않지만, 레스큐 매트에서는 바퀴가 아닌 첫 모터(보통 A)가 집게예요 — + 방향으로 60° 넘게 돌리면 닫혀서 바로 앞의 캔을 잡고, 30° 아래로 되돌리면 놓아요. 레스큐 경기장: 둘레에 벽이 없는 개방형, 타일 60 cm, 출입문 안쪽 19 cm, 조난자는 내용물이 든 코코팜 캔(지름 5.3 cm · 높이 13 cm), 집게로 잡거나 로봇 몸으로 밀어서 초록 칸에 넣어요(언덕 · 과속방지턱은 모양만). 빨강 · 파랑 표시의 뜻은 대회 규칙서를 따라 프로그램하세요. 메이즈 경기장: 25 cm 칸 6 × 4, 벽 높이 15 cm, 길 폭 24 cm, 경기마다 새 미로 — 초음파가 둘이면 앞 · 오른쪽, 셋이면 왼쪽 · 앞 · 오른쪽을 봐요(낮은 포트부터). 레스큐 라인 경기장: 30 cm 타일, 경기마다 새 코스 — 교차로 바로 앞 초록 표시(2.5 cm)는 그쪽으로 꺾으라는 뜻이고 양쪽 모두면 막다른 길, 도착 타일에 빨간 띠, CP 는 체크포인트(진행 실패면 거기서 다시). 2단계에는 장애물(높이 15 cm 벽돌, 초음파로 찾아 돌아가기 — 돌아가는 동안 코스 밖 8초까지는 봐줌), 경사로(10 cm 올라간 타일 · 그림에서 파란 칸), 시소(경첩을 지나면 반대로 기욺), 과속방지턱(높이 1 cm), 잔해(이쑤시개)가 나와요. 3단계는 경기장이 8 × 5 타일로 넓어지고 구조 구역(120 × 90 cm, 벽 10 cm)이 생겨요 — 입구에 은색 띠(컬러 센서 반사광이 흰 바닥보다 높음), 출구에 검은 띠, 구석 둘에 대피 지점(초록 · 빨강 직각삼각형, 빗변 벽 6 cm). 조난자 공(지름 4.5 cm)은 은색 둘(살아 있음) · 검정 하나(죽음) — 집게(바퀴 아닌 첫 모터, 보통 A)로 잡고, 팔(바퀴 아닌 둘째 모터, 보통 D)을 100° 넘게 올려 집게를 열면 로봇 위 바구니(3개)에 담겨요. 팔을 170° 넘게 올리면 바구니를 밀어 뒤로 쏟아요 — 빗변 벽(6 cm)에 뒤로 바짝 붙어 쏟아야 삼각형 안에 들어가 구조돼요. 로봇 몸과 집게도 벽에 막혀요. 살아 있는 둘은 초록, 죽은 하나는 둘 다음에 빨강에 넣을 때마다 점수 배율 ×1.4, 출구 띠로 나가면 30점. Pixy2 물체 신호: 1 은색 공 · 2 검정(공 · 출구 띠) · 3 초록 · 4 빨강 대피 지점(구역 안에서만, 가로 60°). Pixy2 를 달면 보라 테두리가 카메라가 보는 바닥, 보라 선이 선 추적 벡터(교차로면 끝이 주황). 구석의 작은 창은 Pixy2 카메라 화면이에요 — 구역 밖에서는 바닥과 선 추적 화살, 구역 안에서는 물체 신호 네모(누르면 다른 구석으로). 레스큐 메이즈 경기장: 30 cm 타일 8 × 5, 벽 높이 12.5 cm, 경기마다 새 미로 — 검정 타일(들어가면 진행 실패) · 파랑 타일(5초 멈춤, 30점) · 은색 체크포인트(10점) · 과속방지턱(5점) · 경사로(오르막 · 올라간 타일 · 내리막, 지나면 10점) · 계단(가운데가 꼭대기, 10점) · 장애물(높이 16 cm 상자). 벽으로 둘러싼 2 × 2 위험 구역은 입구 안쪽 타일이 빨강이고, 안에 잔해(이쑤시개) · 높이 2 cm 과속방지턱 · 장애물이 있어요. 벽의 피해자는 스마일(슬픔 = 다침 · 무표정 = 안정 · 웃음 = 다치지 않음)과 동심원(고리 다섯 색의 합 2 다침 · 1 안정 · 0 다치지 않음 — 검정 −2 · 빨강 −1 · 노랑 0 · 초록 1 · 파랑 2). 피해자 앞 15 cm 안에서 멈춰 불빛(빨강 · 주황 — 초록은 늘 켜진 불이라 신호가 아님)을 0.5초 켜고 0.5초 끄기를 5초 하면 찾음, 그 뒤 바퀴 아닌 첫 모터(보통 A)를 + 로 90° 돌릴 때마다 구조 키트 하나가 로봇 오른쪽에 떨어져요(다침 2개 · 안정 1개). OpenMV 의 cam.victim( ) 은 낮은 포트 것이 오른쪽, 다음 것이 왼쪽 벽을 봐요(25 cm · 가로 70°) — 구석의 초록 테두리 창이 OpenMV 카메라 화면이에요(찾으면 노란 네모). 벽만 따라가서는 못 가는 \'떠 있는 타일\' 은 점수 3배, 출발 타일에서 불을 켠 채 5초 멈추면 탈출 보너스. 부품 모양: ', 'Color, ultrasonic, gyro, touch and infrared (distance) sensors read the mat. Other motors (arms) do not move, but on the rescue mat the first non-wheel motor (usually A) is a gripper: turn it more than 60° in the + direction to close it on the can right in front, and back below 30° to let go. Rescue field: open (no walls round it), 60 cm tiles, gates 19 cm wide inside; the victim is a full Coco Palm can (5.3 cm wide, 13 cm tall); grab it or push it into the green area with the robot body (ramps and bumps are only shapes). Program the red and blue marks as the rulebook says. Maze field: 6 × 4 cells of 25 cm, 15 cm walls, 24 cm paths, a new maze every match; with two ultrasonic sensors they face front and right, with three left, front and right (lowest port first). Rescue Line field: 30 cm tiles, a new course every match; a green marker (2.5 cm) just before an intersection means turn that way, green on both sides is a dead end, the goal tile has a red strip, and CP marks a checkpoint (restart there after a lack of progress). Stage 2 adds an obstacle (a 15 cm brick; find it with an ultrasonic sensor and go round it, and up to 8 s off the course is allowed while you do), ramps (tiles raised 10 cm, blue in the picture), a seesaw (it tips once you pass the hinge), speed bumps (1 cm high) and debris (toothpicks). Stage 3 widens the field to 8 × 5 tiles and adds the evacuation zone (120 × 90 cm, 10 cm walls): a silver strip at the entrance (brighter than the white floor for a color sensor), a black strip at the exit and two evacuation points in corners (green and red right triangles with a 6 cm wall on the long side). The victims are 4.5 cm balls, two silver (alive) and one black (dead): grab one with the gripper (first non-wheel motor, usually A), raise the arm (second non-wheel motor, usually D) past 100° and open the gripper to drop it into the basket on top (holds 3). Raise the arm past 170° and it tips the basket out backwards: back right up to the 6 cm triangle wall first so the balls land inside the triangle. The robot body and the gripper are stopped by walls. Each live victim in green, and the dead one in red after both live ones, multiplies the score by 1.4; leaving over the exit strip gives 30 points. Pixy2 colour signatures: 1 silver ball, 2 black (ball and exit strip), 3 green and 4 red evacuation point (inside the zone only, 60° wide). With a Pixy2, the purple outline is the floor the camera sees and the purple line is its line tracking vector (orange tip at an intersection). The small window in the corner is the Pixy2 camera view: the floor and the line vector outside the zone, signature boxes inside it (click it to move it to another corner). Rescue Maze field: 8 × 5 tiles of 30 cm, 12.5 cm walls, a new maze every match, with a black tile (entering it is a lack of progress), a blue tile (stop 5 s, 30 points), silver checkpoints (10 points), speed bumps (5 points), a ramp (up, a raised tile, down: 10 points each once crossed), stairs (peaked in the middle, 10 points) and an obstacle (a 16 cm box). The 2 × 2 hazard zone is walled in, its entrance tile is red, and inside are debris (toothpicks), a 2 cm speed bump and the obstacle. Victims on the walls are smileys (sad = harmed, straight = stable, smiling = unharmed) and ring targets (the five ring colours add up to 2 harmed, 1 stable, 0 unharmed: black -2, red -1, yellow 0, green 1, blue 2). Stop within 15 cm of a victim and blink the light (red or orange; green is the normal running light and does not count) 0.5 s on and 0.5 s off for 5 s to identify it, then each time the first non-wheel motor (usually A) turns 90° in the + direction, a rescue kit drops on the robot\'s right (2 for harmed, 1 for stable). OpenMV cam.victim( ) on the lower port looks at the right wall and the next one at the left (25 cm, 70° wide); the green-framed window in the corner is the OpenMV camera view (a yellow box when it finds one). Floating tiles, which wall following never reaches, score 3 times; stopping 5 s on the start tile with the light on gives the exit bonus. Part shapes: '),
     h('a', { href: 'https://www.ldraw.org/', target: '_blank', rel: 'noopener' }, 'LDraw.org'), ' (CC BY 2.0)');
   info.textContent = L('기본 로봇이에요. 📂 모형 넣기로 Studio 모형을 넣어 보세요.', 'This is the basic robot. Use 📂 Load a model to bring in a Studio model.');
   size();
