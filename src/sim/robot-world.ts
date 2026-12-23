@@ -1543,7 +1543,13 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   const drawPixy = () => {
     const on = vb.sensorKinds().includes('pixy');
     pixyCv.hidden = !on;
-    if (!on || pixyTick++ % 3) return;
+    if (!on) return vb.pixyFrame(null);
+    if (pixyTick++ % 3) return;
+    drawPixyView();
+    // 가상 브릭 탭 Pixy2 칸에도 같은 그림
+    vb.pixyFrame(pixyCv);
+  };
+  const drawPixyView = () => {
     const g = pixyCv.getContext('2d');
     if (!g) return;
     const W = pixyCv.width, H = pixyCv.height;
@@ -1799,6 +1805,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     g.restore();
   };
   const stopAll = () => {
+    vb.pixyFrame(null);
     cancelAnimationFrame(raf);
     ro.disconnect();
     ctl.dispose();
