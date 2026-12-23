@@ -83,9 +83,16 @@ while True:
         while left.reflection() > DARK and right.reflection() > DARK and robot.distance() - start < 300:
             robot.drive(80, 0)
             wait(10)
-        # The color sensors are on the line: drive 6 cm more so the axle is on it, then turn right
-        robot.straight(60)
-        robot.turn(90)
+        # The color sensors are on the line: drive 8 cm more so the axle is on it, then turn right until the camera has the line in the middle
+        robot.straight(80)
+        robot.turn(60)
+        for i in range(150):
+            x, code, branches, back = pixy.line()
+            if x >= 0 and abs(x - 64) < 6:
+                break
+            robot.drive(0, 60)
+            wait(10)
+        robot.stop()
         crossed = robot.distance()
         last_x = 64
         continue

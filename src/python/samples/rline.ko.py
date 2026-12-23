@@ -82,9 +82,16 @@ while True:
         while left.reflection() > DARK and right.reflection() > DARK and robot.distance() - start < 300:
             robot.drive(80, 0)
             wait(10)
-        # 컬러 센서가 선 위 — 바퀴 축이 선에 오게 6 cm 더 간 뒤 오른쪽으로
-        robot.straight(60)
-        robot.turn(90)
+        # 컬러 센서가 선 위 — 바퀴 축이 선에 오게 8 cm 더 간 뒤 오른쪽으로, 카메라에서 선이 가운데에 올 때까지
+        robot.straight(80)
+        robot.turn(60)
+        for i in range(150):
+            x, code, branches, back = pixy.line()
+            if x >= 0 and abs(x - 64) < 6:
+                break
+            robot.drive(0, 60)
+            wait(10)
+        robot.stop()
         crossed = robot.distance()
         last_x = 64
         continue
