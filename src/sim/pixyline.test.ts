@@ -58,3 +58,15 @@ describe('Pixy2 — 가로선이 그림 맨 위면', () => {
     expect(Math.abs(x - 64)).toBeLessThanOrEqual(3);
   });
 });
+
+describe('Pixy2 — 비스듬히 들어온 교차로', () => {
+  it('왼쪽 짧은 가지가 곧장 갈래와 같은 줄에 걸려도 곧장을 고름', () => {
+    // 오른쪽으로 긴 가지, 왼쪽으로 5 cm 짧은 가지, 로봇은 왼쪽으로 4° 기울어 9 cm 앞에서 봄
+    const segs = [{ x0: 100, z0: 170, x1: 100, z1: 100 }, { x0: 95, z0: 141, x1: 100, z1: 141 }, { x0: 100, z0: 141, x1: 120, z1: 141 }];
+    for (const d of [2, 4, 6, 9])
+      for (const z of [150, 149, 148, 147]) {
+        const s = traceLine(darkView(arena(segs), { x: 100.3, z, h: -Math.PI / 2 - d / 57.3 }), 0);
+        if (s.n) expect(Math.abs(s.head!.x - 39)).toBeLessThan(14);
+      }
+  });
+});
