@@ -1053,6 +1053,8 @@ class PyCompiler {
         return { k: 'tup', ts: [INT, INT, INT, INT] };
       case 'OpenMV.read':
         return { k: 'tup', ts: Array.from({ length: 8 }, () => INT) };
+      case 'OpenMV.victim':
+        return { k: 'tup', ts: [INT, INT, INT, INT] };
       case 'DriveBase.state':
         return { k: 'tup', ts: [INT, INT, INT, INT] };
       case 'builtin.set':
@@ -4518,9 +4520,10 @@ class PyCompiler {
         case 'OpenMV.blob':
         case 'OpenMV.line':
         case 'OpenMV.tag':
-        case 'OpenMV.read': {
-          // 우리 OpenMV 프로그램의 모드 — 0 색 물체 · 1 선 · 2 AprilTag · 3 내가 정한 값 8개
-          const [mode, n] = ({ 'OpenMV.blob': [0, 5], 'OpenMV.line': [1, 3], 'OpenMV.tag': [2, 4], 'OpenMV.read': [3, 8] } as Record<string, number[]>)[key];
+        case 'OpenMV.read':
+        case 'OpenMV.victim': {
+          // 우리 OpenMV 프로그램의 모드 — 0 색 물체 · 1 선 · 2 AprilTag · 3 내가 정한 값 8개 · 4 레스큐 메이즈 피해자
+          const [mode, n] = ({ 'OpenMV.blob': [0, 5], 'OpenMV.line': [1, 3], 'OpenMV.tag': [2, 4], 'OpenMV.read': [3, 8], 'OpenMV.victim': [4, 4] } as Record<string, number[]>)[key];
           return this.tuple(this.sis(o, mode, n).map((x) => this.round(x, 'w')));
         }
         case 'InfraredSensor.buttons': {

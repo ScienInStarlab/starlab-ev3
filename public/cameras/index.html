@@ -116,7 +116,8 @@ cam = OpenMV(Port.S2)
 count, x, y, w, h = cam.blob()       # COLOR 물체 — 320 × 240
 found, angle, offset = cam.line()    # 바닥의 검은 선
 number, x, y, angle = cam.tag()      # AprilTag(tag36h11), 없으면 −1
-values = cam.read()                  # my_values( ) 에서 정한 8개</code></pre>
+values = cam.read()                  # my_values( ) 에서 정한 8개
+found, kind, state, x = cam.victim()  # 레스큐 메이즈 피해자 — 종류 1 스마일 · 2 동심원, 상태 2 다침 · 1 안정 · 0 다치지 않음</code></pre>
 <p>모드를 바꾸면(예: blob 다음 line) 카메라가 그 일을 하기까지 잠깐 걸려요. 한 프로그램에서는 한 가지를 주로 쓰는 게 좋아요.</p>
 <p class="muted">EV3 UART 센서 약속은 LEGO 가 공개한 EV3 펌웨어 소스의 설명을 따라 새로 짰어요.</p>
 
@@ -217,7 +218,8 @@ cam = OpenMV(Port.S2)
 count, x, y, w, h = cam.blob()       # COLOR blob, 320 × 240
 found, angle, offset = cam.line()    # dark line on the floor
 number, x, y, angle = cam.tag()      # AprilTag (tag36h11), -1 if none
-values = cam.read()                  # the 8 values from my_values( )</code></pre>
+values = cam.read()                  # the 8 values from my_values( )
+found, kind, state, x = cam.victim()  # Rescue Maze victim: kind 1 smiley, 2 rings; state 2 harmed, 1 stable, 0 unharmed</code></pre>
 <p>Switching modes (for example from blob to line) takes the camera a moment. A program works best when it mostly uses one of them.</p>
 <p class="muted">The EV3 UART sensor protocol was written from scratch following the notes in LEGO's published EV3 firmware source.</p>
 

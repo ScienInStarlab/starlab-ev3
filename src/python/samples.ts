@@ -28,6 +28,8 @@ import mazeEn from './samples/maze.en.py?raw';
 import mazeKo from './samples/maze.ko.py?raw';
 import rlineEn from './samples/rline.en.py?raw';
 import rlineKo from './samples/rline.ko.py?raw';
+import rmazeEn from './samples/rmaze.en.py?raw';
+import rmazeKo from './samples/rmaze.ko.py?raw';
 
 export interface Sample {
   /** 열었을 때 프로그램 이름 */
@@ -213,5 +215,18 @@ export const SAMPLES: Sample[] = [
     ],
     uses: [L('가상 매트', 'virtual mat'), L('Pixy2 선 추적', 'Pixy2 line tracking'), L('컬러 둘', 'two color sensors'), L('초음파', 'ultrasonic'), L('Pixy2 물체 신호', 'Pixy2 signatures'), L('집게 · 팔 모터 · 바구니', 'gripper, arm motor and basket'), L('함수', 'functions')],
     src: L(rlineKo, rlineEn),
+  },
+  {
+    file: 'rmaze',
+    name: L('레스큐 메이즈 (매트)', 'Rescue Maze (mat)'),
+    level: 3,
+    text: L('로보컵 주니어 레스큐 메이즈 경기장(30 cm 타일 8 × 5)에서 초음파 둘(앞 · 오른쪽)로 오른쪽 벽을 따라가고, OpenMV 카메라로 벽의 피해자(스마일 · 동심원)를 찾아 불빛을 5초 깜빡인 뒤 상태에 맞게 구조 키트를 떨어뜨려요. 검정 타일은 피하고 파랑 타일에서는 5초 멈추며, 한 바퀴 돌아 출발 타일에 오면 불을 켠 채 멈춰 탈출 보너스를 받아요.', 'On the RoboCupJunior Rescue Maze field (8 × 5 tiles of 30 cm), two ultrasonic sensors (front and right) follow the right wall, and an OpenMV camera finds victims (smileys and ring targets) on the walls: the robot blinks its light for 5 s and drops rescue kits for the victim\'s state. It avoids black tiles, stops 5 s on blue ones, and after a full lap stops on the start tile with the light on for the exit bonus.'),
+    steps: [
+      L('위의 🤖 매트에서 실행 을 누르세요. 레스큐 메이즈 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Run on the mat above. The Rescue Maze field opens with the time and score.'),
+      L('🏁 새 경기 를 누를 때마다 미로 · 색 타일 · 피해자가 새로 만들어져요. 👤 피해자 보기 로 답을 볼 수 있어요.', 'Each 🏁 New match makes a new maze, colored tiles and victims. 👤 Show victims shows the answers.'),
+      L('오른쪽 벽만 따라가서는 못 가는 \'떠 있는 타일\' 의 피해자는 점수가 3배예요. 왼쪽을 보는 OpenMV 를 하나 더 달고 고쳐 보세요.', 'Victims on \'floating\' tiles, which right-wall following never reaches, are worth 3 times as much. Add a second OpenMV looking left and improve the program.'),
+    ],
+    uses: [L('가상 매트', 'virtual mat'), L('초음파 둘', 'two ultrasonic sensors'), L('OpenMV 피해자 찾기', 'OpenMV victim detection'), L('컬러', 'color'), L('구조 키트 모터', 'rescue kit motor'), L('불빛', 'light'), L('함수', 'functions')],
+    src: L(rmazeKo, rmazeEn),
   },
 ];
