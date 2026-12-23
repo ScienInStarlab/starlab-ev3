@@ -12,6 +12,8 @@ import { modelText, flattenParts } from './io-file';
 import { drive, sense, at, reflect, type Arena, type Box, type Disc, type DriveCfg, type Kind, type Mount, type Pose } from './drive';
 import { COURSES, KINDS, rbCourse, OBSTACLES, TILE, CAN_R, CAN_H, MATCH_MS, drawCourse, things, heightAt, victimSpots, courseOrder, endsOf, toTile, RescueMatch, tileIndexAt, type Foul, type Course, type Place, type Things, type TileKind, type Obstacle, type Side } from './rescue';
 import { makeMaze, mazeWalls, mazeStart, drawMaze, mazeRough, MazeMatch, MAZE_W, MAZE_D, WALL_H, type Maze } from './maze';
+import { darkView, legoLine, legoRGB, traceLine, viewPoint, PW, PH, type LineSeen } from './pixyline';
+import { makeLineCourse, drawLineCourse, poseAt, LineMatch, LW, LD, type LCourse, type LFail } from './rline';
 
 const LDRAW = 'https://cdn.jsdelivr.net/gh/gkjohnson/ldraw-parts-library@master/complete/ldraw/';
 // 매트 크기 — 레스큐 경기장은 코스 타일 수에 따라 바뀜
@@ -21,7 +23,7 @@ const PX = 10; // 매트 그림 1 cm = 10 px
 const SENSOR_PART: Record<string, Kind> = { '95650.dat': 'color', '95652.dat': 'ultra', '95648.dat': 'touch', '99380.dat': 'gyro', '95654.dat': 'ir' };
 const DEFAULT_MOUNT: Record<Kind, Mount> = { color: { fwd: 8, side: 0 }, ultra: { fwd: 9, side: 0 }, touch: { fwd: 10, side: 0 }, gyro: { fwd: 0, side: 0 }, ir: { fwd: 9, side: 0 } };
 
-type MatKind = 'line' | 'blank' | 'colors' | 'custom' | 'rescue' | 'maze';
+type MatKind = 'line' | 'blank' | 'colors' | 'custom' | 'rescue' | 'maze' | 'rline';
 interface Saved {
   mat: MatKind;
   /** 레스큐 코스 — 연습 코스 id 또는 'my'(내 코스) */
@@ -44,6 +46,7 @@ const START: Record<MatKind, Pose> = {
   custom: { x: 30, z: 60, h: 0 },
   rescue: { x: 22, z: 90, h: 0 },
   maze: { x: 12.5, z: 87.5, h: 0 },
+  rline: { x: 9, z: 105, h: 0 },
 };
 
 function loadSaved(): Saved {
@@ -65,6 +68,11 @@ const st = {
   myCourse: null as Course | null,
   /** 메이즈 — 🏁 새 경기마다 새로 */
   maze: makeMaze() as Maze,
+  /** 레스큐 라인 — 🏁 새 경기마다 새 코스 */
+  rline: makeLineCourse() as LCourse,
+  /** 레스큐 라인 경기 — '매트에서 실행' 으로 화면을 다시 열어도 이어짐(진행 실패 · 시도 횟수) */
+  lMatch: null as LineMatch | null,
+  lFail: null as LFail | null,
 };
 try {
   const c = JSON.parse(localStorage.getItem('ev3.world.course') ?? 'null');
@@ -92,7 +100,7 @@ function rescueStart(c: Course): Pose {
   const [x, z] = toTile(p, 18, 29.2); // 컬러 센서가 선의 왼쪽 가장자리에 오게
   return { x: (i % c.cols) * TILE + x, z: Math.floor(i / c.cols) * TILE + z, h: HEAD[endsOf(p)[0]] };
 }
-const startFor = (k: MatKind): Pose => (k === 'rescue' ? rescueStart(curCourse()) : k === 'maze' ? mazeStart(st.maze) : { ...START[k] });
+const startFor = (k: MatKind): Pose => (k === 'rescue' ? rescueStart(curCourse()) : k === 'maze' ? mazeStart(st.maze) : k === 'rline' ? poseAt(st.rline, 0) : { ...START[k] });
 try {
   const m = JSON.parse(localStorage.getItem('ev3.world.model') ?? 'null');
   if (m?.text) st.model = m;
@@ -116,6 +124,9 @@ function drawMat(kind: MatKind): HTMLCanvasElement {
   } else if (kind === 'maze') {
     MAT_W = MAZE_W;
     MAT_D = MAZE_D;
+  } else if (kind === 'rline') {
+    MAT_W = LW;
+    MAT_D = LD;
   } else {
     MAT_W = 180;
     MAT_D = 120;
@@ -135,6 +146,11 @@ function drawMat(kind: MatKind): HTMLCanvasElement {
   if (kind === 'maze') {
     g.scale(PX, PX);
     drawMaze(g, st.maze, L);
+    return c;
+  }
+  if (kind === 'rline') {
+    g.scale(PX, PX);
+    drawLineCourse(g, st.rline, L);
     return c;
   }
   g.strokeStyle = '#e5e7eb';
@@ -207,6 +223,8 @@ interface Robot {
   track: number;
   radius: number;
   name: string;
+  /** 센서 종류로 만든 기본 로봇(불러온 모형 아님) */
+  basic?: boolean;
 }
 
 function basicRobot(kinds: SensorKind[]): Robot {
@@ -248,7 +266,7 @@ function basicRobot(kinds: SensorKind[]): Robot {
       g.add(s);
     }
   }
-  return { obj: g, mounts, track: 13.2, radius: 8, name: L('기본 로봇', 'Basic robot') };
+  return { obj: g, mounts, track: 13.2, radius: 8, name: L('기본 로봇', 'Basic robot'), basic: true };
 }
 
 /** LDraw 모형 받기 — 없는 부품이 있으면 그 줄을 빼고 다시 */
@@ -454,6 +472,13 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   const maze = () => S.mat === 'maze';
   let mzMatch: MazeMatch | null = null;
   let mzBoxes: Box[] = [];
+  const rline = () => S.mat === 'rline';
+  let lMatch: LineMatch | null = null;
+  /** 레스큐 라인 진행 실패 — 심판이 멈추고, 다시 실행하면 체크포인트부터 */
+  let lFail: LFail | null = null;
+  /** Pixy2 선 추적 — 지난번 꼬리 x(같은 선을 이어 잡게) · 마지막으로 본 것(그림에 표시) */
+  let pixyX = (PW - 1) / 2;
+  let pixySeen: LineSeen | null = null;
   /** 주사위로 조난자 자리 — keepX 면 x 는 그대로 y 만 바꿈(재출발, 규정 1.7.3) */
   // 집게 — 바퀴 아닌 첫 모터(보통 A). + 로 60° 넘게 돌면 닫혀 바로 앞 캔을 잡고, 30° 아래로 돌아오면 놓음
   let gripDeg = 0;
@@ -549,7 +574,20 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     if (hit) justOver[w] = hit;
     return !!hit;
   };
-  const newMatch = () => {
+  const newMatch = (fresh = true) => {
+    if (rline()) {
+      const old = st.lMatch;
+      const keep = !fresh && old && old.c === st.rline && !old.over && !old.finished;
+      lMatch = keep ? old : new LineMatch(st.rline);
+      lFail = keep ? st.lFail : null;
+      st.lMatch = lMatch;
+      st.lFail = lFail;
+      buildRescue();
+      rough = [];
+      buildRough();
+      syncArena();
+      return;
+    }
     if (maze()) {
       mzMatch = new MazeMatch(st.maze);
       buildRescue();
@@ -665,7 +703,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   const arena: Arena = { w: MAT_W, d: MAT_D, walls: S.walls, boxes: [], discs: [], color: sampler(matCanvas) };
   const syncArena = () => {
     // 레스큐 베이직 경기장은 둘레에 벽이 없는 개방형
-    arena.walls = S.walls && !rescue() && !maze();
+    arena.walls = S.walls && !rescue() && !maze() && !rline();
     arena.boxes = [...(rescue() ? T.boxes : []), ...mzBoxes, ...(S.box ? [OBST] : [])];
     arena.discs = rescue() ? [...T.discs, ...(held ? [] : [can])] : [];
     walls.visible = arena.walls;
@@ -690,14 +728,15 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       size();
     }
     buildRescue();
-    if (rescue() || maze()) newMatch();
+    if (rescue() || maze() || rline()) newMatch();
     syncArena();
     board.hidden = editBar.hidden = !rescue();
     mzBoard.hidden = !maze();
+    lBoard.hidden = !rline();
     if (!rescue()) editing = false;
   };
   buildRescue();
-  if (rescue() || maze()) newMatch();
+  if (rescue() || maze() || rline()) newMatch(false);
   syncArena();
 
   // 지나간 길
@@ -742,7 +781,10 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     const kinds = vb.sensorKinds();
     const same = kinds.map((k, i) => (k === kind ? i : -1)).filter((i) => i >= 0);
     const list = robot.mounts[kind] ?? [];
-    return list[same.indexOf(port)] ?? list[0] ?? DEFAULT_MOUNT[kind];
+    const m = list[same.indexOf(port)] ?? list[0] ?? DEFAULT_MOUNT[kind];
+    // 레스큐 라인 — 기본 로봇의 컬러 센서 둘은 4 cm 간격(선 1.9 cm · 초록 표시 2.5 cm 를 놓치지 않게)
+    if (kind === 'color' && rline() && robot.basic && same.length === 2) return { ...m, side: m.side < 0 ? -2 : 2 };
+    return m;
   };
   const drawMarks = () => {
     marks.clear();
@@ -830,6 +872,15 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
         wasRunning = true;
       }
       pose = { ...S.start };
+      if (rline()) {
+        // 경기 중이면 진행 실패(심판이 이미 불렀으면 그대로) — 마지막 체크포인트에서 다시
+        if (!lMatch || lMatch.over || lMatch.finished) newMatch();
+        else if (lMatch.time > 0) pose = poseAt(st.rline, lMatch.lackOfProgress());
+        lFail = st.lFail = null;
+        wasRunning = true;
+      }
+      pixyX = (PW - 1) / 2;
+      pixySeen = null;
       h0 = pose.h;
       rate = 0;
       trailN = 0;
@@ -876,6 +927,10 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       rate = dt > 0 ? (((pose.h - before) * 180) / Math.PI) * (1000 / dt) : 0;
       addTrail(pose.x, pose.z);
       if (maze() && mzMatch) mzMatch.update(dt, pose.x, pose.z, S.cfg.radius, vb.screenText(), vb.ledColor());
+      if (rline() && lMatch) {
+        const f = lMatch.update(dt, pose.x, pose.z, S.judge);
+        if (f) lFail = st.lFail = f;
+      }
       if (rescue() && match && !match.over && !match.done) {
         // 두 바퀴 사이에 선이 있는지 · 바퀴가 경기장(놓인 타일) 밖인지
         const c = curCourse();
@@ -896,6 +951,19 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
         } else if (f && S.judge) foul = f;
       }
     },
+    iic(port, wr) {
+      if (vb.sensorKinds()[port] !== 'pixy') return undefined;
+      if (wr[1] === 0x5a) {
+        // 선 추적 — turn 바이트(−127 ~ 127 = ±180°, + 왼쪽)
+        const t = wr[2] > 127 ? wr[2] - 256 : wr[2] ?? 0;
+        const seen = traceLine(darkView(arena, pose), (t * 180) / 127, pixyX);
+        pixyX = seen.tail ? seen.tail.x : (PW - 1) / 2;
+        pixySeen = seen;
+        return legoLine(seen);
+      }
+      if (wr[1] === 0x5e) return legoRGB(arena, pose, wr[2] ?? 0, wr[3] ?? 0);
+      return undefined;
+    },
     sense(port, kind, mode, k) {
       if (kind !== 'color' && kind !== 'ultra' && kind !== 'gyro' && kind !== 'touch' && kind !== 'ir') return undefined;
       return sense(arena, kind, mountOf(port, kind), { pose, h0, rate }, mode, k);
@@ -906,7 +974,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   queueMicrotask(() => {
     if (vb.isRunning) link.reset();
   });
-  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rw = { match: () => match, pose: () => pose, arena: () => arena, cfg: () => S.cfg, can: () => can, things: () => T, held: () => held, grip: () => gripDeg, rough: () => rough, courses: () => COURSES, mz: () => mzMatch, maze: () => st.maze, draw: () => { place(); if (flat) drawFlat(); }, flat: () => flat, gl: (c?: number[]) => { place(); if (!renderer) return null; if (c) { cam.position.set(c[0], c[1], c[2]); ctl.target.set(c[3], c[4], c[5]); } ctl.update(); renderer.render(scene, cam); return renderer.domElement; } };
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rw = { match: () => match, pose: () => pose, arena: () => arena, cfg: () => S.cfg, can: () => can, things: () => T, held: () => held, grip: () => gripDeg, rough: () => rough, courses: () => COURSES, mz: () => mzMatch, maze: () => st.maze, rl: () => st.rline, lm: () => lMatch, draw: () => { place(); if (flat) drawFlat(); }, flat: () => flat, gl: (c?: number[]) => { place(); if (!renderer) return null; if (c) { cam.position.set(c[0], c[1], c[2]); ctl.target.set(c[3], c[4], c[5]); } ctl.update(); renderer.render(scene, cam); return renderer.domElement; } };
 
   // 놓기 — 실행 중이 아닐 때 매트를 누르면 그 자리로
   const ray = new THREE.Raycaster();
@@ -1000,6 +1068,14 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
         if (match && !foul && !held) match.end(pose.x, pose.z, can);
       }
       showBoard();
+    }
+    if (rline()) {
+      if (lMatch && (lMatch.over || lMatch.finished || lFail) && vb.isRunning) vb.stop();
+      if (wasRunning && !vb.isRunning) {
+        wasRunning = false;
+        if (lMatch && !lFail) lMatch.end(pose.x, pose.z);
+      }
+      showLineBoard();
     }
     if (maze()) {
       if (mzMatch && (mzMatch.over || mzMatch.escaped) && vb.isRunning) vb.stop();
@@ -1109,6 +1185,29 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       for (let i = 0; i < trailN; i++) (i ? g.lineTo : g.moveTo).call(g, a.getX(i), a.getZ(i));
       g.stroke();
     }
+    if (vb.sensorKinds().includes('pixy')) {
+      // Pixy2 가 보는 바닥(보라 테두리) · 선 추적 벡터(꼬리 → 머리 화살)
+      const v = [viewPoint(pose, 0, PH - 1), viewPoint(pose, PW - 1, PH - 1), viewPoint(pose, PW - 1, 0), viewPoint(pose, 0, 0)];
+      g.strokeStyle = 'rgba(147,51,234,0.6)';
+      g.lineWidth = 0.35;
+      g.beginPath();
+      v.forEach((q, i) => (i ? g.lineTo(q.x, q.z) : g.moveTo(q.x, q.z)));
+      g.closePath();
+      g.stroke();
+      if (pixySeen?.tail && pixySeen.head) {
+        const t = viewPoint(pose, pixySeen.tail.x, pixySeen.tail.y), hd = viewPoint(pose, pixySeen.head.x, pixySeen.head.y);
+        g.strokeStyle = '#9333ea';
+        g.lineWidth = 0.7;
+        g.beginPath();
+        g.moveTo(t.x, t.z);
+        g.lineTo(hd.x, hd.z);
+        g.stroke();
+        g.fillStyle = pixySeen.n ? '#f59e0b' : '#9333ea';
+        g.beginPath();
+        g.arc(hd.x, hd.z, pixySeen.n ? 1.4 : 0.9, 0, 7);
+        g.fill();
+      }
+    }
     g.save();
     g.translate(pose.x, pose.z);
     g.rotate(pose.h);
@@ -1204,7 +1303,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     matSel.value = 'custom';
     save();
   });
-  const matSel = sel<MatKind>(L('매트', 'Mat'), [['line', L('매트: 검은 선 따라가기', 'Mat: follow the black line')], ['colors', L('매트: 색 칸', 'Mat: color squares')], ['blank', L('매트: 빈 바닥', 'Mat: empty floor')], ['rescue', L('매트: 레스큐 경기장', 'Mat: rescue field')], ['maze', L('매트: 메이즈 경기장', 'Mat: maze field')], ['custom', L('매트: 내 그림…', 'Mat: my picture…')]], S.mat, (v) => {
+  const matSel = sel<MatKind>(L('매트', 'Mat'), [['line', L('매트: 검은 선 따라가기', 'Mat: follow the black line')], ['colors', L('매트: 색 칸', 'Mat: color squares')], ['blank', L('매트: 빈 바닥', 'Mat: empty floor')], ['rescue', L('매트: 레스큐 경기장', 'Mat: rescue field')], ['maze', L('매트: 메이즈 경기장', 'Mat: maze field')], ['rline', L('매트: 레스큐 라인 (로보컵 주니어)', 'Mat: Rescue Line (RoboCupJunior)')], ['custom', L('매트: 내 그림…', 'Mat: my picture…')]], S.mat, (v) => {
     if (v === 'custom' && !st.customMat) pic.click();
     setMat(v);
     if (!vb.isRunning) {
@@ -1344,6 +1443,39 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       }
     }),
   );
+  // ── 레스큐 라인: 채점판 ──
+  const lScore = h('span', { class: 'rw-score' });
+  let lLast = '';
+  const L_FAIL: Record<LFail, [string, string]> = {
+    wrong: ['차례에 없는 타일로 감', 'Went onto a tile out of sequence'],
+    out: ['경기장 밖으로 나감', 'Left the field'],
+  };
+  const showLineBoard = () => {
+    if (!lMatch) return;
+    const m = lMatch;
+    const n = m.goal;
+    let t = L(
+      `⏱ ${mmss(m.time)} / 8:00 · 타일 ${m.cur}/${n} · 방해 요소 ${m.hazardPts}/${m.hazardMax}점 · 타일 점수 ${m.tilePts}점${m.finished ? ` · 도착 보너스 ${m.exitBonus}점` : ''} · 합계 ${m.total}점 · 진행 실패 ${m.lop}번 · 이 구간 ${m.attempt}번째 시도`,
+      `⏱ ${mmss(m.time)} / 8:00 · tile ${m.cur}/${n} · hazards ${m.hazardPts}/${m.hazardMax} pts · tile points ${m.tilePts}${m.finished ? ` · exit bonus ${m.exitBonus}` : ''} · total ${m.total} pts · lack of progress ${m.lop} · attempt ${m.attempt} of this section`,
+    );
+    if (m.finished) t += L(' · 🎉 도착 — 경기 끝 (🏁 새 경기 = 새 코스)', ' · 🎉 Reached the goal: game over (🏁 New match = new course)');
+    else if (m.over) t += L(' · ⏰ 시간 끝', ' · ⏰ Time is up');
+    else if (lFail) t += ' · ⚠️ ' + L(...L_FAIL[lFail]) + (vb.isRunning ? '' : L(' — 다시 실행하면 마지막 체크포인트부터', ': run again to restart from the last checkpoint'));
+    if (t !== lLast) lScore.textContent = lLast = t;
+  };
+  const lBoard = h('div', { class: 'rw-bar rw-board' },
+    lScore,
+    btn(L('🏁 새 경기', '🏁 New match'), L('새 코스를 만들고 시간 · 점수를 처음으로', 'Make a new course and reset time and score'), () => {
+      if (vb.isRunning) return;
+      st.rline = makeLineCourse();
+      setMat('rline');
+      S.start = startFor('rline');
+      pose = { ...S.start };
+      clearTrail();
+      save();
+    }),
+    check(L('심판 (차례에 없는 타일 · 경기장 밖이면 진행 실패로 멈춤)', 'Referee (stop on a tile out of sequence or off the field)'), S.judge, (v) => (S.judge = v)),
+  );
   // 코스 꾸미기
   const myC = () => st.myCourse!;
   const kindSel = sel<string>(L('타일', 'Tile'), [['', L('타일: 빈 칸', 'Tile: empty')], ...(Object.keys(KINDS) as TileKind[]).filter((k) => k !== 'gap').map((k): [string, string] => [k, L('타일: ' + KINDS[k].ko, 'Tile: ' + KINDS[k].en)])], '', (v) => {
@@ -1430,6 +1562,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   tools.hidden = true;
   board.hidden = editBar.hidden = !rescue();
   mzBoard.hidden = !maze();
+  lBoard.hidden = !rline();
 
   const ports = (['A', 'B', 'C', 'D'] as const).map((p, i): [string, string] => [String(i), p]);
   const trackIn = num(L('바퀴 사이 (cm)', 'Wheel spacing (cm)'), S.cfg.track, (v) => (S.cfg.track = v));
@@ -1495,6 +1628,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     wrap,
     board,
     mzBoard,
+    lBoard,
     h('div', { class: 'rw-bar' },
       h('span', { class: 'rw-lab' }, L('바퀴 모터 왼쪽', 'Wheel motors: left')),
       sel(L('왼쪽 바퀴 모터', 'Left wheel motor'), ports, String(S.cfg.left), (v) => {
@@ -1532,7 +1666,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     info,
     note,
   );
-  note.append(L('컬러 · 초음파 · 자이로 · 터치 · 적외선(거리) 센서는 매트에서 값을 읽어요. 팔 같은 다른 모터는 움직이지 않지만, 레스큐 매트에서는 바퀴가 아닌 첫 모터(보통 A)가 집게예요 — + 방향으로 60° 넘게 돌리면 닫혀서 바로 앞의 캔을 잡고, 30° 아래로 되돌리면 놓아요. 레스큐 경기장: 둘레에 벽이 없는 개방형, 타일 60 cm, 출입문 안쪽 19 cm, 조난자는 내용물이 든 코코팜 캔(지름 5.3 cm · 높이 13 cm), 집게로 잡거나 로봇 몸으로 밀어서 초록 칸에 넣어요(언덕 · 과속방지턱은 모양만). 빨강 · 파랑 표시의 뜻은 대회 규칙서를 따라 프로그램하세요. 메이즈 경기장: 25 cm 칸 6 × 4, 벽 높이 15 cm, 길 폭 24 cm, 경기마다 새 미로 — 초음파가 둘이면 앞 · 오른쪽, 셋이면 왼쪽 · 앞 · 오른쪽을 봐요(낮은 포트부터). 부품 모양: ', 'Color, ultrasonic, gyro, touch and infrared (distance) sensors read the mat. Other motors (arms) do not move, but on the rescue mat the first non-wheel motor (usually A) is a gripper: turn it more than 60° in the + direction to close it on the can right in front, and back below 30° to let go. Rescue field: open (no walls round it), 60 cm tiles, gates 19 cm wide inside; the victim is a full Coco Palm can (5.3 cm wide, 13 cm tall); grab it or push it into the green area with the robot body (ramps and bumps are only shapes). Program the red and blue marks as the rulebook says. Maze field: 6 × 4 cells of 25 cm, 15 cm walls, 24 cm paths, a new maze every match; with two ultrasonic sensors they face front and right, with three left, front and right (lowest port first). Part shapes: '),
+  note.append(L('컬러 · 초음파 · 자이로 · 터치 · 적외선(거리) 센서는 매트에서 값을 읽어요. 팔 같은 다른 모터는 움직이지 않지만, 레스큐 매트에서는 바퀴가 아닌 첫 모터(보통 A)가 집게예요 — + 방향으로 60° 넘게 돌리면 닫혀서 바로 앞의 캔을 잡고, 30° 아래로 되돌리면 놓아요. 레스큐 경기장: 둘레에 벽이 없는 개방형, 타일 60 cm, 출입문 안쪽 19 cm, 조난자는 내용물이 든 코코팜 캔(지름 5.3 cm · 높이 13 cm), 집게로 잡거나 로봇 몸으로 밀어서 초록 칸에 넣어요(언덕 · 과속방지턱은 모양만). 빨강 · 파랑 표시의 뜻은 대회 규칙서를 따라 프로그램하세요. 메이즈 경기장: 25 cm 칸 6 × 4, 벽 높이 15 cm, 길 폭 24 cm, 경기마다 새 미로 — 초음파가 둘이면 앞 · 오른쪽, 셋이면 왼쪽 · 앞 · 오른쪽을 봐요(낮은 포트부터). 레스큐 라인 경기장: 30 cm 타일, 경기마다 새 코스 — 교차로 바로 앞 초록 표시(2.5 cm)는 그쪽으로 꺾으라는 뜻이고 양쪽 모두면 막다른 길, 도착 타일에 빨간 띠, CP 는 체크포인트(진행 실패면 거기서 다시). Pixy2 를 달면 보라 테두리가 카메라가 보는 바닥, 보라 선이 선 추적 벡터(교차로면 끝이 주황). 부품 모양: ', 'Color, ultrasonic, gyro, touch and infrared (distance) sensors read the mat. Other motors (arms) do not move, but on the rescue mat the first non-wheel motor (usually A) is a gripper: turn it more than 60° in the + direction to close it on the can right in front, and back below 30° to let go. Rescue field: open (no walls round it), 60 cm tiles, gates 19 cm wide inside; the victim is a full Coco Palm can (5.3 cm wide, 13 cm tall); grab it or push it into the green area with the robot body (ramps and bumps are only shapes). Program the red and blue marks as the rulebook says. Maze field: 6 × 4 cells of 25 cm, 15 cm walls, 24 cm paths, a new maze every match; with two ultrasonic sensors they face front and right, with three left, front and right (lowest port first). Rescue Line field: 30 cm tiles, a new course every match; a green marker (2.5 cm) just before an intersection means turn that way, green on both sides is a dead end, the goal tile has a red strip, and CP marks a checkpoint (restart there after a lack of progress). With a Pixy2, the purple outline is the floor the camera sees and the purple line is its line tracking vector (orange tip at an intersection). Part shapes: '),
     h('a', { href: 'https://www.ldraw.org/', target: '_blank', rel: 'noopener' }, 'LDraw.org'), ' (CC BY 2.0)');
   info.textContent = L('기본 로봇이에요. 📂 모형 넣기로 Studio 모형을 넣어 보세요.', 'This is the basic robot. Use 📂 Load a model to bring in a Studio model.');
   size();

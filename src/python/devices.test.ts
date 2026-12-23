@@ -255,6 +255,34 @@ px.lamp(True)`,
       [0, 1, 0x62, 1, 1],
     ]);
   });
+  it('Pixy2 선 추적 · 색 — 0x5a · 0x5e', () => {
+    const asked: number[][] = [];
+    const v = vm(
+      CAM +
+        `px = Pixy2(Port.S1)
+print(px.line())
+x, code, n, back = px.line(90)
+print(x, code, n, back)
+print(px.line(-45))
+print(px.rgb(128, 300))`,
+      (v) => {
+        let k = 0;
+        v.iic = (port, wr, n) => {
+          asked.push([port, ...wr, n]);
+          if (wr[1] === 0x5a) return [[64, 255, 255, 0], [12, 255, 4, 0], [255, 255, 255, 0]][k++];
+          if (wr[1] === 0x5e) return [30, 200, 90];
+          return [1];
+        };
+      },
+    );
+    expect(lines(v)).toEqual(['(64, -1, -1, 0)', '12 -1 4 0', '(-1, -1, -1, 0)', '(30, 200, 90)']);
+    expect(asked).toEqual([
+      [0, 1, 0x5a, 0, 0, 0, 4],
+      [0, 1, 0x5a, 64, 0, 0, 4],
+      [0, 1, 0x5a, 256 - 32, 0, 0, 4],
+      [0, 1, 0x5e, 128, 255, 0, 3],
+    ]);
+  });
   it('OpenMV — EV3 센서 모드로 읽음', () => {
     const v = vm(
       CAM +

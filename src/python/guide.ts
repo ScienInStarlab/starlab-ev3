@@ -373,6 +373,22 @@ export const GUIDE: GuideGroup[] = [
         tags: '픽시 컬러코드 각도 방향',
       },
       {
+        sig: 'pixy.line(turn=0)',
+        keys: ['Pixy2.line'],
+        text: L('선 추적 모드 — 앞쪽 바닥의 검은 선을 \'벡터\' 로 알려 줘요. (x, 바코드, 갈래 수, 뒤쪽) — x 는 벡터 머리 0 ~ 128(가운데 64), 선이 없으면 −1. 갈래 수는 교차로가 보일 때 3 · 4, 아니면 −1. turn 은 다음 갈림길에서 고를 방향(도, 0 곧장 · 90 왼쪽 · −90 오른쪽). 가상 매트에서는 보라 테두리가 보는 곳, 보라 선이 벡터예요.', 'Line tracking mode: reports the black line on the floor ahead as a \'vector\'. Gives (x, barcode, branches, back): x is the vector head, 0 to 128 (middle 64), or -1 when there is no line. Branches is 3 or 4 while an intersection is in view, otherwise -1. turn is the way to take at the next intersection (degrees: 0 straight, 90 left, -90 right). On the virtual mat the purple outline is what it sees and the purple line is the vector.'),
+        code: 'x, code, n, back = pixy.line()\nif x < 0:\n    robot.drive(100, 0)\nelse:\n    robot.drive(100, (x - 64) * 1.6)',
+        needs: [...ROBOT, PX],
+        tags: '픽시 선 추적 라인 벡터 교차로 레스큐',
+      },
+      {
+        sig: 'pixy.rgb(x, y)',
+        keys: ['Pixy2.rgb'],
+        text: L('그림의 (x, y) 자리(0 ~ 255, 왼쪽 위 0) 색 (r, g, b)예요. 선 추적과 함께 쓰면 Pixy2 가 모드를 바꾸느라 조금 느려져요.', 'The color (r, g, b) at a point (x, y) in the picture (0 to 255 from the top left). Using it together with line tracking is a little slower, because the Pixy2 switches modes.'),
+        code: 'r, g, b = pixy.rgb(128, 200)\nif g > r + 40 and g > b + 40:\n    print("green")',
+        needs: [PX],
+        tags: '픽시 색 픽셀 초록',
+      },
+      {
         sig: 'pixy.lamp(on)',
         keys: ['Pixy2.lamp'],
         text: L('Pixy2 아래쪽 흰 조명을 켜고(True) 꺼요(False). 어두운 곳에서 색을 잘 보게 해요.', 'Turns the white lamp under the Pixy2 on (True) or off (False). Helps it see colors in the dark.'),
