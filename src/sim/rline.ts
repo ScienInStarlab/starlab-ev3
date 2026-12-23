@@ -256,6 +256,8 @@ function build(path: number[], stage = 1): LCourse | null {
       const a = Math.random() * Math.PI, h = 2 + Math.random();
       debris.push({ x0: x - Math.cos(a) * h, z0: z - Math.sin(a) * h, x1: x + Math.cos(a) * h, z1: z + Math.sin(a) * h });
     }
+    // 잔해를 놓을 바닥 타일이 하나도 없으면 다시 만듦
+    if (!debris.length) return null;
   }
   // 차례 — 막다른 길이면 교차로 → 막다른 길 → 같은 교차로
   const seq: number[] = [];
