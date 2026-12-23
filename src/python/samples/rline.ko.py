@@ -15,6 +15,7 @@ from pybricks.iodevices import Pixy2
 from pybricks.parameters import Port, Color
 from pybricks.robotics import DriveBase
 from pybricks.tools import wait
+import math
 
 ev3 = EV3Brick()
 robot = DriveBase(Motor(Port.B), Motor(Port.C), wheel_diameter=56, axle_track=120)
@@ -32,6 +33,10 @@ green_l = -1000
 green_r = -1000
 crossed = -1000 # 마지막으로 가로선을 지난 자리
 last_x = 64     # 마지막으로 본 벡터 머리 x
+tx = 0
+ty = 0
+nx = 0
+ny = 0
 SILVER = 80     # 은색 띠의 반사광(흰 바닥은 65 쯤)
 
 
@@ -96,6 +101,117 @@ def deliver(sig):
     return False
 
 
+def move(mm):
+    # 정한 거리만큼 감 — 0.5초에 1 cm 도 못 가면(벽 · 문틀에 걸림) 멈추고 False (robot.straight 는 걸리면 끝나지 않음)
+    start = robot.distance()
+    last = start
+    speed = 150
+    if mm < 0:
+        speed = -150
+    for i in range(1000):
+        if abs(robot.distance() - start) >= abs(mm):
+            break
+        if mm > 0 and eyes.distance() < 60:
+            # 바로 앞이 벽 — 더 가지 않음
+            robot.stop()
+            return False
+        if i % 25 == 24:
+            if abs(robot.distance() - last) < 10:
+                robot.stop()
+                return False
+            last = robot.distance()
+        robot.drive(speed, 0)
+        wait(20)
+    robot.stop()
+    return True
+
+
+def go_toward_exit(near):
+    # 출구 띠 쪽으로 감 — 컬러 센서가 검정을 보면 True, near > 0 이면 Pixy 의 y 가 near 가 되면 멈춤, 잠깐 동안 1 cm 도 못 가면(걸림) False
+    last = robot.distance()
+    for i in range(2000):
+        if left.reflection() < DARK or right.reflection() < DARK:
+            robot.stop()
+            return True
+        # 마지막 접근(near 0)은 컬러 센서만 자주 봄 — 띠가 2.5 cm 라 Pixy · 초음파를 매번 읽으면 그사이 지나침
+        if near == 0 and i % 5 != 0:
+            robot.drive(50, 0)
+            wait(5)
+            continue
+        # 바로 앞이 벽(문틀) — 출구는 초음파가 문 너머 멀리 봄
+        if eyes.distance() < 100:
+            robot.stop()
+            return False
+        count = 0
+        if near > 0:
+            count, x, y, w, h = pixy.signature(2)
+        if near > 0 and count > 0 and y >= near:
+            robot.stop()
+            return False
+        if i % 50 == 0 and i > 0:
+            if robot.distance() - last < 10:
+                robot.stop()
+                return False
+            last = robot.distance()
+        turn = 0
+        if near > 0 and count > 0 and shape_ok(2, w, h, True):
+            turn = (x - 128) * 0.6
+        speed = 100
+        if near == 0:
+            # 마지막 접근은 천천히 — 띠가 2.5 cm 라 빠르면 센서가 못 보고 지나침
+            speed = 50
+        robot.drive(speed, turn)
+        wait(20)
+    robot.stop()
+    return False
+
+
+def door_scan():
+    # 초음파로 왼쪽 80° ~ 오른쪽 80° 를 5° 씩 재어 문(2 m 넘게 열린 틈)을 찾음 — 틈 양쪽 끝이 문틀.
+    # 찾으면 문 앞 25 cm 자리(tx, ty)와 문을 빠져나가는 방향(nx, ny)을 로봇 기준(앞 x · 오른쪽 y, mm)으로
+    global tx, ty, nx, ny
+    far = []
+    robot.turn(-80)
+    for i in range(33):
+        far.append(eyes.distance())
+        robot.turn(5)
+    robot.turn(-85)
+    if far[16] < 2000:
+        return False
+    lo = 16
+    while lo > 0 and far[lo - 1] >= 2000:
+        lo = lo - 1
+    hi = 16
+    while hi < 32 and far[hi + 1] >= 2000:
+        hi = hi + 1
+    if lo == 0 or hi == 32:
+        return False
+    # 문틀 — 열린 칸 바로 바깥(초음파는 ±8° 로 퍼지므로 그만큼 넓힘)
+    a1 = math.radians(-80 + 5 * lo - 8)
+    a2 = math.radians(-80 + 5 * hi + 8)
+    x1 = far[lo - 1] * math.cos(a1)
+    y1 = far[lo - 1] * math.sin(a1)
+    x2 = far[hi + 1] * math.cos(a2)
+    y2 = far[hi + 1] * math.sin(a2)
+    # 두 문틀을 잇는 벽 방향과, 그에 직각인 바깥쪽
+    ux = x2 - x1
+    uy = y2 - y1
+    n = math.sqrt(ux * ux + uy * uy)
+    if n < 100:
+        return False
+    nx = -uy / n
+    ny = ux / n
+    mx = (x1 + x2) / 2
+    my = (y1 + y2) / 2
+    if nx * mx + ny * my < 0:
+        nx = -nx
+        ny = -ny
+    # 문 가운데에서 안쪽으로 25 cm
+    tx = mx - nx * 250
+    ty = my - ny * 250
+    return True
+
+
 def rescue():
     # 구조 구역 — 안으로 조금 들어가 살아 있는 조난자 둘 → 초록, 죽은 조난자 → 빨강, 그리고 출구
     robot.straight(220)
@@ -104,21 +220,55 @@ def rescue():
             deliver(3)
     if fetch(2):
         deliver(4)
-    for tries in range(5):
-        if find(2, True):
-            # 출구 띠 쪽으로 — 컬러 센서가 검정을 볼 때까지
-            for i in range(800):
-                if left.reflection() < DARK or right.reflection() < DARK:
+    # 출구 띠(신호 2, 넓음)를 찾아 그쪽으로 18 cm 쯤까지 다가감
+    for tries in range(20):
+        if not find(2, True):
+            move(250)
+            continue
+        count, x, y, w, h = pixy.signature(2)
+        if count > 0 and y > 150:
+            # 너무 가까우면 물러나 다시 봄
+            move(-150)
+            continue
+        # 바로 들이대면 비스듬히 가다 문틀에 걸리기 쉬움 — 가까이 가서 문을 살펴봄
+        go_toward_exit(150)
+        if door_scan():
+            # 문 앞 25 cm 로 가서 문과 직각으로 섬
+            ang = math.degrees(math.atan2(ty, tx))
+            robot.turn(ang)
+            move(math.sqrt(tx * tx + ty * ty))
+            turn = math.degrees(math.atan2(ny, nx)) - ang
+            if turn > 180:
+                turn = turn - 360
+            if turn < -180:
+                turn = turn + 360
+            robot.turn(turn)
+        if go_toward_exit(0):
+            # 한쪽 센서만 검정 — 다른 쪽도 띠에 닿게 그쪽으로 돌며 조금씩(띠와 직각 = 출구를 봄), 30° 까지만(문 너머 선을 띠로 잘못 본 경우)
+            a0 = robot.angle()
+            for i in range(200):
+                bl = left.reflection() < DARK
+                br = right.reflection() < DARK
+                if bl and br:
                     break
-                count, x, y, w, h = pixy.signature(2)
-                turn = 0
-                if count > 0 and shape_ok(2, w, h, True):
-                    turn = (x - 128) * 0.6
-                robot.drive(100, turn)
-                wait(20)
+                if abs(robot.angle() - a0) > 30:
+                    break
+                if bl:
+                    robot.drive(30, -40)
+                else:
+                    robot.drive(30, 40)
+                wait(10)
             robot.stop()
+            # 출구를 지나 선 위로 — 이제 선 따라가기
+            robot.straight(150)
             return
-        robot.straight(250)
+        # 문틀에 걸림 — 물러나 옆으로 비켜 다시
+        move(-200)
+        if tries % 2 == 0:
+            robot.turn(90)
+        else:
+            robot.turn(-90)
+        move(200)
 
 
 while True:

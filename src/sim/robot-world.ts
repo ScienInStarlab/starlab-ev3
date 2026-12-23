@@ -75,6 +75,8 @@ const st = {
   rline: null as unknown as LCourse,
   /** 레스큐 라인 경기 — '매트에서 실행' 으로 화면을 다시 열어도 이어짐(진행 실패 · 시도 횟수) */
   lMatch: null as LineMatch | null,
+  /** 구조 구역 공 — 경기와 함께 남음(매트 화면을 다시 열어도) */
+  zBalls: null as Ball[] | null,
   lFail: null as LFail | null,
 };
 st.rline = makeLineCourse(st.saved.lstage ?? 2);
@@ -501,6 +503,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     heldBall = -1;
     zNote = '';
     balls = z ? z.victims.map((v) => ({ x: v.x, z: v.z, r: BALL_R, move: true, dead: v.dead })) : [];
+    st.zBalls = balls;
     triDiscs = z ? [...triWall(z.green), ...triWall(z.red)] : [];
     zBoxes = z ? zoneWalls(z) : [];
   };
@@ -632,7 +635,13 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       st.lMatch = lMatch;
       st.lFail = lFail;
       see = -SEE_R;
-      if (!keep || !balls.length) setupZone();
+      if (!keep || !st.zBalls) setupZone();
+      else {
+        balls = st.zBalls;
+        heldBall = -1;
+        triDiscs = st.rline.zone ? [...triWall(st.rline.zone.green), ...triWall(st.rline.zone.red)] : [];
+        zBoxes = st.rline.zone ? zoneWalls(st.rline.zone) : [];
+      }
       buildRescue();
       rough = [...st.rline.bars, ...st.rline.debris];
       syncArena();

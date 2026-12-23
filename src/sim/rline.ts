@@ -553,10 +553,12 @@ export class LineMatch {
   evacuate(deadVictim: boolean, red: boolean): 'ok' | 'early' | 'wrong' {
     if (this.finished || this.over) return 'wrong';
     if (!deadVictim && !red) {
+      if (this.live >= 2) return 'wrong';
       this.live++;
       return 'ok';
     }
     if (deadVictim && red) {
+      if (this.dead) return 'wrong';
       if (this.live >= 2) {
         this.dead = true;
         return 'ok';

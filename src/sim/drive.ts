@@ -40,7 +40,8 @@ export function at(p: Pose, m: Mount) {
 
 function inside(a: Arena, x: number, z: number, pad: number): boolean {
   if (a.walls && (x < pad || z < pad || x > a.w - pad || z > a.d - pad)) return true;
-  if (a.boxes.some((b) => x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad)) return true;
+  // 상자와 원(반지름 pad) — 가장 가까운 점까지의 거리(모서리는 둥글게: 문틀에 걸리지 않게)
+  if (a.boxes.some((b) => Math.hypot(x - Math.max(b.x0, Math.min(b.x1, x)), z - Math.max(b.z0, Math.min(b.z1, z))) < pad)) return true;
   return (a.discs ?? []).some((d) => !d.move && Math.hypot(x - d.x, z - d.z) < d.r + pad);
 }
 

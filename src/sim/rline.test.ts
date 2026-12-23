@@ -269,6 +269,10 @@ describe('레스큐 라인 3단계 — 구조 구역', () => {
     expect(m.evacuate(false, false)).toBe('ok');
     expect(m.evacuate(false, false)).toBe('ok');
     expect(m.evacuate(true, true)).toBe('ok');
+    // 다시 넣어도(진행 실패 뒤 등) 두 번 세지 않음
+    expect(m.evacuate(false, false)).toBe('wrong');
+    expect(m.evacuate(true, true)).toBe('wrong');
+    expect(m.live).toBe(2);
     expect(m.multiplier).toBeCloseTo(1.4 ** 3);
     const q = cen(c, c.seq[z.kz + 1]);
     m.update(100, q.x, q.z);
