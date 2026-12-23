@@ -518,7 +518,33 @@ export class VirtualBrick {
 
   // ── 센서 ─────────────────────────────
 
+  /** 프로그램이 마지막으로 읽은 센서 값(포트마다) — 매트 탭의 한 줄 표시 */
+  private seen: (string | null)[] = [null, null, null, null];
   private sensorValue(port: number, mode0: number): number {
+    const v = this.sensorValue0(port, mode0);
+    if (port < 4) {
+      const kind = this.sensors[port]?.kind;
+      const mode = mode0 % 100, k = Math.floor(mode0 / 100);
+      const r = Math.round(v * 10) / 10;
+      let t = String(r);
+      if (kind === 'color') t = mode === 2 ? L('색 ', 'color ') + r : mode === 4 ? 'RGB' : r + '%';
+      else if (kind === 'ultra') t = mode === 1 ? r + 'in' : mode === 2 ? String(r) : r + 'cm';
+      else if (kind === 'gyro') t = r + (mode === 1 && !k ? '°/s' : '°');
+      this.seen[port] = t;
+    }
+    return v;
+  }
+  /** 매트 탭의 센서 한 줄 */
+  private sensorLine?: HTMLElement;
+  private drawSensorLine() {
+    const el = this.sensorLine;
+    if (!el || el.offsetParent === null) return;
+    el.textContent = this.sensors
+      .map((s, i) => (s.kind === 'none' ? '' : `${i + 1} ${KIND_KO[s.kind]}${this.seen[i] && s.kind !== 'pixy' && s.kind !== 'openmv' ? ' ' + this.seen[i] : ''}`))
+      .filter(Boolean)
+      .join(' · ');
+  }
+  private sensorValue0(port: number, mode0: number): number {
     const k = Math.floor(mode0 / 100);
     const mode = mode0 % 100;
     if (port >= 16) {
@@ -693,6 +719,7 @@ export class VirtualBrick {
       e.deg.textContent = `${Math.round(m.deg)}°`;
       e.spd.textContent = m.speed ? `${Math.round(m.speed)}%` : '';
     });
+    this.drawSensorLine();
   }
 
   private build(): HTMLElement {
@@ -772,15 +799,22 @@ export class VirtualBrick {
       b.addEventListener('click', () => this.setTab(t));
       return b;
     };
+    // 매트 탭에서도 브릭 화면 · 모터를 작게 — 같은 요소를 탭에 따라 옮겨 붙임
+    const mini = h('div', { class: 'vb-mini' });
     this.tabs = {
       brick: tabBtn('brick', L('🧱 가상 브릭', '🧱 Virtual brick')),
       mat: tabBtn('mat', L('🤖 매트', '🤖 Mat')),
       brickPane,
+      mini,
+      body,
+      motorRow,
+      sensorsH: brickPane.querySelector('.vb-h') as HTMLElement,
     };
     const root = h('div', { class: 'vbrick' },
       h('div', { class: 'vb-tabs', role: 'tablist' }, this.tabs.brick, this.tabs.mat),
       this.status,
       brickPane,
+      mini,
       this.worldBox,
     );
     this.setTab(vbTab);
@@ -801,12 +835,24 @@ export class VirtualBrick {
     return this.sensors.map((s) => s.kind);
   }
 
-  private tabs: { brick: HTMLElement; mat: HTMLElement; brickPane: HTMLElement } | null = null;
+  private tabs: { brick: HTMLElement; mat: HTMLElement; brickPane: HTMLElement; mini: HTMLElement; body: HTMLElement; motorRow: HTMLElement; sensorsH: HTMLElement } | null = null;
   /** 탭 바꾸기 — 가상 브릭 · 매트 중 하나만 보임 */
   setTab(t: 'brick' | 'mat'): void {
     vbTab = t;
     if (!this.tabs) return;
     this.tabs.brickPane.hidden = t !== 'brick';
+    const T = this.tabs;
+    T.mini.hidden = t !== 'mat';
+    if (t === 'mat') {
+      T.mini.querySelectorAll('.vb-mini-r').forEach((e) => e.remove());
+      this.sensorLine = h('div', { class: 'vb-sline' });
+      T.mini.append(T.body, h('div', { class: 'vb-mini-r' }, T.motorRow, this.sensorLine));
+      this.drawSensorLine();
+    } else {
+      T.brickPane.insertBefore(T.motorRow, T.sensorsH);
+      T.brickPane.insertBefore(T.body, T.motorRow);
+      T.mini.textContent = '';
+    }
     this.worldBox.hidden = t !== 'mat';
     for (const k of ['brick', 'mat'] as const) {
       this.tabs[k].classList.toggle('on', k === t);

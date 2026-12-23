@@ -18,6 +18,7 @@ import { isMac } from '../transport/helper';
 import type { TransportKind } from '../transport/types';
 import { connFailBox, NOT_PICKED_RE } from '../ui/conn-fail';
 import { brick, connect, onBrick } from '../ui/connection';
+import { portPanel } from '../ui/port-panel';
 import { h, put } from '../ui/dom';
 import { importButton, importGuide, mediaPicker } from '../ui/media-picker';
 import { API, BUILTINS, ENUMS, MEDIA, MODULES } from './api';
@@ -230,7 +231,8 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   const sampleBox = h('div', { class: 'py-samples' }, h('p', { class: 'muted' }, L('쉬운 것부터 차례로 있어요. 쓰던 코드를 지우지 않고 보려면 코드 보기, 실행해 보려면 편집기로 열기를 누르세요.', 'Easiest first. Use View code to look without replacing your code, or Open in editor to run it.')), ...SAMPLES.map(sampleCard));
   const tabR = h('button', { type: 'button', class: 'py-tab', onclick: () => tab('run') }, L('▶ 실행', '▶ Run'));
   const fold = h('button', { type: 'button', class: 'py-tab py-fold', title: L('오른쪽 칸 접기 · 펴기', 'Hide or show this panel'), 'aria-label': L('오른쪽 칸 접기 · 펴기', 'Hide or show this panel'), onclick: () => side.classList.toggle('folded') }, '⇥');
-  const side = h('aside', { class: 'py-side' }, h('div', { class: 'py-tabs' }, tabG, tabS, tabR, fold), guideBox, sampleBox, runBox);
+  // 포트 뷰 — 블록 화면처럼 오른쪽 아래에 늘(브릭이 연결돼 있으면 포트마다 장치 · 값)
+  const side = h('aside', { class: 'py-side' }, h('div', { class: 'py-tabs' }, tabG, tabS, tabR, fold), guideBox, sampleBox, runBox, portPanel({ toast: (m) => o.toast(m) }));
   let group = '';
   function tab(t: 'guide' | 'sample' | 'run') {
     side.classList.remove('folded');
