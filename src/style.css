@@ -718,10 +718,3 @@ html.rw-noscroll, html.rw-noscroll body { overflow: hidden; }
 .rw-check { font-size: 13px; display: inline-flex; align-items: center; }
 .rw-info, .rw-note { font-size: 13px; margin: 4px 0; }
 .rw-flat { display: block; cursor: crosshair; }
-/* 매트 탭 — 브릭 화면 · 모터를 작게, 한 줄에 */
-.vb-mini { display: flex; align-items: flex-start; margin-bottom: 8px; }
-.vb-mini .vb-body { flex: 0 0 auto; max-width: 150px; padding: 6px 6px 5px; border-radius: 10px; margin-right: 10px; }
-.vb-mini .vb-leds { transform: scale(.6); transform-origin: top center; height: 46px; }
-.vb-mini-r { flex: 1 1 auto; min-width: 0; }
-.vb-mini .vb-motors { margin: 0 0 6px; }
-.vb-sline { font-size: 13px; line-height: 1.5; color: var(--muted, #555); font-variant-numeric: tabular-nums; }
