@@ -428,6 +428,24 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   const flat = renderer ? null : h('canvas', { class: 'rw-flat' }) as HTMLCanvasElement;
   const surface = renderer ? renderer.domElement : flat!;
   wrap.append(surface);
+  // Pixy2 카메라 화면 — 선 추적(검은 칸 · 벡터) 또는 구조 구역 물체 신호(네모), Pixy 를 달았을 때만
+  const pixyCv = h('canvas', { class: 'rw-pixy', width: '256', height: '200', title: L('Pixy2 카메라가 보는 것 — 누르면 다른 구석으로', 'What the Pixy2 camera sees — click to move it to another corner') }) as HTMLCanvasElement;
+  pixyCv.hidden = true;
+  // 누르면 다른 구석으로(가리는 곳을 비켜 보게) — 기억함
+  const PIXY_AT = ['bl', 'br', 'tr', 'tl'];
+  let pixyAt = Math.max(0, PIXY_AT.indexOf(localStorage.getItem('ev3.pixyAt') ?? ''));
+  const pixyPlace = () => (pixyCv.dataset.at = PIXY_AT[pixyAt]);
+  pixyPlace();
+  pixyCv.addEventListener('click', () => {
+    pixyAt = (pixyAt + 1) % PIXY_AT.length;
+    pixyPlace();
+    try {
+      localStorage.setItem('ev3.pixyAt', PIXY_AT[pixyAt]);
+    } catch {
+      /* 저장 못 해도 됨 */
+    }
+  });
+  wrap.append(pixyCv);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xeef2f7);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
@@ -1392,7 +1410,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   queueMicrotask(() => {
     if (vb.isRunning) link.reset();
   });
-  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rw = { match: () => match, pose: () => pose, arena: () => arena, cfg: () => S.cfg, can: () => can, things: () => T, held: () => held, grip: () => gripDeg, rough: () => rough, courses: () => COURSES, mz: () => mzMatch, maze: () => st.maze, rl: () => st.rline, balls: () => balls, hb: () => heldBall, setRl: (c: LCourse) => { setGrid(c); st.rline = c; setMat('rline'); setupZone(); syncArena(); S.start = startFor('rline'); pose = { ...S.start }; }, see: () => see, px: () => pixySeen, lm: () => lMatch, draw: () => { place(); if (flat) drawFlat(); }, flat: () => flat, gl: (c?: number[]) => { place(); if (!renderer) return null; if (c) { cam.position.set(c[0], c[1], c[2]); ctl.target.set(c[3], c[4], c[5]); } ctl.update(); renderer.render(scene, cam); return renderer.domElement; } };
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rw = { match: () => match, pose: () => pose, arena: () => arena, cfg: () => S.cfg, can: () => can, things: () => T, held: () => held, grip: () => gripDeg, rough: () => rough, courses: () => COURSES, mz: () => mzMatch, maze: () => st.maze, rl: () => st.rline, balls: () => balls, hb: () => heldBall, setRl: (c: LCourse) => { setGrid(c); st.rline = c; setMat('rline'); setupZone(); syncArena(); S.start = startFor('rline'); pose = { ...S.start }; }, see: () => see, put: (q: Partial<Pose>) => { pose = { ...pose, ...q }; }, px: () => pixySeen, lm: () => lMatch, draw: () => { place(); if (flat) drawFlat(); }, flat: () => flat, gl: (c?: number[]) => { place(); if (!renderer) return null; if (c) { cam.position.set(c[0], c[1], c[2]); ctl.target.set(c[3], c[4], c[5]); } ctl.update(); renderer.render(scene, cam); return renderer.domElement; } };
 
   // 놓기 — 실행 중이 아닐 때 매트를 누르면 그 자리로
   const ray = new THREE.Raycaster();
@@ -1504,6 +1522,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       }
       showMazeBoard();
     }
+    drawPixy();
     if (flat) {
       drawFlat();
       raf = requestAnimationFrame(loop);
@@ -1516,6 +1535,81 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     } else ctl.update();
     renderer!.render(scene, cam);
     raf = requestAnimationFrame(loop);
+  };
+  let pixyTick = 0;
+  const pixyImg = Object.assign(document.createElement('canvas'), { width: PW, height: PH });
+  const SIG_COL = ['', '#cbd5e1', '#111827', '#16a34a', '#dc2626'];
+  const SIG_NAME = ['', L('은색 공', 'silver'), L('검정', 'black'), L('초록', 'green'), L('빨강', 'red')];
+  const drawPixy = () => {
+    const on = vb.sensorKinds().includes('pixy');
+    pixyCv.hidden = !on;
+    if (!on || pixyTick++ % 3) return;
+    const g = pixyCv.getContext('2d');
+    if (!g) return;
+    const W = pixyCv.width, H = pixyCv.height;
+    const z = zn();
+    const cam = at(pose, { fwd: robot.radius, side: 0 });
+    g.fillStyle = '#1f2937';
+    g.fillRect(0, 0, W, H);
+    g.font = 'bold 12px system-ui, sans-serif';
+    g.textBaseline = 'top';
+    if (z && inZone(z, cam.x, cam.z)) {
+      // 물체 신호 — 레고판 좌표(가로 0 ~ 255, 세로 0 ~ 199)
+      for (const b of zoneBlobs(z, pose, robot.radius, balls, heldBall)) {
+        const x = (b.x / 255) * W, y = (b.y / 199) * H, w = (b.w / 255) * W, hh = (b.h / 199) * H;
+        g.fillStyle = SIG_COL[b.sig] + 'cc';
+        g.fillRect(x - w / 2, y - hh / 2, w, hh);
+        g.strokeStyle = b.sig === 2 ? '#f8fafc' : '#facc15';
+        g.lineWidth = 1.5;
+        g.strokeRect(x - w / 2, y - hh / 2, w, hh);
+        g.fillStyle = '#f8fafc';
+        g.fillText(b.sig + ' ' + SIG_NAME[b.sig], Math.min(W - 60, Math.max(2, x - w / 2)), Math.max(16, y - hh / 2 - 14));
+      }
+      g.fillStyle = '#facc15';
+      g.fillText(L('Pixy2 · 물체 신호', 'Pixy2 · objects'), 6, 4);
+      return;
+    }
+    // 선 추적 — 79 × 52 검은 칸, 벡터(꼬리 → 머리)
+    const la = lineArena();
+    const dark = darkView(la, pose);
+    const sx = W / PW, sy = H / PH;
+    // 카메라가 보는 바닥 색(79 × 52 를 늘림) — 선 추적은 이 중 어두운 칸만 씀
+    const img = pixyImg.getContext('2d')!;
+    const id = img.createImageData(PW, PH);
+    for (let y = 0; y < PH; y++)
+      for (let x = 0; x < PW; x++) {
+        const q = viewPoint(pose, x, y);
+        const c = la.color(q.x, q.z) ?? [200, 205, 212];
+        const k = (y * PW + x) * 4;
+        id.data[k] = c[0];
+        id.data[k + 1] = c[1];
+        id.data[k + 2] = c[2];
+        id.data[k + 3] = 255;
+      }
+    img.putImageData(id, 0, 0);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(pixyImg, 0, 0, W, H);
+    const seen = vb.isRunning && pixySeen ? pixySeen : traceLine(dark, 0, pixyX);
+    if (seen.tail && seen.head) {
+      const tx = (seen.tail.x + 0.5) * sx, ty = (seen.tail.y + 0.5) * sy, hx = (seen.head.x + 0.5) * sx, hy = (seen.head.y + 0.5) * sy;
+      g.strokeStyle = '#9333ea';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.moveTo(tx, ty);
+      g.lineTo(hx, hy);
+      g.stroke();
+      const a = Math.atan2(hy - ty, hx - tx);
+      g.fillStyle = seen.n ? '#f59e0b' : '#9333ea';
+      g.beginPath();
+      g.moveTo(hx + Math.cos(a) * 10, hy + Math.sin(a) * 10);
+      g.lineTo(hx + Math.cos(a + 2.4) * 10, hy + Math.sin(a + 2.4) * 10);
+      g.lineTo(hx + Math.cos(a - 2.4) * 10, hy + Math.sin(a - 2.4) * 10);
+      g.fill();
+    }
+    g.fillStyle = 'rgba(31,41,55,0.75)';
+    g.fillRect(0, 0, W, 20);
+    g.fillStyle = '#facc15';
+    g.fillText(L('Pixy2 · 선 추적', 'Pixy2 · line') + (seen.n ? L(' · 교차로', ' · intersection') : !seen.tail ? L(' · 선 없음', ' · no line') : ''), 6, 4);
   };
   const drawFlat = () => {
     const g = flat!.getContext('2d')!;
@@ -2159,7 +2253,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     info,
     note,
   );
-  note.append(L('컬러 · 초음파 · 자이로 · 터치 · 적외선(거리) 센서는 매트에서 값을 읽어요. 팔 같은 다른 모터는 움직이지 않지만, 레스큐 매트에서는 바퀴가 아닌 첫 모터(보통 A)가 집게예요 — + 방향으로 60° 넘게 돌리면 닫혀서 바로 앞의 캔을 잡고, 30° 아래로 되돌리면 놓아요. 레스큐 경기장: 둘레에 벽이 없는 개방형, 타일 60 cm, 출입문 안쪽 19 cm, 조난자는 내용물이 든 코코팜 캔(지름 5.3 cm · 높이 13 cm), 집게로 잡거나 로봇 몸으로 밀어서 초록 칸에 넣어요(언덕 · 과속방지턱은 모양만). 빨강 · 파랑 표시의 뜻은 대회 규칙서를 따라 프로그램하세요. 메이즈 경기장: 25 cm 칸 6 × 4, 벽 높이 15 cm, 길 폭 24 cm, 경기마다 새 미로 — 초음파가 둘이면 앞 · 오른쪽, 셋이면 왼쪽 · 앞 · 오른쪽을 봐요(낮은 포트부터). 레스큐 라인 경기장: 30 cm 타일, 경기마다 새 코스 — 교차로 바로 앞 초록 표시(2.5 cm)는 그쪽으로 꺾으라는 뜻이고 양쪽 모두면 막다른 길, 도착 타일에 빨간 띠, CP 는 체크포인트(진행 실패면 거기서 다시). 2단계에는 장애물(높이 15 cm 벽돌, 초음파로 찾아 돌아가기 — 돌아가는 동안 코스 밖 8초까지는 봐줌), 경사로(10 cm 올라간 타일 · 그림에서 파란 칸), 시소(경첩을 지나면 반대로 기욺), 과속방지턱(높이 1 cm), 잔해(이쑤시개)가 나와요. 3단계는 경기장이 8 × 5 타일로 넓어지고 구조 구역(120 × 90 cm, 벽 10 cm)이 생겨요 — 입구에 은색 띠(컬러 센서 반사광이 흰 바닥보다 높음), 출구에 검은 띠, 구석 둘에 대피 지점(초록 · 빨강 직각삼각형, 빗변 벽 6 cm). 조난자 공(지름 4.5 cm)은 은색 둘(살아 있음) · 검정 하나(죽음) — 집게(바퀴 아닌 첫 모터, 보통 A)로 잡고, 팔(바퀴 아닌 둘째 모터, 보통 D)을 100° 넘게 올려 집게를 열면 로봇 위 바구니(3개)에 담겨요. 팔을 170° 넘게 올리면 바구니를 밀어 뒤로 쏟아요 — 빗변 벽(6 cm)에 뒤로 바짝 붙어 쏟아야 삼각형 안에 들어가 구조돼요. 로봇 몸과 집게도 벽에 막혀요. 살아 있는 둘은 초록, 죽은 하나는 둘 다음에 빨강에 넣을 때마다 점수 배율 ×1.4, 출구 띠로 나가면 30점. Pixy2 물체 신호: 1 은색 공 · 2 검정(공 · 출구 띠) · 3 초록 · 4 빨강 대피 지점(구역 안에서만, 가로 60°). Pixy2 를 달면 보라 테두리가 카메라가 보는 바닥, 보라 선이 선 추적 벡터(교차로면 끝이 주황). 부품 모양: ', 'Color, ultrasonic, gyro, touch and infrared (distance) sensors read the mat. Other motors (arms) do not move, but on the rescue mat the first non-wheel motor (usually A) is a gripper: turn it more than 60° in the + direction to close it on the can right in front, and back below 30° to let go. Rescue field: open (no walls round it), 60 cm tiles, gates 19 cm wide inside; the victim is a full Coco Palm can (5.3 cm wide, 13 cm tall); grab it or push it into the green area with the robot body (ramps and bumps are only shapes). Program the red and blue marks as the rulebook says. Maze field: 6 × 4 cells of 25 cm, 15 cm walls, 24 cm paths, a new maze every match; with two ultrasonic sensors they face front and right, with three left, front and right (lowest port first). Rescue Line field: 30 cm tiles, a new course every match; a green marker (2.5 cm) just before an intersection means turn that way, green on both sides is a dead end, the goal tile has a red strip, and CP marks a checkpoint (restart there after a lack of progress). Stage 2 adds an obstacle (a 15 cm brick; find it with an ultrasonic sensor and go round it, and up to 8 s off the course is allowed while you do), ramps (tiles raised 10 cm, blue in the picture), a seesaw (it tips once you pass the hinge), speed bumps (1 cm high) and debris (toothpicks). Stage 3 widens the field to 8 × 5 tiles and adds the evacuation zone (120 × 90 cm, 10 cm walls): a silver strip at the entrance (brighter than the white floor for a color sensor), a black strip at the exit and two evacuation points in corners (green and red right triangles with a 6 cm wall on the long side). The victims are 4.5 cm balls, two silver (alive) and one black (dead): grab one with the gripper (first non-wheel motor, usually A), raise the arm (second non-wheel motor, usually D) past 100° and open the gripper to drop it into the basket on top (holds 3). Raise the arm past 170° and it tips the basket out backwards: back right up to the 6 cm triangle wall first so the balls land inside the triangle. The robot body and the gripper are stopped by walls. Each live victim in green, and the dead one in red after both live ones, multiplies the score by 1.4; leaving over the exit strip gives 30 points. Pixy2 colour signatures: 1 silver ball, 2 black (ball and exit strip), 3 green and 4 red evacuation point (inside the zone only, 60° wide). With a Pixy2, the purple outline is the floor the camera sees and the purple line is its line tracking vector (orange tip at an intersection). Part shapes: '),
+  note.append(L('컬러 · 초음파 · 자이로 · 터치 · 적외선(거리) 센서는 매트에서 값을 읽어요. 팔 같은 다른 모터는 움직이지 않지만, 레스큐 매트에서는 바퀴가 아닌 첫 모터(보통 A)가 집게예요 — + 방향으로 60° 넘게 돌리면 닫혀서 바로 앞의 캔을 잡고, 30° 아래로 되돌리면 놓아요. 레스큐 경기장: 둘레에 벽이 없는 개방형, 타일 60 cm, 출입문 안쪽 19 cm, 조난자는 내용물이 든 코코팜 캔(지름 5.3 cm · 높이 13 cm), 집게로 잡거나 로봇 몸으로 밀어서 초록 칸에 넣어요(언덕 · 과속방지턱은 모양만). 빨강 · 파랑 표시의 뜻은 대회 규칙서를 따라 프로그램하세요. 메이즈 경기장: 25 cm 칸 6 × 4, 벽 높이 15 cm, 길 폭 24 cm, 경기마다 새 미로 — 초음파가 둘이면 앞 · 오른쪽, 셋이면 왼쪽 · 앞 · 오른쪽을 봐요(낮은 포트부터). 레스큐 라인 경기장: 30 cm 타일, 경기마다 새 코스 — 교차로 바로 앞 초록 표시(2.5 cm)는 그쪽으로 꺾으라는 뜻이고 양쪽 모두면 막다른 길, 도착 타일에 빨간 띠, CP 는 체크포인트(진행 실패면 거기서 다시). 2단계에는 장애물(높이 15 cm 벽돌, 초음파로 찾아 돌아가기 — 돌아가는 동안 코스 밖 8초까지는 봐줌), 경사로(10 cm 올라간 타일 · 그림에서 파란 칸), 시소(경첩을 지나면 반대로 기욺), 과속방지턱(높이 1 cm), 잔해(이쑤시개)가 나와요. 3단계는 경기장이 8 × 5 타일로 넓어지고 구조 구역(120 × 90 cm, 벽 10 cm)이 생겨요 — 입구에 은색 띠(컬러 센서 반사광이 흰 바닥보다 높음), 출구에 검은 띠, 구석 둘에 대피 지점(초록 · 빨강 직각삼각형, 빗변 벽 6 cm). 조난자 공(지름 4.5 cm)은 은색 둘(살아 있음) · 검정 하나(죽음) — 집게(바퀴 아닌 첫 모터, 보통 A)로 잡고, 팔(바퀴 아닌 둘째 모터, 보통 D)을 100° 넘게 올려 집게를 열면 로봇 위 바구니(3개)에 담겨요. 팔을 170° 넘게 올리면 바구니를 밀어 뒤로 쏟아요 — 빗변 벽(6 cm)에 뒤로 바짝 붙어 쏟아야 삼각형 안에 들어가 구조돼요. 로봇 몸과 집게도 벽에 막혀요. 살아 있는 둘은 초록, 죽은 하나는 둘 다음에 빨강에 넣을 때마다 점수 배율 ×1.4, 출구 띠로 나가면 30점. Pixy2 물체 신호: 1 은색 공 · 2 검정(공 · 출구 띠) · 3 초록 · 4 빨강 대피 지점(구역 안에서만, 가로 60°). Pixy2 를 달면 보라 테두리가 카메라가 보는 바닥, 보라 선이 선 추적 벡터(교차로면 끝이 주황). 구석의 작은 창은 Pixy2 카메라 화면이에요 — 구역 밖에서는 바닥과 선 추적 화살, 구역 안에서는 물체 신호 네모(누르면 다른 구석으로). 부품 모양: ', 'Color, ultrasonic, gyro, touch and infrared (distance) sensors read the mat. Other motors (arms) do not move, but on the rescue mat the first non-wheel motor (usually A) is a gripper: turn it more than 60° in the + direction to close it on the can right in front, and back below 30° to let go. Rescue field: open (no walls round it), 60 cm tiles, gates 19 cm wide inside; the victim is a full Coco Palm can (5.3 cm wide, 13 cm tall); grab it or push it into the green area with the robot body (ramps and bumps are only shapes). Program the red and blue marks as the rulebook says. Maze field: 6 × 4 cells of 25 cm, 15 cm walls, 24 cm paths, a new maze every match; with two ultrasonic sensors they face front and right, with three left, front and right (lowest port first). Rescue Line field: 30 cm tiles, a new course every match; a green marker (2.5 cm) just before an intersection means turn that way, green on both sides is a dead end, the goal tile has a red strip, and CP marks a checkpoint (restart there after a lack of progress). Stage 2 adds an obstacle (a 15 cm brick; find it with an ultrasonic sensor and go round it, and up to 8 s off the course is allowed while you do), ramps (tiles raised 10 cm, blue in the picture), a seesaw (it tips once you pass the hinge), speed bumps (1 cm high) and debris (toothpicks). Stage 3 widens the field to 8 × 5 tiles and adds the evacuation zone (120 × 90 cm, 10 cm walls): a silver strip at the entrance (brighter than the white floor for a color sensor), a black strip at the exit and two evacuation points in corners (green and red right triangles with a 6 cm wall on the long side). The victims are 4.5 cm balls, two silver (alive) and one black (dead): grab one with the gripper (first non-wheel motor, usually A), raise the arm (second non-wheel motor, usually D) past 100° and open the gripper to drop it into the basket on top (holds 3). Raise the arm past 170° and it tips the basket out backwards: back right up to the 6 cm triangle wall first so the balls land inside the triangle. The robot body and the gripper are stopped by walls. Each live victim in green, and the dead one in red after both live ones, multiplies the score by 1.4; leaving over the exit strip gives 30 points. Pixy2 colour signatures: 1 silver ball, 2 black (ball and exit strip), 3 green and 4 red evacuation point (inside the zone only, 60° wide). With a Pixy2, the purple outline is the floor the camera sees and the purple line is its line tracking vector (orange tip at an intersection). The small window in the corner is the Pixy2 camera view: the floor and the line vector outside the zone, signature boxes inside it (click it to move it to another corner). Part shapes: '),
     h('a', { href: 'https://www.ldraw.org/', target: '_blank', rel: 'noopener' }, 'LDraw.org'), ' (CC BY 2.0)');
   info.textContent = L('기본 로봇이에요. 📂 모형 넣기로 Studio 모형을 넣어 보세요.', 'This is the basic robot. Use 📂 Load a model to bring in a Studio model.');
   size();
