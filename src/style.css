@@ -724,6 +724,13 @@ html.in-project #app { height: 100vh; }
 .rw-bar[hidden] { display: none; }
 .rw-view { width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid #d1d5db; touch-action: none; }
 .rw-view canvas { display: block; }
+.rw-view { position: relative; }
+.rw-view canvas.rw-pixy { position: absolute; left: 8px; bottom: 8px; width: 34%; max-width: 192px; height: auto; border-radius: 8px; border: 2px solid #9333ea; box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; z-index: 2; }
+.rw-view canvas.rw-pixy[data-at='br'] { left: auto; right: 8px; }
+.rw-view canvas.rw-pixy[data-at='tr'] { left: auto; right: 8px; bottom: auto; top: 8px; }
+.rw-view canvas.rw-pixy[data-at='tl'] { bottom: auto; top: 8px; }
+.vb-world.rw-big .rw-view canvas.rw-pixy { width: 22%; max-width: 288px; }
+.rw-view canvas.rw-pixy[hidden] { display: none; }
 /* ⛶ 크게 보기 — 매트만 화면 가득(설정 줄은 숨김) */
 .rw-tools { display: flex; gap: 6px; align-items: center; }
 .rw-bigonly { display: none; }
