@@ -692,6 +692,13 @@ html.in-project #app { height: 100vh; }
 
 /* 3D 로봇 · 매트 */
 .vb-world { margin-top: 12px; }
+.vb-tabs { display: flex; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.vb-tab { flex: 1; height: 40px; border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+.vb-tab + .vb-tab { margin-left: 4px; }
+.vb-tab:hover { color: inherit; }
+.vb-tab.on { color: var(--brand); border-bottom-color: currentColor; font-weight: 600; }
+.vbrick > .vb-status { margin: 0 0 8px; }
+.vbrick > .vb-world { margin-top: 0; }
 .rw-head { display: flex; justify-content: space-between; align-items: center; }
 .rw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .rw-bar[hidden] { display: none; }
