@@ -115,10 +115,13 @@ export interface WorldLink {
 /** 3D 매트를 열어 둔 채로 다시 실행하면 새 가상 브릭에도 바로 열림 */
 let worldOpen = false;
 let worldScroll = false;
+/** 실행 칸의 탭 — 가상 브릭 / 매트(한 번에 하나만 보여서 스크롤하지 않게) */
+let vbTab: 'brick' | 'mat' = 'brick';
 /** '🤖 매트에서 실행' — 다음 가상 브릭에서 매트를 바로 열고 그 자리로 화면을 옮김 */
 export function openWorldNext(mat?: string | null): void {
   worldOpen = true;
   worldScroll = true;
+  vbTab = 'mat';
   worldMat = mat ?? null;
 }
 /** 프로그램이 고른 매트 — 맨 위 주석 '# 매트: rescue' (파이썬) 처럼 */
@@ -758,14 +761,30 @@ export class VirtualBrick {
     this.redrawSensors = drawSensors;
     drawSensors();
 
-    return h('div', { class: 'vbrick' },
+    const brickPane = h('div', { class: 'vb-pane' },
       body,
       motorRow,
       h('h3', { class: 'vb-h' }, L('센서 (값을 바꿔 보세요)', 'Sensors (try changing the values)')),
       sensorRows,
+    );
+    const tabBtn = (t: 'brick' | 'mat', label: string) => {
+      const b = h('button', { type: 'button', class: 'vb-tab', role: 'tab' }, label);
+      b.addEventListener('click', () => this.setTab(t));
+      return b;
+    };
+    this.tabs = {
+      brick: tabBtn('brick', L('🧱 가상 브릭', '🧱 Virtual brick')),
+      mat: tabBtn('mat', L('🤖 매트', '🤖 Mat')),
+      brickPane,
+    };
+    const root = h('div', { class: 'vbrick' },
+      h('div', { class: 'vb-tabs', role: 'tablist' }, this.tabs.brick, this.tabs.mat),
       this.status,
+      brickPane,
       this.worldBox,
     );
+    this.setTab(vbTab);
+    return root;
   }
 
   /** 포트마다 꽂은 센서 종류 */
@@ -782,10 +801,23 @@ export class VirtualBrick {
     return this.sensors.map((s) => s.kind);
   }
 
+  private tabs: { brick: HTMLElement; mat: HTMLElement; brickPane: HTMLElement } | null = null;
+  /** 탭 바꾸기 — 가상 브릭 · 매트 중 하나만 보임 */
+  setTab(t: 'brick' | 'mat'): void {
+    vbTab = t;
+    if (!this.tabs) return;
+    this.tabs.brickPane.hidden = t !== 'brick';
+    this.worldBox.hidden = t !== 'mat';
+    for (const k of ['brick', 'mat'] as const) {
+      this.tabs[k].classList.toggle('on', k === t);
+      this.tabs[k].setAttribute('aria-selected', String(k === t));
+    }
+  }
+
   /** '🤖 3D 로봇 · 매트' — 누를 때 three.js 를 받아 옴 */
   private worldButton() {
     const b = h('button', { type: 'button', class: 'btn' }, L('🤖 3D 로봇 · 매트 열기', '🤖 Open the 3D robot and mat'));
-    const open = async () => {
+    const open = async (show = false) => {
       b.disabled = true;
       b.textContent = L('3D 화면을 준비하는 중…', 'Getting the 3D view ready…');
       try {
@@ -796,11 +828,14 @@ export class VirtualBrick {
           this.world = null;
           this.worldBox.textContent = '';
           this.worldButton();
+          this.setTab('brick');
         });
         worldOpen = true;
+        if (show || worldScroll) this.setTab('mat');
         if (worldScroll) {
           worldScroll = false;
-          requestAnimationFrame(() => this.worldBox.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+          const top = this.tabs?.brick.parentElement;
+          requestAnimationFrame(() => top?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
         }
       } catch (err) {
         b.disabled = false;
@@ -808,7 +843,7 @@ export class VirtualBrick {
         this.say(L('3D 화면을 열지 못했어요: ', 'Could not open the 3D view: ') + (err as Error).message);
       }
     };
-    b.addEventListener('click', () => void open());
+    b.addEventListener('click', () => void open(true));
     this.worldBox.append(b, h('span', { class: 'muted' }, L(' BrickLink Studio 모형(.io)을 넣어 매트 위에서 움직여 봐요', ' Load a BrickLink Studio model (.io) and drive it on a mat')));
     if (worldOpen) void open();
   }

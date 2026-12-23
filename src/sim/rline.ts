@@ -1,5 +1,6 @@
 // 로보컵 주니어 레스큐 라인(2027 규정) 연습 경기장 — 1단계: 30 cm 타일 코스, 초록 표시 교차로 · 막다른 길,
-// 끊긴 선, 체크포인트, 도착 타일의 빨간 띠, 진행 실패(LoP) · 점수. 경기마다 코스를 새로 만듦.
+// 끊긴 선, 체크포인트, 도착 타일의 빨간 띠, 진행 실패(LoP) · 점수. 2단계: 과속방지턱 · 잔해 · 장애물 · 경사로(올라간
+// 타일) · 시소. 경기마다 코스를 새로 만듦.
 // 그림은 모두 여기서 새로 그림(규정서의 그림 · 로고를 쓰지 않음). 단위 cm, x 오른쪽 · z 아래쪽(drive.ts 와 같음).
 import type { Pose } from './drive';
 
@@ -20,9 +21,16 @@ export const GREEN = '#22c55e';
 export const RED = '#dc2626';
 /** 교차로의 막힌 가지 길이(가운데부터) — 타일 가장자리에서 10 cm 떨어져 끝남 */
 const STUB = 5;
+/** 경사로 한 타일이 올리는 높이(cm) — 30 cm 에 10 cm ≈ 18°(규정 25° 까지) */
+export const RISE = 10;
+/** 시소가 기우는 각(도) — 규정 20° 미만 */
+export const SEE_TILT = 14;
+/** 장애물 크기(cm) — 바닥 10 × 10, 높이 15(규정 15 cm 이상) */
+export const BLOCK = 10;
+export const BLOCK_H = 15;
 
 export type LSide = 'N' | 'E' | 'S' | 'W';
-export type LKind = 'start' | 'goal' | 'straight' | 'gap' | 'curve' | 'corner' | 'cross' | 'dead';
+export type LKind = 'start' | 'goal' | 'straight' | 'gap' | 'curve' | 'corner' | 'cross' | 'dead' | 'bump' | 'ramp' | 'seesaw' | 'block';
 export interface LTile {
   k: LKind;
   /** 선이 타일 가장자리까지 가는 쪽 */
@@ -33,7 +41,13 @@ export interface LTile {
   greens?: [LSide, LSide][];
   /** 체크포인트 */
   cp?: boolean;
+  /** 높이(cm, 타일 가운데) — 없으면 0 */
+  el?: number;
+  /** 경사로 — 들어오는 쪽(ends[0])에서 나가는 쪽(ends[1])까지 높이가 바뀌는 만큼(+ 오르막) */
+  rise?: number;
 }
+/** 바닥의 가는 것(과속방지턱 막대 · 잔해) — 가운데 선 */
+export interface LSeg { x0: number; z0: number; x1: number; z1: number }
 export interface LCourse {
   /** 칸마다 타일(row * LCOLS + col), 빈 칸은 null */
   tiles: (LTile | null)[];
@@ -45,6 +59,14 @@ export interface LCourse {
   cps: number[];
   /** 차례마다 들어오는 쪽(출발은 null) */
   entry: (LSide | null)[];
+  /** 1 · 2단계 */
+  stage: number;
+  /** 과속방지턱 막대(높이 1 cm, 흰색 — 선 위는 검정) */
+  bars: LSeg[];
+  /** 잔해(이쑤시개 같은 3 mm 막대, 고정 안 됨) */
+  debris: LSeg[];
+  /** 장애물 바닥 */
+  blocks: { x0: number; z0: number; x1: number; z1: number }[];
 }
 
 export const V: Record<LSide, [number, number]> = { E: [1, 0], W: [-1, 0], N: [0, -1], S: [0, 1] };
@@ -101,17 +123,20 @@ function walk(len: number): number[] | null {
   return go() ? path : null;
 }
 
-/** 새 코스 — 출발은 왼쪽 아래 칸. 교차로 2 ~ 3곳, 막다른 길 하나(자리가 있으면), 끊긴 선 1 ~ 2곳 */
-export function makeLineCourse(): LCourse {
+/** 새 코스 — 출발은 왼쪽 아래 칸. 교차로 2 ~ 3곳, 막다른 길 하나(자리가 있으면), 끊긴 선 1 ~ 2곳.
+ *  2단계면 곧은 타일에 과속방지턱 · 장애물 · 시소 · 경사로(오르막 → 올라간 타일 → 내리막)와 잔해 */
+export function makeLineCourse(stage = 1): LCourse {
   for (;;) {
     const path = walk(13 + rnd(5));
     if (!path) continue;
-    const c = build(path);
+    const c = build(path, stage);
     if (c) return c;
   }
 }
 
-function build(path: number[]): LCourse | null {
+const centerOf = (i: number): [number, number] => [colOf(i) * LT + LT / 2, rowOf(i) * LT + LT / 2];
+
+function build(path: number[], stage = 1): LCourse | null {
   const n = path.length;
   const tiles: (LTile | null)[] = Array(LCOLS * LROWS).fill(null);
   const inS = (k: number): LSide => sideTo(path[k], path[k - 1]);
@@ -168,6 +193,70 @@ function build(path: number[]): LCourse | null {
   }
   // 끊긴 선 하나 · 교차로는 모두 놓여야 함
   if (!placedGaps || crosses > 0) return null;
+  const bars: LSeg[] = [], debris: LSeg[] = [], blocks: LCourse['blocks'] = [];
+  if (stage >= 2) {
+    const straightK = () => shuffle(path.map((_, k) => k).filter((k) => k >= 1 && k <= n - 2 && tiles[path[k]]!.k === 'straight'));
+    // 경사로 — 오르막 i, 올라간 타일 i+1 ~ j-1(하나 이상, 오르막 바로 뒤 내리막은 안 됨), 내리막 j
+    const ks = straightK();
+    const pairs: [number, number][] = [];
+    for (const i of ks) for (const j of ks) if (j >= i + 2 && j - i <= 6) pairs.push([i, j]);
+    if (pairs.length && Math.random() < 0.8) {
+      const [i, j] = pairs[rnd(pairs.length)];
+      const t0 = tiles[path[i]]!, t1 = tiles[path[j]]!;
+      t0.k = 'ramp';
+      t0.rise = RISE;
+      t0.el = RISE / 2;
+      t1.k = 'ramp';
+      t1.rise = -RISE;
+      t1.el = RISE / 2;
+      for (let k = i + 1; k < j; k++) {
+        tiles[path[k]]!.el = RISE;
+        if (k === dk) tiles[nb(path[k], dSide)]!.el = RISE;
+      }
+    }
+    const flat = (i: number) => !tiles[i]?.el && tiles[i]?.k !== 'ramp';
+    // 장애물 — 경기장 가장자리 · 경사로 · 올라간 타일에서 25 cm 넘게(안쪽 칸, 둘레 8칸 모두 바닥)
+    const okBlock = (i: number) => {
+      const c = colOf(i), r = rowOf(i);
+      if (c < 1 || r < 1 || c > LCOLS - 2 || r > LROWS - 2 || !flat(i)) return false;
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (!flat((r + dr) * LCOLS + c + dc)) return false;
+      return true;
+    };
+    const pick = (ok: (i: number) => boolean) => straightK().find((k) => ok(path[k]));
+    if (Math.random() < 0.85) {
+      const k = pick(okBlock);
+      if (k !== undefined) {
+        tiles[path[k]]!.k = 'block';
+        const [cx, cz] = centerOf(path[k]);
+        blocks.push({ x0: cx - BLOCK / 2, z0: cz - BLOCK / 2, x1: cx + BLOCK / 2, z1: cz + BLOCK / 2 });
+      }
+    }
+    if (Math.random() < 0.75) {
+      const k = pick(flat);
+      if (k !== undefined) tiles[path[k]]!.k = 'seesaw';
+    }
+    if (Math.random() < 0.85) {
+      const k = pick(flat);
+      if (k !== undefined) {
+        const t = tiles[path[k]]!;
+        t.k = 'bump';
+        const [cx, cz] = centerOf(path[k]);
+        const [dx, dz] = V[t.ends[0]];
+        // 선과 직각인 막대 둘(선 방향으로 ±6 cm), 길이 26 cm
+        for (const u of [-6, 6]) bars.push({ x0: cx + dx * u - dz * 13, z0: cz + dz * u - dx * 13, x1: cx + dx * u + dz * 13, z1: cz + dz * u + dx * 13 });
+      }
+    }
+    // 2단계다운 코스만 — 요소가 둘 넘게 놓여야 함(곧은 타일이 적은 길은 다시 만듦)
+    if (tiles.filter((t) => t && ['ramp', 'block', 'seesaw', 'bump'].includes(t.k)).length < 3) return null;
+    // 잔해 — 바닥 타일 몇 곳에 짧은 막대(길이 4 ~ 6 cm, 아무 방향)
+    const spots = shuffle(path.slice(1, -1).filter((i) => flat(i) && ['straight', 'curve', 'corner', 'gap'].includes(tiles[i]!.k))).slice(0, 3 + rnd(3));
+    for (const i of spots) {
+      const [cx, cz] = centerOf(i);
+      const x = cx + (Math.random() - 0.5) * 16, z = cz + (Math.random() - 0.5) * 16;
+      const a = Math.random() * Math.PI, h = 2 + Math.random();
+      debris.push({ x0: x - Math.cos(a) * h, z0: z - Math.sin(a) * h, x1: x + Math.cos(a) * h, z1: z + Math.sin(a) * h });
+    }
+  }
   // 차례 — 막다른 길이면 교차로 → 막다른 길 → 같은 교차로
   const seq: number[] = [];
   path.forEach((p, k) => {
@@ -177,7 +266,7 @@ function build(path: number[]): LCourse | null {
   const pts = seq.map((p, k) => {
     if (k === seq.length - 1) return 0;
     const t = tiles[p]!;
-    return t.k === 'gap' || t.k === 'cross' || t.k === 'dead' ? 10 : 0;
+    return HAZ[t.k] ?? 0;
   });
   const entry = seq.map((p, k) => (k ? sideTo(p, seq[k - 1]) : null));
   // 체크포인트 — 방해 요소가 없는 타일, 4 ~ 6 차례마다
@@ -186,14 +275,38 @@ function build(path: number[]): LCourse | null {
   seq.forEach((p) => seen.set(p, (seen.get(p) ?? 0) + 1));
   for (let k = 1; k < seq.length - 2; k++) {
     const t = tiles[seq[k]]!;
-    if (k - cps[cps.length - 1] < 4 || seen.get(seq[k])! > 1 || pts[k] || ['cross', 'dead', 'gap'].includes(t.k)) continue;
+    if (k - cps[cps.length - 1] < 4 || seen.get(seq[k])! > 1 || pts[k] || HAZ[t.k]) continue;
     if (k - cps[cps.length - 1] >= 4 + rnd(3) || k - cps[cps.length - 1] >= 6) {
       cps.push(k);
       t.cp = true;
     }
   }
-  return { tiles, seq, pts, cps, entry };
+  return { tiles, seq, pts, cps, entry, stage, bars, debris, blocks };
 }
+
+/** 방해 요소 점수 — 타일마다(규정 5.6.1) */
+const HAZ: Partial<Record<LKind, number>> = { gap: 10, cross: 10, dead: 10, bump: 10, ramp: 10, block: 20, seesaw: 20 };
+
+/** (x, z) 의 높이(cm) — 올라간 타일 · 경사로, 시소는 see(그 시소의 기운 각, 라디안 — 들어오는 쪽이 올라가면 +) */
+export function heightAt(c: LCourse, x: number, z: number, see = 0): number {
+  return tileH(c, cellAt(x, z), x, z, see);
+}
+/** 타일 i 의 면이 (x, z) 에서 가지는 높이(타일 밖 점도 그 면을 늘려서) — 3D 면 꼭짓점에 씀 */
+export function tileH(c: LCourse, i: number, x: number, z: number, see = 0): number {
+  const t = i < 0 ? null : c.tiles[i];
+  if (!t) return 0;
+  const [cx, cz] = centerOf(i);
+  // 들어오는 쪽 가장자리 0 → 나가는 쪽 1
+  const along = () => {
+    const [dx, dz] = V[t.ends[0]];
+    return 0.5 - ((x - cx) * dx + (z - cz) * dz) / LT;
+  };
+  if (t.k === 'ramp') return (t.el ?? 0) + (t.rise ?? 0) * (along() - 0.5);
+  if (t.k === 'seesaw') return SEE_H + Math.tan(see) * (0.5 - along()) * LT;
+  return t.el ?? 0;
+}
+/** 시소 경첩 높이 — 기울었을 때 낮은 끝이 바닥에 닿음 */
+export const SEE_H = (LT / 2) * Math.tan((SEE_TILT * Math.PI) / 180);
 
 /** 차례 k 에서 다시 놓는 자리 — 바퀴 축이 들어오는 가장자리 안쪽 4 cm, 길 쪽을 봄(곡선 타일에서도 센서가 선 가까이) */
 export function poseAt(c: LCourse, k: number): Pose {
@@ -207,7 +320,9 @@ export function poseAt(c: LCourse, k: number): Pose {
   return { x: cx + V[e][0] * 11, z: cz + V[e][1] * 11, h: HEAD[OPP[e]] };
 }
 
-export type LFail = 'wrong' | 'out';
+export type LFail = 'wrong' | 'out' | 'lost' | 'fall';
+/** 코스 밖(선이 없는 칸)에 이만큼 있으면 진행 실패 — 장애물을 돌아가는 동안은 봐줌 */
+export const LOST_MS = 8000;
 const RATE = [5, 3, 1, 0];
 
 /** 경기 — 차례대로 타일에 닿으면 방해 요소 점수, 체크포인트 · 도착에서 지나온 타일 점수, 진행 실패면 체크포인트부터 */
@@ -231,6 +346,7 @@ export class LineMatch {
   /** 3번 실패해 건너뛴 체크포인트 구간 수 */
   skipped = 0;
   private wrongT = 0;
+  private offT = 0;
   private still = 0;
   private last: { x: number; z: number } | null = null;
   constructor(public c: LCourse) {}
@@ -260,8 +376,9 @@ export class LineMatch {
     this.lastCp = k;
     this.attempt = 1;
   }
-  /** judge: 심판이 진행 실패를 부름(끄면 점수만 셈) */
-  update(dt: number, x: number, z: number, judge = true): LFail | null {
+  /** judge: 심판이 진행 실패를 부름(끄면 점수만 셈) · onLine: 로봇 가운데 가까이 검은 선이 있음
+   *  (차례가 아닌 타일은 그 선에 닿아야 진행 실패 — 규정 5.5.1c '차례가 아닌 선에 닿음') */
+  update(dt: number, x: number, z: number, judge = true, onLine = true): LFail | null {
     if (this.finished || this.fail || this.over) return null;
     this.time += dt;
     const moved = this.last ? Math.hypot(x - this.last.x, z - this.last.z) : 0;
@@ -271,16 +388,30 @@ export class LineMatch {
       if (judge) this.fail = 'out';
       return this.fail;
     }
+    // 장애물 타일을 크게 돌아 그 타일을 건너뛰고 다음 타일에 닿음 — 돌아간 것으로 봄
+    if (this.cur + 2 <= this.goal && cell === this.c.seq[this.cur + 2] && this.c.tiles[this.c.seq[this.cur + 1]]?.k === 'block') {
+      if (this.c.pts[this.cur]) this.hz.add(this.cur);
+      this.cur++;
+      if (this.c.cps.includes(this.cur)) this.reach(this.cur);
+    }
     if (this.cur < this.goal && cell === this.c.seq[this.cur + 1]) {
       if (this.c.pts[this.cur]) this.hz.add(this.cur);
       this.cur++;
       this.wrongT = 0;
       this.still = 0;
       if (this.c.cps.includes(this.cur)) this.reach(this.cur);
-    } else if (cell === this.c.seq[this.cur]) this.wrongT = 0;
-    else {
-      // 차례에 없는 타일 — 잠깐 걸친 것은 봐줌(로봇 가운데가 0.4초 넘게 있으면)
-      this.wrongT += dt;
+      this.offT = 0;
+    } else if (cell === this.c.seq[this.cur]) {
+      this.wrongT = 0;
+      this.offT = 0;
+    } else if (!this.c.tiles[cell]) {
+      // 선이 없는 칸(장애물을 돌아가는 길 등) — 오래 머물면 선을 잃은 것
+      this.wrongT = 0;
+      this.offT += dt;
+      if (this.offT > LOST_MS && judge) this.fail = 'lost';
+    } else {
+      // 차례에 없는 타일 — 그 선에 닿아 0.4초 넘게 있으면
+      this.wrongT = onLine ? this.wrongT + dt : 0;
       if (this.wrongT > 400 && judge) this.fail = 'wrong';
     }
     if (this.cur === this.goal && cell === this.c.seq[this.goal]) {
@@ -293,6 +424,10 @@ export class LineMatch {
     this.reach(this.goal);
     this.finished = true;
   }
+  /** 올라간 타일 · 시소 옆으로 떨어짐(또는 경사로가 아닌 곳으로 오르려 함) */
+  fall(judge = true): void {
+    if (judge && !this.finished && !this.fail && !this.over) this.fail = 'fall';
+  }
   /** 프로그램이 끝남 — 도착 타일 위에 멈췄으면 끝 */
   end(x: number, z: number): void {
     if (!this.finished && !this.fail && this.cur === this.goal && cellAt(x, z) === this.c.seq[this.goal]) this.finish();
@@ -303,6 +438,7 @@ export class LineMatch {
     this.attempt++;
     this.fail = null;
     this.wrongT = 0;
+    this.offT = 0;
     this.still = 0;
     this.last = null;
     if (this.attempt > 3) {
@@ -339,6 +475,44 @@ export function drawLineCourse(g: CanvasRenderingContext2D, c: LCourse, label: (
   c.tiles.forEach((t, i) => {
     if (t) drawLTile(g, t, colOf(i) * LT + LT / 2, rowOf(i) * LT + LT / 2, label);
   });
+  // 과속방지턱(흰 막대, 선 위는 검정) — 바닥에는 옅은 테두리만, 잔해(나무 이쑤시개)는 옅은 나무색
+  // (컬러 센서 · 카메라가 선으로 보지 않게 밝은 색)
+  g.lineCap = 'round';
+  for (const b of c.bars) {
+    g.strokeStyle = '#cbd5e1';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(b.x0, b.z0);
+    g.lineTo(b.x1, b.z1);
+    g.stroke();
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 0.8;
+    g.stroke();
+  }
+  // 막대가 덮은 검은 선은 다시 검정
+  c.tiles.forEach((t, i) => {
+    if (t?.k === 'bump') {
+      const [cx, cz] = centerOf(i);
+      const [dx, dz] = V[t.ends[0]];
+      g.strokeStyle = '#111111';
+      g.lineWidth = LLINE;
+      g.lineCap = 'butt';
+      g.beginPath();
+      g.moveTo(cx + dx * 8, cz + dz * 8);
+      g.lineTo(cx - dx * 8, cz - dz * 8);
+      g.stroke();
+    }
+  });
+  g.lineCap = 'round';
+  g.strokeStyle = '#dcc39a';
+  g.lineWidth = 0.35;
+  for (const d of c.debris) {
+    g.beginPath();
+    g.moveTo(d.x0, d.z0);
+    g.lineTo(d.x1, d.z1);
+    g.stroke();
+  }
+  g.lineCap = 'butt';
 }
 
 function drawLTile(g: CanvasRenderingContext2D, t: LTile, cx: number, cz: number, label: (ko: string, en: string) => string): void {
@@ -389,6 +563,10 @@ function drawLTile(g: CanvasRenderingContext2D, t: LTile, cx: number, cz: number
       }
       break;
     case 'straight':
+    case 'bump':
+    case 'ramp':
+    case 'seesaw':
+    case 'block':
       seg(P(a, H), P(b, H));
       break;
     case 'gap':

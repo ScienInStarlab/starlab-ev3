@@ -125,7 +125,10 @@ function branch(R: Run[][], yb: number, cur: Run, turn: number, tail: { x: numbe
   // 띠 위로 이어지는 선(곧장 갈래) — 띠 위 몇 줄 안에 가운데 가까이 검정
   let upHead: { x: number; y: number } | null = null;
   for (let y = top - 1; y >= Math.max(0, top - 4); y--) {
-    const r = R[y].find((q) => over(q, cx - 1.5 * w, cx + 1.5 * w) && q[1] - q[0] + 1 < 2.2 * lineW(y));
+    // 가운데에 가장 가까운 구간(비스듬히 들어오면 띠의 짧은 가지도 같은 줄에 걸림)
+    const r = R[y]
+      .filter((q) => over(q, cx - 1.5 * w, cx + 1.5 * w) && q[1] - q[0] + 1 < 2.2 * lineW(y))
+      .sort((p1, p2) => Math.abs(mid(p1) - cx) - Math.abs(mid(p2) - cx))[0];
     if (r) {
       // 위로 끝까지 따라감
       let c = r, yy = y;
@@ -135,7 +138,8 @@ function branch(R: Run[][], yb: number, cur: Run, turn: number, tail: { x: numbe
         c = nx;
         yy--;
       }
-      upHead = { x: mid(c), y: yy };
+      // 곧장 갈래는 위로 뻗어야 함 — 옆으로 많이 휘면(기울어 들어와 띠의 짧은 가지를 탄 것) 곧장 갈래가 아님
+      if (Math.abs(mid(c) - mid(r)) <= 0.8 * (y - yy) + w) upHead = { x: mid(c), y: yy };
       break;
     }
   }

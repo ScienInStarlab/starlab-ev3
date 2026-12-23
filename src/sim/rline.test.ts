@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { makeLineCourse, LineMatch, poseAt, nb, sideTo, cellAt, LT, LCOLS, LMATCH_MS, STILL_MS, type LCourse } from './rline';
+import { makeLineCourse, LineMatch, poseAt, nb, sideTo, cellAt, LT, LCOLS, LROWS, LMATCH_MS, STILL_MS, heightAt, RISE, type LCourse } from './rline';
 
 const center = (p: number) => ({ x: (p % LCOLS) * LT + 15, z: Math.floor(p / LCOLS) * LT + 15 });
 /** 차례대로 타일 가운데를 밟아 감 */
@@ -83,8 +83,9 @@ describe('레스큐 라인 점수', () => {
   it('차례에 없는 타일에 0.4초 넘게 있으면 진행 실패, 체크포인트부터 다시 — 타일 점수가 줄고 보너스도 줄어듦', () => {
     const c = makeLineCourse();
     const m = new LineMatch(c);
-    const wrong = c.tiles.findIndex((_, i) => !c.seq.includes(i));
-    const w = wrong >= 0 ? center(wrong) : { x: -5, z: 10 };
+    // 차례가 먼 타일(지금 · 다음 차례가 아님)
+    const wrong = c.seq.slice(3).find((p) => p !== c.seq[0] && p !== c.seq[1]);
+    const w = wrong !== undefined ? center(wrong) : { x: -5, z: 10 };
     m.update(300, w.x, w.z);
     expect(m.fail).toBe(null);
     m.update(300, w.x, w.z);
@@ -134,5 +135,95 @@ describe('레스큐 라인 점수', () => {
     const n = center(c.seq[1]);
     m.update(100, n.x, n.z);
     expect(m.cur).toBe(0);
+  });
+});
+
+describe('레스큐 라인 2단계', () => {
+  const many = Array.from({ length: 150 }, () => makeLineCourse(2));
+  const mid = (i: number): [number, number] => [(i % LCOLS) * LT + LT / 2, Math.floor(i / LCOLS) * LT + LT / 2];
+  it('요소가 고루 나옴 — 경사로 · 장애물 · 시소 · 과속방지턱', () => {
+    const has = (k: string) => many.filter((c) => c.tiles.some((t) => t?.k === k)).length;
+    for (const k of ['ramp', 'block', 'seesaw', 'bump']) expect(has(k)).toBeGreaterThan(25);
+    expect(many.every((c) => c.debris.length >= 1)).toBe(true);
+  });
+  it('길을 따라 높이가 끊기지 않음(타일 경계 양쪽 높이가 같음) · 오르막 바로 뒤 내리막 없음', () => {
+    for (const c of many) {
+      for (let k = 0; k + 1 < c.seq.length; k++) {
+        const a = c.seq[k], b = c.seq[k + 1];
+        const [ax, az] = mid(a), [bx, bz] = mid(b);
+        const ex = (ax + bx) / 2, ez = (az + bz) / 2;
+        const ha = heightAt(c, ex + (ax - ex) * 0.02, ez + (az - ez) * 0.02);
+        const hb = heightAt(c, ex + (bx - ex) * 0.02, ez + (bz - ez) * 0.02);
+        if (c.tiles[a]!.k === 'seesaw' || c.tiles[b]!.k === 'seesaw') continue;
+        expect(Math.abs(ha - hb)).toBeLessThan(0.5);
+      }
+      const ramps = c.seq.map((p, k) => (c.tiles[p]!.k === 'ramp' ? k : -1)).filter((k) => k >= 0);
+      if (ramps.length) {
+        expect(ramps.length).toBe(2);
+        expect(ramps[1] - ramps[0]).toBeGreaterThanOrEqual(2);
+        expect(heightAt(c, ...mid(c.seq[ramps[0] + 1]))).toBe(RISE);
+      }
+    }
+  });
+  it('장애물은 안쪽 칸, 둘레 8칸이 모두 바닥 · 선 위 가운데', () => {
+    for (const c of many) {
+      c.tiles.forEach((t, i) => {
+        if (t?.k !== 'block') return;
+        const col = i % LCOLS, row = Math.floor(i / LCOLS);
+        expect(col >= 1 && col <= LCOLS - 2 && row >= 1 && row <= LROWS - 2).toBe(true);
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+          const u = c.tiles[(row + dr) * LCOLS + col + dc];
+          expect(!u?.el && u?.k !== 'ramp').toBe(true);
+        }
+      });
+      expect(c.blocks.length).toBe(c.tiles.filter((t) => t?.k === 'block').length);
+    }
+  });
+  it('점수 — 장애물 · 시소 20, 경사로 · 과속방지턱 10, 체크포인트는 방해 요소 타일이 아님', () => {
+    for (const c of many) {
+      c.seq.forEach((p, k) => {
+        const t = c.tiles[p]!;
+        if (k === c.seq.length - 1) return;
+        if (t.k === 'block' || t.k === 'seesaw') expect(c.pts[k]).toBe(20);
+        if (t.k === 'ramp' || t.k === 'bump') expect(c.pts[k]).toBe(10);
+      });
+      for (const k of c.cps.slice(1)) expect(c.pts[k]).toBe(0);
+    }
+  });
+  it('1단계 코스에는 2단계 요소가 없음', () => {
+    const c = makeLineCourse(1);
+    expect(c.tiles.some((t) => t && ['ramp', 'block', 'seesaw', 'bump'].includes(t.k))).toBe(false);
+    expect(c.debris.length + c.bars.length + c.blocks.length).toBe(0);
+  });
+  it('심판 — 선 없는 칸은 8초까지 봐주고, 차례 아닌 타일은 선에 닿아야 실패', () => {
+    const c = makeLineCourse(1);
+    const empty = c.tiles.findIndex((t) => !t);
+    const m = new LineMatch(c);
+    const [ex, ez] = mid(empty);
+    for (let t = 0; t < 7000; t += 100) expect(m.update(100, ex, ez)).toBe(null);
+    for (let t = 0; t < 1200; t += 100) m.update(100, ex, ez);
+    expect(m.fail).toBe('lost');
+    const other = c.seq.find((p, k) => k > 2 && !c.seq.slice(0, 2).includes(p))!;
+    const m2 = new LineMatch(c);
+    const [ox, oz] = mid(other);
+    for (let t = 0; t < 2000; t += 100) expect(m2.update(100, ox, oz, true, false)).toBe(null);
+    for (let t = 0; t < 600; t += 100) m2.update(100, ox, oz, true, true);
+    expect(m2.fail).toBe('wrong');
+  });
+});
+
+describe('레스큐 라인 2단계 — 장애물 돌기', () => {
+  it('장애물 타일을 건너뛰고 다음 타일에 닿아도 진행 실패가 아니고 장애물 점수를 받음', () => {
+    let c = makeLineCourse(2);
+    for (let i = 0; i < 200 && !c.seq.some((p, k) => k > 1 && c.tiles[p]!.k === 'block'); i++) c = makeLineCourse(2);
+    const kb = c.seq.findIndex((p) => c.tiles[p]!.k === 'block');
+    const m = new LineMatch(c);
+    go(m, 1, kb - 1);
+    expect(m.cur).toBe(kb - 1);
+    const q = center(c.seq[kb + 1]);
+    for (let t = 0; t < 1000; t += 100) m.update(100, q.x, q.z, true, true);
+    expect(m.fail).toBe(null);
+    expect(m.cur).toBe(kb + 1);
+    expect(m.hz.has(kb)).toBe(true);
   });
 });
