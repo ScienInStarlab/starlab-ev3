@@ -109,6 +109,8 @@ export interface WorldLink {
   step(dt: number, moved: number[]): void;
   /** 매트가 정하는 값 — 없으면 undefined(손으로 넣은 값) */
   sense(port: number, kind: SensorKind, mode: number, k: number): number | undefined;
+  /** I2C 센서(Pixy2) 답을 매트에서 — 모르는 명령이면 undefined */
+  iic?(port: number, wr: number[], n: number): number[] | undefined;
 }
 /** 3D 매트를 열어 둔 채로 다시 실행하면 새 가상 브릭에도 바로 열림 */
 let worldOpen = false;
@@ -562,6 +564,8 @@ export class VirtualBrick {
   private iicValue(port: number, wr: number[], n: number): number[] {
     const s = this.sensors[port & 3];
     if (s?.kind !== 'pixy') return [];
+    const fromWorld = this.world?.iic?.(port & 3, wr, n);
+    if (fromWorld) return fromWorld;
     const c = this.camOf(s);
     const cmd = wr[1];
     const box = [Math.round(c.x * 255), Math.round(c.y * 255), Math.round(c.size * 255), Math.round(c.size * 255)];
@@ -574,6 +578,9 @@ export class VirtualBrick {
       return [1];
     }
     if (cmd === 0x58) return zero;
+    // 0x5a 선 추적 — 매트가 없으면 선 없음 / 0x5e 색 — 매트가 없으면 검정
+    if (cmd === 0x5a) return [255, 255, 255, 0];
+    if (cmd === 0x5e) return [0, 0, 0];
     return [1];
   }
   private redrawSensors?: () => void;

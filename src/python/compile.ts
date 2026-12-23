@@ -1043,6 +1043,10 @@ class PyCompiler {
         return { k: 'tup', ts: [INT, INT, INT, INT, INT] };
       case 'Pixy2.color_code':
         return { k: 'tup', ts: [INT, INT, INT, INT, INT, INT] };
+      case 'Pixy2.line':
+        return { k: 'tup', ts: [INT, INT, INT, INT] };
+      case 'Pixy2.rgb':
+        return { k: 'tup', ts: [INT, INT, INT] };
       case 'OpenMV.line':
         return { k: 'tup', ts: [INT, INT, INT] };
       case 'OpenMV.tag':
@@ -3751,7 +3755,7 @@ class PyCompiler {
       }
       return a;
     };
-    const w = arr('w', 4);
+    const w = arr('w', 6);
     const r = arr('r', 6);
     c.op('ARRAY_WRITE', w, 0, 1);
     out.forEach((x, i) => c.op('ARRAY_WRITE', w, i + 1, x));
@@ -4494,6 +4498,23 @@ class PyCompiler {
         case 'Pixy2.lamp':
           this.pixy(o, [0x62, this.as(this.num(b.on!, 'w'), 'b')], 1);
           return;
+        case 'Pixy2.line': {
+          // 0x5a 선 추적 — 다음 갈림길에서 갈 방향(도, 0 곧장 · + 왼쪽 · − 오른쪽, ±180 = ±127) · 뒤집기 0 · 조명 0
+          // 답: 벡터 머리 x(0 ~ 128) · 바코드 · 갈래 수 · 머리가 아래쪽이면 1 — 없는 것은 −1 로 바꿔 돌려줌
+          let turn: Arg = 0;
+          if (b.turn) turn = this.as(this.round(this.f('DIVF', this.f('MULF', this.clamp(this.num(b.turn, 'f'), -180, 180), 127), 180), 'w'), 'b');
+          const v = this.pixy(o, [0x5a, turn, 0, 0], 4, [1, 2]);
+          const ok = c.label();
+          c.op('JR_NEQ32', v[0], 255, { lab: ok });
+          c.op('MOVE32_32', -1, v[0]);
+          c.mark(ok);
+          return this.tuple(v);
+        }
+        case 'Pixy2.rgb': {
+          // 0x5e — 그림의 (x, y)(0 ~ 255, 왼쪽 위 0) 자리 색 · 채도 보정 0
+          const at = (e: Expr) => this.as(this.round(this.clamp(this.num(e, 'f'), 0, 255), 'w'), 'b');
+          return this.tuple(this.pixy(o, [0x5e, at(b.x!), at(b.y!), 0], 3));
+        }
         case 'OpenMV.blob':
         case 'OpenMV.line':
         case 'OpenMV.tag':

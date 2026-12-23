@@ -55,6 +55,7 @@ count, x, y, w, h = pixy.signature(1)   # 서명 1 물체 — 개수가 0 이면
 sig, x, y, w, h = pixy.largest()        # 가장 큰 물체(아무 서명)
 pixy.lamp(True)                         # 아래쪽 조명 켜기</code></pre>
 <p>x · y 는 0 ~ 255(왼쪽 위가 0)예요. 컬러 코드는 <code>pixy.color_code(12)</code> 처럼 서명 번호를 이어 적어요.</p>
+<p><b>선 추적</b>(레스큐 라인 등): <code>x, code, n, back = pixy.line()</code> — 바닥의 검은 선을 따라가요. x 는 0 ~ 128(가운데 64, 선이 없으면 −1), n 은 교차로 갈래 수(없으면 −1). 다음 갈림길에서 갈 방향은 <code>pixy.line(90)</code>(왼쪽) · <code>pixy.line(-90)</code>(오른쪽). Pixy2 를 아래로 기울여 로봇 바로 앞 바닥(약 3 ~ 11 cm)을 보게 달아요. PixyMon 에서 <b>Line tracking</b> 탭 설정(검은 선 · 흰 바닥)을 확인하세요.</p>
 
 <h2>OpenMV (H7 · H7 Plus · RT1062 …)</h2>
 <p>OpenMV 에 우리 프로그램을 넣으면 EV3 가 보통 EV3 센서처럼 알아봐요.</p>
@@ -155,6 +156,7 @@ count, x, y, w, h = pixy.signature(1)   # signature 1; a count of 0 means not se
 sig, x, y, w, h = pixy.largest()        # the biggest object of any signature
 pixy.lamp(True)                         # turn the lamp on</code></pre>
 <p>x and y run 0 to 255 from the top left. For a color code, write the signature numbers in a row: <code>pixy.color_code(12)</code>.</p>
+<p><b>Line tracking</b> (Rescue Line and so on): <code>x, code, n, back = pixy.line()</code> follows the black line on the floor. x is 0 to 128 (middle 64, or -1 with no line), and n is the number of branches at an intersection (or -1). Choose the way at the next intersection with <code>pixy.line(90)</code> (left) or <code>pixy.line(-90)</code> (right). Tilt the Pixy2 down so it sees the floor just ahead of the robot (about 3 to 11 cm). Check the <b>Line tracking</b> tab settings (dark line on a light floor) in PixyMon.</p>
 
 <h2>OpenMV (H7, H7 Plus, RT1062 …)</h2>
 <p>Put our program on the OpenMV and the EV3 sees it as an ordinary EV3 sensor.</p>

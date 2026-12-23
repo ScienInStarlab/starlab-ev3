@@ -64,6 +64,8 @@ export const API: Record<string, [string, Ret]> = {
   'Pixy2.signature': ['number', 'special'],
   'Pixy2.color_code': ['code', 'special'],
   'Pixy2.lamp': ['on', 'none'],
+  'Pixy2.line': ['turn=', 'special'],
+  'Pixy2.rgb': ['x,y', 'special'],
   'OpenMV.blob': ['', 'special'],
   'OpenMV.line': ['', 'special'],
   'OpenMV.tag': ['', 'special'],
