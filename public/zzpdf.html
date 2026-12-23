@@ -1,0 +1,6 @@
+<!doctype html><meta charset=utf-8><script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+window.pdftext=async(u)=>{const d=await pdfjsLib.getDocument(u).promise;let o='';for(let i=1;i<=d.numPages;i++){const p=await d.getPage(i);const t=await p.getTextContent();let y=null,line='';for(const it of t.items){const yy=Math.round(it.transform[5]);if(y!==null&&Math.abs(yy-y)>2){o+=line+'\n';line='';}line+=it.str;y=yy;if(it.hasEOL){o+=line+'\n';line='';y=null;}}o+=line+'\n=== PAGE '+(i+1)+'\n';}return o;};
+window.sendtext=async(u,name)=>{const t=await pdftext(u);await fetch('http://127.0.0.1:5191/'+name,{method:'POST',body:t});return t.length;};
+</script>
