@@ -3,7 +3,7 @@
 # Pixy2 의 선 추적 모드가 앞쪽 바닥에서 선을 찾아 '벡터' 를 알려 줘요. 벡터 머리(x)가 가운데(64)에 오도록 돌며 가면
 # 곡선 · 직각 · 끊긴 선을 따라가요. 바닥의 컬러 센서 둘은 교차로 앞의 초록 표시 · 가로선 · 도착 타일의 빨간 띠를 봐요.
 # 초록을 본 바로 뒤 가로선에서 그쪽으로 꺾고, 양쪽 모두면 막다른 길이라 되돌아가요.
-# 앞의 초음파 센서가 6 cm 안에 장애물을 보면 오른쪽으로 비켜 돌아간 뒤 선으로 돌아와요.
+# 앞의 초음파 센서가 6 cm 안에 장애물을 보면 오른쪽으로 돌아서서 장애물 둘레를 왼쪽으로 돌다가 선을 만나면 돌아와요.
 # 경사로 · 시소 · 과속방지턱 · 잔해는 선만 잘 따라가면 지나가요.
 # 3단계: 입구의 은색 띠(반사광이 흰 바닥보다 높음)를 보면 구조 구역 — Pixy2 의 물체 신호로 공을 찾아 집게로 잡고
 # 살아 있는 조난자(은색, 신호 1) 둘은 초록 대피 지점(신호 3)에, 죽은 조난자(검정, 신호 2)는 빨간 대피 지점(신호 4)에 놓은 뒤
@@ -148,6 +148,28 @@ def move(mm):
     return True
 
 
+def spin(deg):
+    # 제자리에서 돎 — 0.5초에 2° 도 못 돌면(벽 · 문틀에 걸림) 멈추고 False (robot.turn 은 걸리면 끝나지 않음)
+    start = robot.angle()
+    last = start
+    for i in range(1000):
+        left_deg = abs(deg) - abs(robot.angle() - start)
+        if left_deg <= 0:
+            break
+        if i % 25 == 24:
+            if abs(robot.angle() - last) < 2:
+                robot.stop()
+                return False
+            last = robot.angle()
+        rate = min(90, max(20, left_deg * 3))
+        if deg < 0:
+            rate = -rate
+        robot.drive(0, rate)
+        wait(20)
+    robot.stop()
+    return True
+
+
 def go_toward_exit(near):
     # 출구 띠 쪽으로 감 — 컬러 센서가 검정을 보면 True, near > 0 이면 Pixy 의 y 가 near 가 되면 멈춤, 잠깐 동안 1 cm 도 못 가면(걸림) False
     last = robot.distance()
@@ -193,11 +215,11 @@ def door_scan():
     # 찾으면 문 앞 25 cm 자리(tx, ty)와 문을 빠져나가는 방향(nx, ny)을 로봇 기준(앞 x · 오른쪽 y, mm)으로
     global tx, ty, nx, ny
     far = []
-    robot.turn(-80)
+    spin(-80)
     for i in range(33):
         far.append(eyes.distance())
-        robot.turn(5)
-    robot.turn(-85)
+        spin(5)
+    spin(-85)
     if far[16] < 2000:
         return False
     lo = 16
@@ -260,14 +282,15 @@ def rescue():
         if door_scan():
             # 문 앞 25 cm 로 가서 문과 직각으로 섬
             ang = math.degrees(math.atan2(ty, tx))
-            robot.turn(ang)
+            spin(ang)
             move(math.sqrt(tx * tx + ty * ty))
             turn = math.degrees(math.atan2(ny, nx)) - ang
             if turn > 180:
                 turn = turn - 360
             if turn < -180:
                 turn = turn + 360
-            robot.turn(turn)
+            spin(turn)
+        a_door = robot.angle()   # 문과 직각으로 다가가던 방향 — 문틀에 걸리면 이 방향으로 되돌려 다시
         if go_toward_exit(0):
             # 한쪽 센서만 검정 — 다른 쪽도 띠에 닿게 그쪽으로 돌며 조금씩(띠와 직각 = 출구를 봄), 30° 까지만(문 너머 선을 띠로 잘못 본 경우)
             a0 = robot.angle()
@@ -285,15 +308,28 @@ def rescue():
                 wait(10)
             robot.stop()
             lift.run_angle(300, 90)   # 팔을 다시 세움
-            # 출구를 지나 선 위로 — 이제 선 따라가기
-            robot.straight(150)
+            # 출구를 지나 선 위로 — 바로 굽는 선도 놓치지 않게 카메라의 선이 가운데에 오게 맞춘 뒤 선 따라가기
+            for k in range(3):
+                if move(100):
+                    break
+                # 문틀에 걸리면(robot.straight 는 끝나지 않음) 조금 물러나 다시
+                move(-80)
+                spin(a_door - robot.angle())
+            a1 = robot.angle()
+            for i in range(150):
+                x, code, branches, back = pixy.line()
+                if x < 0 or abs(x - 64) < 6 or abs(robot.angle() - a1) > 45:
+                    break
+                robot.drive(0, (x - 64) * 2)
+                wait(10)
+            robot.stop()
             return
         # 문틀에 걸림 — 물러나 옆으로 비켜 다시
         move(-200)
         if tries % 2 == 0:
-            robot.turn(90)
+            spin(90)
         else:
-            robot.turn(-90)
+            spin(-90)
         move(200)
     # 출구를 못 찾음 — 팔을 세우고 선 따라가기로
     lift.run_angle(300, 90)
@@ -302,6 +338,7 @@ def rescue():
 # 선을 따라갈 때는 집게 팔을 세워 둠 — 집게가 벽 · 장애물에 걸리지 않게(구조 구역에서만 내림)
 lift.run_angle(300, 90)
 
+zone_out = -1000
 while True:
     cl = left.color()
     cr = right.color()
@@ -339,10 +376,12 @@ while True:
         # 3단계 — 입구의 은색 띠
         rescue()
         crossed = robot.distance()
+        zone_out = crossed
         last_x = 64
         continue
-    if eyes.distance() < 60:
-        # 장애물 — 오른쪽으로 비켜 지나간 뒤 왼쪽으로 돌아 선을 찾고, 원래 방향으로
+    # 구조 구역에서 막 나온 15 cm 안은 출구 문틀이 초음파에 보여도 장애물이 아님
+    if eyes.distance() < 60 and robot.distance() - zone_out > 150:
+        # 장애물 — 오른쪽으로 돌아서서 둘레를 왼쪽으로 돌아 선을 찾고, 선 방향으로
         robot.stop()
         # 막 꺾은 뒤라 비스듬할 수 있으니, 장애물 앞에 보이는 선이 가운데(64)에 오게 제자리에서 맞춤
         for i in range(60):
@@ -352,23 +391,39 @@ while True:
             robot.drive(0, (x - 64) * 3)
             wait(20)
         robot.stop()
-        robot.turn(90)
-        robot.straight(170)
-        robot.turn(-90)
-        robot.straight(330)
-        robot.turn(-90)
-        start = robot.distance()
-        while left.reflection() > DARK and right.reflection() > DARK and robot.distance() - start < 300:
-            robot.drive(80, 0)
+        # 장애물 가운데까지 거리 = 초음파 값 + 14 cm(로봇 가운데에서 센서까지 9 cm + 벽돌 반 5 cm)
+        r = eyes.distance() + 140
+        # 오른쪽으로 돌아선 뒤 그 거리를 반지름으로 장애물 둘레를 왼쪽으로 돌아요(옆으로 비키지 않아 옆 타일로 안 넘어감).
+        # 컬러 센서가 선을 보면 멈춤 — 장애물 타일은 늘 곧은 선이라, 다음 선이 곧든 이쪽 · 저쪽으로 굽든 만나요
+        spin(90)
+        a0 = robot.angle()
+        d0 = robot.distance()
+        for i in range(3000):
+            turned = a0 - robot.angle()
+            if turned > 30 and (left.reflection() < DARK or right.reflection() < DARK):
+                break
+            if turned > 240:
+                break
+            if i % 50 == 49:
+            # 0.5초에 1 cm 도 못 가면(벽 · 문틀에 걸림) 그만
+                if abs(robot.distance() - d0) < 10:
+                    break
+                d0 = robot.distance()
+            robot.drive(100, -5730 // r)
             wait(10)
-        # 컬러 센서가 선 위 — 바퀴 축이 선에 오게 8 cm 더 간 뒤 오른쪽으로, 카메라에서 선이 가운데에 올 때까지
-        robot.straight(80)
-        robot.turn(60)
-        for i in range(150):
+        robot.stop()
+        # 컬러 센서가 선 위 — 바퀴 축이 선 가까이 오게 6 cm 더 간 뒤 오른쪽으로 90°: 장애물 반대쪽(선이 이어지는 쪽)을 봐요.
+        # 그 자리에서 카메라의 선이 가운데에 오게 맞춤(선이 안 보이면 왼쪽으로 — 왼쪽으로 돌았으니 선은 대개 그쪽으로 이어져요)
+        move(60)
+        spin(90)
+        for i in range(200):
             x, code, branches, back = pixy.line()
             if x >= 0 and abs(x - 64) < 6:
                 break
-            robot.drive(0, 60)
+            if x >= 0:
+                robot.drive(0, (x - 64) * 2)
+            else:
+                robot.drive(0, -60)
             wait(10)
         robot.stop()
         crossed = robot.distance()
