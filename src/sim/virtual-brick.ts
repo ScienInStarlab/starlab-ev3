@@ -587,6 +587,14 @@ export class VirtualBrick {
     return [1];
   }
   private redrawSensors?: () => void;
+  /** Pixy2 칸 그림들 — 매트가 그린 카메라 화면을 받음(null 이면 손 조작 화면으로) */
+  private pixyCams = new Set<(src: HTMLCanvasElement | null) => void>();
+  private pixyLive = false;
+  pixyFrame(src: HTMLCanvasElement | null): void {
+    if (!src && !this.pixyLive) return;
+    this.pixyLive = !!src;
+    for (const f of [...this.pixyCams]) f(src);
+  }
 
   // ── 화면 ─────────────────────────────
 
@@ -894,6 +902,7 @@ export class VirtualBrick {
       draw();
     };
     cv.addEventListener('pointerdown', (e) => {
+      if (pixy && this.pixyLive) return;
       cv.setPointerCapture(e.pointerId);
       move(e);
     });
@@ -940,7 +949,30 @@ export class VirtualBrick {
     parts.push(h('a', { class: 'vb-val', href: import.meta.env.BASE_URL + 'cameras/' + (L('', 'en') ? '?lang=en' : ''), target: '_blank', rel: 'noopener' }, L('연결 안내', 'Setup guide')));
     draw();
     void redraw;
-    return h('span', { class: 'vb-ctl col' }, cv, h('span', { class: 'vb-ctl' }, ...parts));
+    const ctlRow = h('span', { class: 'vb-ctl' }, ...parts);
+    const live = h('span', { class: 'vb-val muted' }, L('매트의 Pixy2 카메라 화면이에요 — 프로그램이 이 값을 받아요', "The Pixy2 camera on the mat — the program reads these values"));
+    live.hidden = true;
+    if (pixy) {
+      const f = (src: HTMLCanvasElement | null) => {
+        // 센서 줄을 다시 그리면 예전 칸은 버림
+        if (!cv.isConnected) {
+          this.pixyCams.delete(f);
+          return;
+        }
+        ctlRow.hidden = !!src;
+        live.hidden = !src;
+        cv.title = src ? L('Pixy2 카메라가 보는 것(매트)', 'What the Pixy2 camera sees (mat)') : L('물체를 끌어 옮겨 보세요', 'Drag the object around');
+        if (!src) return draw();
+        const g = cv.getContext('2d')!;
+        g.drawImage(src, 0, 0, cv.width, cv.height);
+      };
+      this.pixyCams.add(f);
+      if (this.pixyLive) {
+        ctlRow.hidden = true;
+        live.hidden = false;
+      }
+    }
+    return h('span', { class: 'vb-ctl col' }, cv, live, ctlRow);
   }
 
   private sensorRow(s: Sensor, i: number, redraw: () => void): HTMLElement {

@@ -745,3 +745,4 @@ html.rw-noscroll, html.rw-noscroll body { overflow: hidden; }
 .rw-check { font-size: 13px; display: inline-flex; align-items: center; }
 .rw-info, .rw-note { font-size: 13px; margin: 4px 0; }
 .rw-flat { display: block; cursor: crosshair; }
+.vb-ctl[hidden], .vb-val[hidden] { display: none; }
