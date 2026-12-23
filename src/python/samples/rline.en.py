@@ -4,7 +4,7 @@
 # head (x) stays in the middle (64) follows curves, corners and gaps. Two color sensors underneath see the green
 # markers before an intersection, the crossing line and the red strip on the goal tile.
 # At the crossing line just after a green marker it turns that way; green on both sides is a dead end: turn around.
-# When the ultrasonic sensor in front sees an obstacle within 6 cm, it steps right, goes round it and comes back to the line.
+# When the ultrasonic sensor in front sees an obstacle within 6 cm, it turns right and circles round it to the left until it meets the line again.
 # Ramps, the seesaw, speed bumps and debris need nothing more than good line following.
 # Stage 3: the silver strip at the entrance (brighter than the white floor) marks the evacuation zone. Using Pixy2 colour
 # signatures it finds each ball, grabs it with the gripper, puts the two live victims (silver, signature 1) in the green
@@ -150,6 +150,28 @@ def move(mm):
     return True
 
 
+def spin(deg):
+    # Turn on the spot: stop and return False if it turns less than 2° in half a second (caught on a wall or door frame; robot.turn would never finish)
+    start = robot.angle()
+    last = start
+    for i in range(1000):
+        left_deg = abs(deg) - abs(robot.angle() - start)
+        if left_deg <= 0:
+            break
+        if i % 25 == 24:
+            if abs(robot.angle() - last) < 2:
+                robot.stop()
+                return False
+            last = robot.angle()
+        rate = min(90, max(20, left_deg * 3))
+        if deg < 0:
+            rate = -rate
+        robot.drive(0, rate)
+        wait(20)
+    robot.stop()
+    return True
+
+
 def go_toward_exit(near):
     # Drive towards the exit strip: True when a color sensor sees black; with near > 0 stop when Pixy's y reaches near; False when it barely moves for a while (caught)
     last = robot.distance()
@@ -195,11 +217,11 @@ def door_scan():
     # If found, sets the spot 25 cm in front of the door (tx, ty) and the direction out through it (nx, ny), relative to the robot (x forward, y right, mm)
     global tx, ty, nx, ny
     far = []
-    robot.turn(-80)
+    spin(-80)
     for i in range(33):
         far.append(eyes.distance())
-        robot.turn(5)
-    robot.turn(-85)
+        spin(5)
+    spin(-85)
     if far[16] < 2000:
         return False
     lo = 16
@@ -262,14 +284,15 @@ def rescue():
         if door_scan():
             # Go to 25 cm in front of the door and face straight through it
             ang = math.degrees(math.atan2(ty, tx))
-            robot.turn(ang)
+            spin(ang)
             move(math.sqrt(tx * tx + ty * ty))
             turn = math.degrees(math.atan2(ny, nx)) - ang
             if turn > 180:
                 turn = turn - 360
             if turn < -180:
                 turn = turn + 360
-            robot.turn(turn)
+            spin(turn)
+        a_door = robot.angle()   # heading square to the door: if it gets caught on the frame, turn back to this and try again
         if go_toward_exit(0):
             # Only one sensor on black: turn towards the other side, creeping forward, until both are (square to the strip = facing the exit); at most 30° (in case it was the line beyond the door)
             a0 = robot.angle()
@@ -287,15 +310,28 @@ def rescue():
                 wait(10)
             robot.stop()
             lift.run_angle(300, 90)   # raise the arm again
-            # Through the exit onto the line: back to line following
-            robot.straight(150)
+            # Past the exit onto the line: centre the camera's line first so a line that bends right away is not missed, then follow it
+            for k in range(3):
+                if move(100):
+                    break
+                # Caught on the door frame (robot.straight would never finish): back off and try again
+                move(-80)
+                spin(a_door - robot.angle())
+            a1 = robot.angle()
+            for i in range(150):
+                x, code, branches, back = pixy.line()
+                if x < 0 or abs(x - 64) < 6 or abs(robot.angle() - a1) > 45:
+                    break
+                robot.drive(0, (x - 64) * 2)
+                wait(10)
+            robot.stop()
             return
         # Caught on the door frame: back off, move aside and try again
         move(-200)
         if tries % 2 == 0:
-            robot.turn(90)
+            spin(90)
         else:
-            robot.turn(-90)
+            spin(-90)
         move(200)
     # No exit found: raise the arm and go back to line following
     lift.run_angle(300, 90)
@@ -304,6 +340,7 @@ def rescue():
 # Keep the gripper arm up while following the line so the gripper doesn't catch walls or the obstacle (lowered only in the zone)
 lift.run_angle(300, 90)
 
+zone_out = -1000
 while True:
     cl = left.color()
     cr = right.color()
@@ -341,10 +378,12 @@ while True:
         # Stage 3: the silver strip at the entrance
         rescue()
         crossed = robot.distance()
+        zone_out = crossed
         last_x = 64
         continue
-    if eyes.distance() < 60:
-        # Obstacle: step right, drive past it, turn left to find the line, then face the original way
+    # Within 15 cm of leaving the evacuation zone the door frame is not an obstacle
+    if eyes.distance() < 60 and robot.distance() - zone_out > 150:
+        # Obstacle: turn right, circle round it to the left until the line is found, then face along the line
         robot.stop()
         # It may still be at an angle after a turn: spin on the spot until the line in front of the obstacle is centered (64)
         for i in range(60):
@@ -354,23 +393,39 @@ while True:
             robot.drive(0, (x - 64) * 3)
             wait(20)
         robot.stop()
-        robot.turn(90)
-        robot.straight(170)
-        robot.turn(-90)
-        robot.straight(330)
-        robot.turn(-90)
-        start = robot.distance()
-        while left.reflection() > DARK and right.reflection() > DARK and robot.distance() - start < 300:
-            robot.drive(80, 0)
+        # distance to the obstacle centre = ultrasonic reading + 14 cm (9 cm from the robot centre to the sensor + half the brick, 5 cm)
+        r = eyes.distance() + 140
+        # turn right, then circle left round the obstacle with that radius (no sidestep, so it never strays onto the next tile).
+        # Stop when a color sensor sees the line: the obstacle tile always has a straight line, so the next line is met whether it goes on straight or bends
+        spin(90)
+        a0 = robot.angle()
+        d0 = robot.distance()
+        for i in range(3000):
+            turned = a0 - robot.angle()
+            if turned > 30 and (left.reflection() < DARK or right.reflection() < DARK):
+                break
+            if turned > 240:
+                break
+            if i % 50 == 49:
+            # Give up if it moves less than 1 cm in half a second (caught on a wall or door frame)
+                if abs(robot.distance() - d0) < 10:
+                    break
+                d0 = robot.distance()
+            robot.drive(100, -5730 // r)
             wait(10)
-        # The color sensors are on the line: drive 8 cm more so the axle is on it, then turn right until the camera has the line in the middle
-        robot.straight(80)
-        robot.turn(60)
-        for i in range(150):
+        robot.stop()
+        # A color sensor is on the line: go 6 cm more so the wheels are near it, then turn right 90° to face away from the obstacle (where the line goes on).
+        # Centre the camera's line there (if no line is seen, turn left: after circling left, the line usually goes that way)
+        move(60)
+        spin(90)
+        for i in range(200):
             x, code, branches, back = pixy.line()
             if x >= 0 and abs(x - 64) < 6:
                 break
-            robot.drive(0, 60)
+            if x >= 0:
+                robot.drive(0, (x - 64) * 2)
+            else:
+                robot.drive(0, -60)
             wait(10)
         robot.stop()
         crossed = robot.distance()
