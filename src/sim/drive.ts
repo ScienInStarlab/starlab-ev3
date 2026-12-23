@@ -14,6 +14,8 @@ export interface Arena {
   discs?: Disc[];
   /** 매트 색 (x, z) → [r, g, b] 0 ~ 255, 매트 밖이면 null */
   color(x: number, z: number): [number, number, number] | null;
+  /** 반짝이는 곳(은색 띠)의 반사광 — 없으면 undefined */
+  shine?(x: number, z: number): number | undefined;
 }
 export interface DriveCfg {
   /** 바퀴 지름 · 바퀴 사이(cm) */
@@ -38,7 +40,8 @@ export function at(p: Pose, m: Mount) {
 
 function inside(a: Arena, x: number, z: number, pad: number): boolean {
   if (a.walls && (x < pad || z < pad || x > a.w - pad || z > a.d - pad)) return true;
-  if (a.boxes.some((b) => x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad)) return true;
+  // 상자와 원(반지름 pad) — 가장 가까운 점까지의 거리(모서리는 둥글게: 문틀에 걸리지 않게)
+  if (a.boxes.some((b) => Math.hypot(x - Math.max(b.x0, Math.min(b.x1, x)), z - Math.max(b.z0, Math.min(b.z1, z))) < pad)) return true;
   return (a.discs ?? []).some((d) => !d.move && Math.hypot(x - d.x, z - d.z) < d.r + pad);
 }
 
@@ -167,6 +170,8 @@ export function sense(a: Arena, kind: Kind, m: Mount, pr: Probe, mode: number, k
   switch (kind) {
     case 'color': {
       const c = a.color(p.x, p.z);
+      const sh = a.shine?.(p.x, p.z);
+      if (sh !== undefined && (mode === 0 || mode === 2)) return mode === 2 ? 6 : sh;
       if (mode === 2) return colorId(c);
       if (mode === 4) return c ? c[k] ?? 0 : 0;
       if (mode === 1) return 8;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { makeLineCourse, LineMatch, poseAt, nb, sideTo, cellAt, LT, LCOLS, LROWS, LMATCH_MS, STILL_MS, heightAt, RISE, type LCourse } from './rline';
+import { makeLineCourse, LineMatch, poseAt, nb, sideTo, cellAt, LT, LCOLS, LROWS, LMATCH_MS, STILL_MS, heightAt, RISE, setGrid, inZone, zoneRect, type LCourse } from './rline';
 
 const center = (p: number) => ({ x: (p % LCOLS) * LT + 15, z: Math.floor(p / LCOLS) * LT + 15 });
 /** 차례대로 타일 가운데를 밟아 감 */
@@ -225,5 +225,73 @@ describe('레스큐 라인 2단계 — 장애물 돌기', () => {
     expect(m.fail).toBe(null);
     expect(m.cur).toBe(kb + 1);
     expect(m.hz.has(kb)).toBe(true);
+  });
+});
+
+describe('레스큐 라인 3단계 — 구조 구역', () => {
+  const many = Array.from({ length: 60 }, () => makeLineCourse(3));
+  const cen = (c: LCourse, p: number) => ({ x: (p % c.cols!) * LT + 15, z: Math.floor(p / c.cols!) * LT + 15 });
+  it('8 × 5 경기장, 구역 4 × 3, 입구 앞 → 출구 뒤가 차례로 이어짐 · 문 쪽이 구역을 봄', () => {
+    for (const c of many) {
+      setGrid(c);
+      const z = c.zone!;
+      expect(c.cols).toBe(8);
+      expect(z).toBeTruthy();
+      expect(c.seq[z.kz]).toBe(z.ent.cell);
+      expect(c.seq[z.kz + 1]).toBe(z.ext.cell);
+      for (const d of [z.ent, z.ext]) {
+        expect(c.tiles[nb(d.cell, d.side)]!.k).toBe('zone');
+        expect(c.tiles[d.cell]!.ends).toContain(d.side);
+      }
+      expect(c.cps).toContain(z.kz + 1);
+      // 나머지 차례는 이웃 타일
+      for (let k = 1; k < c.seq.length; k++) if (k !== z.kz + 1) expect(nb(c.seq[k - 1], sideTo(c.seq[k - 1], c.seq[k]))).toBe(c.seq[k]);
+      expect(z.victims.filter((v) => !v.dead).length).toBe(2);
+      for (const v of z.victims) expect(inZone(z, v.x, v.z)).toBe(true);
+      expect(z.green.x !== z.red.x || z.green.z !== z.red.z).toBe(true);
+    }
+  });
+  it('구역 안은 자유롭고, 출구 뒤 타일에 닿으면 30점, 구하면 배율', () => {
+    const c = many[0];
+    setGrid(c);
+    const z = c.zone!;
+    const m = new LineMatch(c);
+    for (let k = 1; k <= z.kz; k++) {
+      const q = cen(c, c.seq[k]);
+      m.update(100, q.x, q.z);
+    }
+    expect(m.cur).toBe(z.kz);
+    const r = zoneRect(z);
+    for (let t = 0; t < 20000; t += 100) m.update(100, (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, true, true);
+    expect(m.fail).toBe(null);
+    expect(m.evacuate(true, true)).toBe('early');
+    expect(m.evacuate(false, true)).toBe('wrong');
+    expect(m.evacuate(false, false)).toBe('ok');
+    expect(m.evacuate(false, false)).toBe('ok');
+    expect(m.evacuate(true, true)).toBe('ok');
+    // 다시 넣어도(진행 실패 뒤 등) 두 번 세지 않음
+    expect(m.evacuate(false, false)).toBe('wrong');
+    expect(m.evacuate(true, true)).toBe('wrong');
+    expect(m.live).toBe(2);
+    expect(m.multiplier).toBeCloseTo(1.4 ** 3);
+    const q = cen(c, c.seq[z.kz + 1]);
+    m.update(100, q.x, q.z);
+    expect(m.cur).toBe(z.kz + 1);
+    expect(m.zonePts).toBe(30);
+  });
+  it('구역 구간의 진행 실패는 배율을 0.05씩 줄이되 1.25 아래로는 안 감', () => {
+    const c = many[1];
+    setGrid(c);
+    const m = new LineMatch(c);
+    m.evacuate(false, false);
+    m.lackOfProgress();
+    expect(m.zoneLop).toBe(1);
+    expect(m.multiplier).toBeCloseTo(1.35);
+    for (let i = 0; i < 5; i++) m.lackOfProgress();
+    expect(m.multiplier).toBeCloseTo(1.25);
+  });
+  it('1 · 2단계는 6 × 4 그대로', () => {
+    const c = makeLineCourse(2);
+    expect([c.cols, c.rows, c.zone]).toEqual([6, 4, undefined]);
   });
 });
