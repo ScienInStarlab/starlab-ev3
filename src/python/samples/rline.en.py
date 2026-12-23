@@ -22,6 +22,7 @@ import math
 ev3 = EV3Brick()
 robot = DriveBase(Motor(Port.B), Motor(Port.C), wheel_diameter=56, axle_track=120)
 grip = Motor(Port.A)
+lift = Motor(Port.D)   # the gripper arm (+ raises; 130° above the basket, 180° tips the basket)
 pixy = Pixy2(Port.S1)
 left = ColorSensor(Port.S2)
 right = ColorSensor(Port.S3)
@@ -81,25 +82,46 @@ def fetch(sig):
     return False
 
 
-def deliver(sig):
-    # Drive to the evacuation point's wall and open the gripper to drop the ball over it
+def store():
+    # Lift the ball with the arm into the basket on top, then lower the arm
+    lift.run_angle(300, 130)
+    grip.run_angle(300, -90)
+    lift.run_angle(300, -130)
+
+
+def approach(sig, dist):
+    # Drive up to dist (mm) facing the middle of the evacuation point with the Pixy: first from far, then find it again and come close
+    for i in range(600):
+        if eyes.distance() < dist:
+            break
+        count, x, y, w, h = pixy.signature(sig)
+        turn = 0
+        if count > 0:
+            turn = (x - 128) * 0.6
+        robot.drive(90, turn)
+        wait(20)
+    robot.stop()
+
+
+def dump(sig):
+    # Find the evacuation point, go up to its wall, turn round, back up until it touches the wall
+    # and raise the arm all the way (180°) to tip the basket out backwards
     for tries in range(5):
         if find(sig, False):
-            for i in range(600):
-                if eyes.distance() < 40:
-                    break
-                count, x, y, w, h = pixy.signature(sig)
-                turn = 0
-                if count > 0:
-                    turn = (x - 128) * 0.6
-                robot.drive(90, turn)
-                wait(20)
-            robot.stop()
-            grip.run_angle(300, -90)
-            robot.straight(-120)
+            approach(sig, 450)
+            find(sig, False)
+            approach(sig, 220)
+            d = min(eyes.distance(), 400)
+            # Back straight towards the middle of the evacuation point: pushing on the wall squares the robot up against it
+            robot.turn(180)
+            # It can't go past the wall, so a little extra is fine
+            robot.straight(-(d + 120))
+            lift.run_angle(300, 180)
+            wait(300)
+            lift.run_angle(300, -180)
+            robot.straight(150)
             return True
         robot.straight(200)
-    grip.run_angle(300, -90)
     return False
 
 
@@ -215,13 +237,16 @@ def door_scan():
 
 
 def rescue():
-    # Evacuation zone: go in a little, two live victims → green, the dead victim → red, then the exit
+    # Evacuation zone: go in a little, put the two live victims in the basket and tip them into green, the dead one into red, then the exit
+    lift.run_angle(300, -90)   # lower the arm
     robot.straight(220)
     for n in range(2):
         if fetch(1):
-            deliver(3)
+            store()
+    dump(3)
     if fetch(2):
-        deliver(4)
+        store()
+        dump(4)
     # Find the exit strip (signature 2, wide) and get to about 18 cm from it
     for tries in range(20):
         if not find(2, True):
@@ -261,6 +286,7 @@ def rescue():
                     robot.drive(30, 40)
                 wait(10)
             robot.stop()
+            lift.run_angle(300, 90)   # raise the arm again
             # Through the exit onto the line: back to line following
             robot.straight(150)
             return
@@ -271,7 +297,12 @@ def rescue():
         else:
             robot.turn(-90)
         move(200)
+    # No exit found: raise the arm and go back to line following
+    lift.run_angle(300, 90)
 
+
+# Keep the gripper arm up while following the line so the gripper doesn't catch walls or the obstacle (lowered only in the zone)
+lift.run_angle(300, 90)
 
 while True:
     cl = left.color()

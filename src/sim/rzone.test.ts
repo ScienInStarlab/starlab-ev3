@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeLineCourse, doorOf, inZone, zoneRect, V, TRI } from './rline';
-import { zoneWalls, triWall, dropSpot, zoneBlobs, legoBlocks, onSilver, type Ball } from './rzone';
+import { zoneWalls, triWall, zoneBlobs, legoBlocks, onSilver, type Ball } from './rzone';
 
 const courses = Array.from({ length: 20 }, () => makeLineCourse(3));
 const hitBox = (bx: { x0: number; z0: number; x1: number; z1: number }[], x: number, z: number) => bx.some((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
@@ -31,17 +31,14 @@ describe('구조 구역 — 벽 · 대피 지점 · Pixy 물체', () => {
     const t = courses[0].zone!.green;
     for (const d of triWall(t)) expect(Math.abs((d.x - t.x) * t.dx + (d.z - t.z) * t.dz - TRI)).toBeLessThan(0.01);
   });
-  it('빗변 앞에서 놓으면 삼각형 안으로 떨어지고, 멀면 안 떨어짐', () => {
-    const z = courses[0].zone!;
-    const t = z.red;
-    // 빗변 가운데에서 바깥(구역 가운데 쪽)으로 12 cm, 삼각형을 봄
-    const mx = t.x + (t.dx * TRI) / 2, mz = t.z + (t.dz * TRI) / 2;
-    const nx = t.dx / Math.SQRT2, nz = t.dz / Math.SQRT2;
-    const near = { x: mx + nx * 12, z: mz + nz * 12, h: Math.atan2(-nz, -nx) };
-    const d = dropSpot(near, 8, z);
-    expect(d?.red).toBe(true);
-    const far = { x: mx + nx * 40, z: mz + nz * 40, h: near.h };
-    expect(dropSpot(far, 8, z)).toBe(null);
+  it('바구니 공(top)은 Pixy 에 안 보임', () => {
+    const z = courses[1].zone!;
+    const r = zoneRect(z);
+    const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+    const ball: Ball = { x: cx + 30, z: cz, r: 2.25, dead: false };
+    const p = { x: cx, z: cz, h: 0 };
+    expect(zoneBlobs(z, p, 8, [ball]).some((b) => b.sig === 1)).toBe(true);
+    expect(zoneBlobs(z, p, 8, [{ ...ball, top: true }]).some((b) => b.sig === 1)).toBe(false);
   });
   it('Pixy — 정면의 공은 가운데(x ≈ 128), 가까울수록 y 큼, 구역 밖에서는 아무것도 안 보임', () => {
     const z = courses[1].zone!;

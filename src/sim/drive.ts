@@ -28,6 +28,8 @@ export interface DriveCfg {
   dir: 1 | -1;
   /** 로봇 몸 반지름(벽에 부딪힘) */
   radius: number;
+  /** 몸 · 집게의 바깥 점들(앞 · 오른쪽 cm, 낮은 벽을 넘는지) — 있으면 반지름 원과 함께 이 점들도 벽에 막힘(돌 때도) */
+  pts?: [number, number, boolean][];
 }
 /** 센서 자리 — 로봇 기준 앞(+) · 오른쪽(+) cm */
 /** a = 센서가 보는 방향(도, 앞 0 · 오른쪽 +90) */
@@ -43,6 +45,17 @@ function inside(a: Arena, x: number, z: number, pad: number): boolean {
   // 상자와 원(반지름 pad) — 가장 가까운 점까지의 거리(모서리는 둥글게: 문틀에 걸리지 않게)
   if (a.boxes.some((b) => Math.hypot(x - Math.max(b.x0, Math.min(b.x1, x)), z - Math.max(b.z0, Math.min(b.z1, z))) < pad)) return true;
   return (a.discs ?? []).some((d) => !d.move && Math.hypot(x - d.x, z - d.z) < d.r + pad);
+}
+
+/** 바깥 점마다 벽 · 상자 · 기둥에 닿았는지 — over 인 점은 낮은 벽(움직이지 않는 원판, 예: 대피 지점 빗변 6 cm)을 넘음 */
+function ptsHit(a: Arena, q: Pose, pts: [number, number, boolean][]): boolean[] {
+  const c = Math.cos(q.h), s = Math.sin(q.h);
+  return pts.map(([f, sd, over]) => {
+    const x = q.x + c * f - s * sd, z = q.z + s * f + c * sd;
+    if (a.walls && (x < 0 || z < 0 || x > a.w || z > a.d)) return true;
+    if (a.boxes.some((b) => x > b.x0 - 0.2 && x < b.x1 + 0.2 && z > b.z0 - 0.2 && z < b.z1 + 0.2)) return true;
+    return !over && (a.discs ?? []).some((d) => !d.move && Math.hypot(x - d.x, z - d.z) < d.r + 0.2);
+  });
 }
 
 /** 로봇이 움직이는 물체(캔)를 밂 — 로봇 몸(원)과 겹치면 바깥으로 밀어냄. 벽 · 기둥에 막히면 false */
@@ -84,6 +97,39 @@ export function drive(p: Pose, c: DriveCfg, a: Arena, dL: number, dR: number): {
   const dh = (l - r) / c.track;
   const hm = p.h + dh / 2;
   const n: Pose = { x: p.x + Math.cos(hm) * s, z: p.z + Math.sin(hm) * s, h: p.h + dh };
+  if (c.pts) {
+    // 새로 벽에 닿는 점이 있으면 그대로는 못 감(이미 닿아 있던 점은 빠져나갈 수 있게 봐줌).
+    // 벽에 스치는 로봇은 밀려 미끄러짐 — 돌기만 · 가기만 · 조금 옆으로 밀린 자리 중 닿지 않는 첫 자리로
+    const pts = c.pts, hp = ptsHit(a, p, pts);
+    const free = (q: Pose) => !ptsHit(a, q, pts).some((h, i) => h && !hp[i]) && !(inside(a, q.x, q.z, c.radius) && !inside(a, p.x, p.z, c.radius));
+    if (!free(n)) {
+      const cands: Pose[] = [];
+      // 뒤로 밀다 한쪽 모서리만 벽에 닿으면, 닿은 점을 축으로 돌아 벽에 판판하게 붙음 — 가운데가 가려던 쪽으로 가는 쪽으로
+      // (앞으로 갈 때는 집게 끝이 걸려 엉뚱하게 휘지 않게 하지 않음)
+      const hn = ptsHit(a, n, pts), ci = hn.findIndex((h, i) => h && !hp[i]);
+      if (ci >= 0 && s < -1e-6) {
+        const [f0, sd0] = pts[ci]!;
+        const cx = p.x + Math.cos(p.h) * f0 - Math.sin(p.h) * sd0, cz = p.z + Math.sin(p.h) * f0 + Math.cos(p.h) * sd0;
+        const rx = p.x - cx, rz = p.z - cz, rr = Math.hypot(rx, rz);
+        if (rr > 1) {
+          const dir = { x: Math.cos(p.h) * Math.sign(s), z: Math.sin(p.h) * Math.sign(s) };
+          const piv = (t: number): Pose => ({ x: cx + rx * Math.cos(t) - rz * Math.sin(t), z: cz + rx * Math.sin(t) + rz * Math.cos(t), h: p.h + t });
+          const t = Math.abs(s) / rr;
+          const go = [piv(t), piv(-t)].filter((q) => (q.x - p.x) * dir.x + (q.z - p.z) * dir.z > 0);
+          cands.push(...go);
+        }
+      }
+      cands.push({ x: p.x, z: p.z, h: n.h });
+      for (const push of [0.3, 0.6])
+        for (let k = 0; k < 8; k++) {
+          const t = (k * Math.PI) / 4;
+          cands.push({ x: p.x + Math.cos(t) * push, z: p.z + Math.sin(t) * push, h: n.h });
+        }
+      cands.push({ x: n.x, z: n.z, h: p.h });
+      const q = cands.find(free);
+      return { pose: q ? { ...q } : { ...p }, bump: true };
+    }
+  }
   if (inside(a, n.x, n.z, c.radius) && !inside(a, p.x, p.z, c.radius)) return { pose: { ...p, h: n.h }, bump: true };
   if (a.discs?.some((d) => d.move)) {
     const save = a.discs.map((d) => [d.x, d.z]);

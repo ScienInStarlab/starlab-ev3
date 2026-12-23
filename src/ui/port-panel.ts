@@ -1,4 +1,4 @@
-// 포트 뷰(작게) — EV3 Lab 처럼 프로젝트 화면 오른쪽 아래. 브릭이 연결돼 있으면 모터 A~D · 센서 1~4 의 장치와 값을 되풀이해 읽음.
+// 포트 뷰 — 머리줄 'EV3 웹앱' 옆에 8칸 한 줄(모터 A~D · 센서 1~4, 2026-12-23 사용자). 예전엔 EV3 Lab 처럼 프로젝트 화면 오른쪽 아래. 브릭이 연결돼 있으면 모터 A~D · 센서 1~4 의 장치와 값을 되풀이해 읽음.
 import { isConnected, type PortState } from '../protocol/brick';
 import { DEVICES, deviceName, isMotor, showValue } from '../protocol/devices';
 import { TYPE } from '../protocol/brick';
@@ -35,11 +35,13 @@ export function deviceIcon(type: number): string | null {
 
 export interface PortPanelOptions {
   toast(msg: string): void;
+  /** 머리줄에 한 줄로(값 아래 모드 이름 · 안내 글은 말풍선으로) */
+  bar?: boolean;
 }
 
 /** 붙여 넣을 요소 — 화면에서 빠지면 저절로 멈춤 */
 export function portPanel(o: PortPanelOptions): HTMLElement {
-  const el = h('section', { class: 'pp' });
+  const el = h('section', { class: 'pp' + (o.bar ? ' pp-bar' : ''), 'aria-label': L('포트 뷰', 'Port View') });
   // 데이지체인 — 브릭 1 = 연결한 브릭, 2~4 = USB 케이블로 이은 브릭
   let layer = 0;
   const layerSel = h('select', { class: 'input input-sm pp-layer', 'aria-label': L('데이지체인 브릭 고르기', 'Choose daisy-chained brick'), title: L('데이지체인으로 이은 브릭의 포트도 볼 수 있어요', 'You can also view ports of daisy-chained bricks') },
@@ -115,7 +117,9 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
   let running = false;
 
   const idle = () => {
-    put(note, L('브릭을 연결하면 포트마다 꽂힌 모터 · 센서와 값이 보여요.', 'Connect a brick to see the motors, sensors and values on each port.'));
+    const msg = L('브릭을 연결하면 포트마다 꽂힌 모터 · 센서와 값이 보여요.', 'Connect a brick to see the motors, sensors and values on each port.');
+    put(note, msg);
+    grid.title = msg;
     for (const i of ORDER) {
       cells[i].key = '';
       draw({ index: i, type: TYPE.NONE, mode: 0, value: null });
@@ -152,6 +156,7 @@ export function portPanel(o: PortPanelOptions): HTMLElement {
       }
       el.classList.remove('idle');
       put(note);
+      grid.title = '';
       ps.forEach(draw);
       fails = 0;
       timer = setTimeout(loop, every);

@@ -205,13 +205,13 @@ export const SAMPLES: Sample[] = [
     file: 'rline',
     name: L('레스큐 라인 (매트)', 'Rescue Line (mat)'),
     level: 3,
-    text: L('로보컵 주니어 레스큐 라인 경기장에서 Pixy2 카메라의 선 추적으로 선을 따라가고, 컬러 센서 둘로 교차로 앞 초록 표시를 보고 꺾어 막다른 길에서 되돌아 도착 타일까지 가요. 2단계에서는 초음파 센서로 장애물을 찾아 돌아가고 경사로 · 시소 · 과속방지턱을 지나요. 3단계에서는 구조 구역에서 Pixy2 물체 신호로 공을 찾아 집게로 대피 지점에 옮기고 출구로 나가요.', 'On the RoboCupJunior Rescue Line field, the Pixy2 camera follows the line with its line tracking mode, and two color sensors read the green markers to turn at intersections, turn back at dead ends and reach the goal tile. In stage 2 an ultrasonic sensor finds the obstacle to go round, and it crosses ramps, the seesaw and speed bumps. In stage 3 it finds the balls in the evacuation zone with Pixy2 colour signatures, carries them to the evacuation points with a gripper and leaves by the exit.'),
+    text: L('로보컵 주니어 레스큐 라인 경기장에서 Pixy2 카메라의 선 추적으로 선을 따라가고, 컬러 센서 둘로 교차로 앞 초록 표시를 보고 꺾어 막다른 길에서 되돌아 도착 타일까지 가요. 2단계에서는 초음파 센서로 장애물을 찾아 돌아가고 경사로 · 시소 · 과속방지턱을 지나요. 3단계에서는 구조 구역에서 Pixy2 물체 신호로 공을 찾아 집게(A)로 잡아 팔(D)로 로봇 위 바구니에 담고, 대피 지점에 뒤로 다가가 바구니를 쏟은 뒤 출구로 나가요.', 'On the RoboCupJunior Rescue Line field, the Pixy2 camera follows the line with its line tracking mode, and two color sensors read the green markers to turn at intersections, turn back at dead ends and reach the goal tile. In stage 2 an ultrasonic sensor finds the obstacle to go round, and it crosses ramps, the seesaw and speed bumps. In stage 3 it finds the balls in the evacuation zone with Pixy2 colour signatures, grabs them with a gripper (A), lifts them into a basket on top with an arm (D), backs up to the evacuation points to tip the basket out and leaves by the exit.'),
     steps: [
       L('위의 🤖 매트에서 실행 을 누르세요. 레스큐 라인 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Run on the mat above. The Rescue Line field opens with the time and score.'),
       L('🏁 새 경기 를 누를 때마다 코스가 새로 만들어져요. 단계 고르기에서 1단계(선 · 교차로) · 2단계(+ 장애물 · 경사로 · 시소) · 3단계(+ 구조 구역)를 바꿔 보세요.', 'Each 🏁 New match makes a new course. Use the stage menu to switch between stage 1 (line, intersections), stage 2 (+ obstacle, ramps, seesaw) and stage 3 (+ evacuation zone).'),
       L('길을 잃어 멈추면 다시 실행하세요. 마지막 체크포인트(CP)부터 다시 해요.', 'If it gets lost and stops, run it again: it restarts from the last checkpoint (CP).'),
     ],
-    uses: [L('가상 매트', 'virtual mat'), L('Pixy2 선 추적', 'Pixy2 line tracking'), L('컬러 둘', 'two color sensors'), L('초음파', 'ultrasonic'), L('Pixy2 물체 신호', 'Pixy2 signatures'), L('집게 모터', 'gripper motor'), L('함수', 'functions')],
+    uses: [L('가상 매트', 'virtual mat'), L('Pixy2 선 추적', 'Pixy2 line tracking'), L('컬러 둘', 'two color sensors'), L('초음파', 'ultrasonic'), L('Pixy2 물체 신호', 'Pixy2 signatures'), L('집게 · 팔 모터 · 바구니', 'gripper, arm motor and basket'), L('함수', 'functions')],
     src: L(rlineKo, rlineEn),
   },
 ];
