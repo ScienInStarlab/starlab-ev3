@@ -70,6 +70,7 @@ export const API: Record<string, [string, Ret]> = {
   'OpenMV.line': ['', 'special'],
   'OpenMV.tag': ['', 'special'],
   'OpenMV.read': ['', 'special'],
+  'OpenMV.victim': ['', 'special'],
 
   'Buttons.pressed': ['', 'buttons'],
   'Screen.print': ['*', 'none'],

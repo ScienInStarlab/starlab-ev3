@@ -436,6 +436,14 @@ export const GUIDE: GuideGroup[] = [
         needs: [MV],
         tags: 'openmv 내 값 직접',
       },
+      {
+        sig: 'cam.victim()',
+        keys: ['OpenMV.victim'],
+        text: L('레스큐 메이즈 피해자 — (찾음, 종류, 상태, x). 종류 1 스마일 · 2 동심원(인지 피해자), 상태 2 다침 · 1 안정 · 0 다치지 않음, x 는 0 ~ 320. 찾음이 0 이면 안 보여요. 매트에서는 낮은 포트의 OpenMV 가 로봇 오른쪽, 다음 것이 왼쪽 벽을 봐요.', 'A Rescue Maze victim: (found, kind, state, x). kind 1 is a smiley and 2 is a ring (cognitive) victim; state 2 is harmed, 1 stable and 0 unharmed; x is 0 to 320. found is 0 when none is seen. On the mat the OpenMV on the lower port looks at the wall on the robot\'s right and the next one at the left.'),
+        code: 'found, kind, state, x = cam.victim()\nif found:\n    print(kind, state)',
+        needs: [MV],
+        tags: 'openmv 피해자 레스큐 메이즈 victim 스마일 동심원',
+      },
     ],
   },
   {

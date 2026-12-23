@@ -15,10 +15,11 @@
 #   모드 1 LINE : 찾음, 각도(−90 ~ 90), 위치(−160 ~ 160)
 #   모드 2 TAG  : 번호(없으면 −1), x, y, 각도  (AprilTag tag36h11)
 #   모드 3 USER : my_values( ) 가 돌려준 8개
+#   모드 4 VICT : 레스큐 메이즈 피해자 — 찾음, 종류(1 스마일 · 2 동심원), 상태(2 다침 · 1 안정 · 0 다치지 않음), x
 #
 # EV3 UART 센서 약속은 LEGO 가 공개한 EV3 펌웨어 소스(lms2012 d_uart)의 설명을 따라 새로 짰어요.
 
-import sensor, time, struct, math
+import sensor, image, time, struct, math
 from pyb import UART, LED
 
 # ── 바꿔 쓰는 곳 ─────────────────────────────
@@ -39,6 +40,7 @@ MODES = [  # 이름, 값 개수
     ("OMV-LINE", 3),
     ("OMV-TAG", 4),
     ("OMV-USER", 8),
+    ("OMV-VICT", 4),
 ]
 
 def chk(b):
@@ -118,6 +120,56 @@ def tag(img):
     t = max(ts, key=lambda x: x.w() * x.h())
     return [t.id(), t.cx() * 2, t.cy() * 2, int(math.degrees(t.rotation()))]
 
+# ── 레스큐 메이즈 피해자(모드 4) ─────────────────
+# 출발점이 되는 간단한 방법이에요 — 경기장 조명에서 VICTIM_* 값을 꼭 맞춰 보세요.
+VICTIM_R = (8, 70)      # 찾을 원의 반지름(픽셀)
+VICTIM_EDGE = 2500      # find_circles 문턱(낮을수록 많이 찾음)
+
+def ring_value(rgb):
+    # 고리 한 칸의 색 → 값(검정 −2 · 빨강 −1 · 노랑 0 · 초록 1 · 파랑 2), 흰 바탕이면 None
+    l, a, b = image.rgb_to_lab(rgb)
+    if l < 30:
+        return -2
+    if l > 80 and abs(a) < 12 and abs(b) < 12:
+        return None
+    if b > 40 and a < 25:
+        return 0
+    if a > 30:
+        return -1
+    if a < -20:
+        return 1
+    if b < -20:
+        return 2
+    return None
+
+def victim(img):
+    cs = img.find_circles(threshold=VICTIM_EDGE, x_margin=10, y_margin=10, r_margin=10,
+                          r_min=VICTIM_R[0], r_max=VICTIM_R[1], r_step=2)
+    if not cs:
+        return [0, 0, 0, 0]
+    c = max(cs, key=lambda q: q.r())
+    cx, cy, r = c.x(), c.y(), c.r()
+    # 동심원 — 가운데에서 바깥으로 고리 5개의 색을 읽어 더함
+    vals = []
+    for k in range(5):
+        x = min(img.width() - 1, cx + int(r * (k + 0.5) / 5))
+        vals.append(ring_value(img.get_pixel(x, cy)))
+    if all(v is not None for v in vals) and any(v != -2 for v in vals):
+        s = sum(vals)
+        return [1, 2, max(0, min(2, s)), cx]
+    # 스마일 — 입(아래쪽 어두운 점들)의 가운데가 양 끝보다 아래면 웃음, 위면 슬픔, 비슷하면 무표정
+    mid, ends = [], []
+    for x in range(cx - int(r * 0.6), cx + int(r * 0.6) + 1, 2):
+        for y in range(cy + int(r * 0.15), min(img.height() - 1, cy + int(r * 0.8))):
+            if 0 <= x < img.width() and image.rgb_to_lab(img.get_pixel(x, y))[0] < 35:
+                (mid if abs(x - cx) < r * 0.2 else ends).append(y)
+                break
+    if not mid or not ends:
+        return [1, 1, 1, cx]
+    d = sum(mid) / len(mid) - sum(ends) / len(ends)
+    state = 0 if d > r * 0.08 else (2 if d < -r * 0.08 else 1)
+    return [1, 1, state, cx]
+
 def main():
     sensor.reset()
     sensor.set_pixformat(sensor.RGB565)
@@ -138,7 +190,7 @@ def main():
         last = time.ticks_ms()
         while True:
             img = sensor.snapshot()
-            vals = [blob, line, tag, my_values][mode](img)
+            vals = [blob, line, tag, my_values, victim][mode](img)
             uart.write(data(mode, vals))
             # 브릭이 보내는 것: NACK(살아 있니?) · SELECT(모드 바꾸기)
             while uart.any():
