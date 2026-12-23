@@ -30,7 +30,7 @@ foot.textContent = L(
 );
 foot.append(L(' · 버그 보고: ', ' · Report a bug: '), reportLink(REPORT_MAIL));
 app.textContent = '';
-app.append(header(), main, foot); // replaceChildren 은 사파리 13 에 없음
+app.append(header(toast), main, foot); // replaceChildren 은 사파리 13 에 없음
 
 function show(el: HTMLElement, wide = false) {
   main.querySelector('.py')?.dispatchEvent(new Event('py-close')); // 파이썬 화면을 떠남 — 쓰던 글을 남기고 가상 브릭을 멈춤

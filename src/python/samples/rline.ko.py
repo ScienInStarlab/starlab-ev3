@@ -20,6 +20,7 @@ import math
 ev3 = EV3Brick()
 robot = DriveBase(Motor(Port.B), Motor(Port.C), wheel_diameter=56, axle_track=120)
 grip = Motor(Port.A)
+lift = Motor(Port.D)   # 집게 팔(+ 로 올림 · 130° 바구니 위 · 180° 바구니 쏟기)
 pixy = Pixy2(Port.S1)
 left = ColorSensor(Port.S2)
 right = ColorSensor(Port.S3)
@@ -79,25 +80,46 @@ def fetch(sig):
     return False
 
 
-def deliver(sig):
-    # 대피 지점(빗변 벽)까지 가서 집게를 열어 벽 너머로 떨어뜨림
+def store():
+    # 잡은 공을 팔로 들어 올려 로봇 위 바구니에 담고 팔을 내림
+    lift.run_angle(300, 130)
+    grip.run_angle(300, -90)
+    lift.run_angle(300, -130)
+
+
+def approach(sig, dist):
+    # Pixy 로 대피 지점 가운데를 보며 거리(mm)까지 다가감 — 처음엔 멀리서, 다시 찾아 가까이
+    for i in range(600):
+        if eyes.distance() < dist:
+            break
+        count, x, y, w, h = pixy.signature(sig)
+        turn = 0
+        if count > 0:
+            turn = (x - 128) * 0.6
+        robot.drive(90, turn)
+        wait(20)
+    robot.stop()
+
+
+def dump(sig):
+    # 대피 지점을 찾아 빗변 벽 앞까지 간 뒤 돌아서서, 뒤로 벽에 닿을 때까지 가고
+    # 팔을 끝까지(180°) 올려 바구니를 뒤로 기울여 쏟음
     for tries in range(5):
         if find(sig, False):
-            for i in range(600):
-                if eyes.distance() < 40:
-                    break
-                count, x, y, w, h = pixy.signature(sig)
-                turn = 0
-                if count > 0:
-                    turn = (x - 128) * 0.6
-                robot.drive(90, turn)
-                wait(20)
-            robot.stop()
-            grip.run_angle(300, -90)
-            robot.straight(-120)
+            approach(sig, 450)
+            find(sig, False)
+            approach(sig, 220)
+            d = min(eyes.distance(), 400)
+            # 뒤로 대피 지점 가운데를 향해 감 — 벽에 비스듬히 닿아도 밀면 판판하게 붙음
+            robot.turn(180)
+            # 벽에 닿으면 더 가지 못함 — 조금 넉넉하게
+            robot.straight(-(d + 120))
+            lift.run_angle(300, 180)
+            wait(300)
+            lift.run_angle(300, -180)
+            robot.straight(150)
             return True
         robot.straight(200)
-    grip.run_angle(300, -90)
     return False
 
 
@@ -213,13 +235,16 @@ def door_scan():
 
 
 def rescue():
-    # 구조 구역 — 안으로 조금 들어가 살아 있는 조난자 둘 → 초록, 죽은 조난자 → 빨강, 그리고 출구
+    # 구조 구역 — 안으로 조금 들어가 살아 있는 조난자 둘을 바구니에 담아 초록에 쏟고, 죽은 조난자는 빨강에, 그리고 출구
+    lift.run_angle(300, -90)   # 팔을 내림
     robot.straight(220)
     for n in range(2):
         if fetch(1):
-            deliver(3)
+            store()
+    dump(3)
     if fetch(2):
-        deliver(4)
+        store()
+        dump(4)
     # 출구 띠(신호 2, 넓음)를 찾아 그쪽으로 18 cm 쯤까지 다가감
     for tries in range(20):
         if not find(2, True):
@@ -259,6 +284,7 @@ def rescue():
                     robot.drive(30, 40)
                 wait(10)
             robot.stop()
+            lift.run_angle(300, 90)   # 팔을 다시 세움
             # 출구를 지나 선 위로 — 이제 선 따라가기
             robot.straight(150)
             return
@@ -269,7 +295,12 @@ def rescue():
         else:
             robot.turn(-90)
         move(200)
+    # 출구를 못 찾음 — 팔을 세우고 선 따라가기로
+    lift.run_angle(300, 90)
 
+
+# 선을 따라갈 때는 집게 팔을 세워 둠 — 집게가 벽 · 장애물에 걸리지 않게(구조 구역에서만 내림)
+lift.run_angle(300, 90)
 
 while True:
     cl = left.color()

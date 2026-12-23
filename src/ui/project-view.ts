@@ -22,7 +22,6 @@ import { mediaFromHelper } from '../media/from-helper';
 import { myBlockDialog } from './myblock-dialog';
 import { PARAM_TYPES, addMyBlockParam, makeMyBlock, moveMyBlockParam, planMyBlock, removeMyBlockParam } from '../ev3file/myblock';
 import { paramTypeLabel } from './myblock-dialog';
-import { portPanel } from './port-panel';
 import { saveProject, setParam } from '../ev3file/save';
 import { L } from '../i18n';
 
@@ -209,7 +208,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     if (holder.contains(t) || carry.tile.parentElement?.parentElement?.contains(t)) return;
     endCarry();
   }, true);
-  detailCol.append(detail, portPanel({ toast: (m) => (opts.toast ?? alert)(m) }));
+  detailCol.append(detail);
   root.append(side, stage, detailCol);
 
   let current: ProgramEntry | undefined;

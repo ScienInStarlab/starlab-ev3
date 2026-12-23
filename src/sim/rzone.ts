@@ -1,7 +1,7 @@
 // 레스큐 라인 3단계 — 구조 구역의 벽 · 대피 지점 · 조난자 공 · Pixy2 물체 신호(순수 계산, 시험할 수 있게)
 // 단위 cm · 방향 h 는 drive.ts 와 같음(앞 = (cos h, sin h), + 는 위에서 보아 시계 방향 = 오른쪽)
 import { at, type Box, type Disc, type Pose } from './drive';
-import { BALL_R, doorOf, inTri, inZone, LT, TRI, zoneRect, type LTri, type LZone } from './rline';
+import { doorOf, inZone, LT, TRI, zoneRect, type LTri, type LZone } from './rline';
 
 /** 구역 벽 두께(cm) — 구역 바깥쪽에 붙임 */
 export const ZW = 1.2;
@@ -36,26 +36,13 @@ export function triWall(t: LTri): Disc[] {
   return out;
 }
 
-/** 놓은 공이 들어갈 대피 지점 자리 — 집게 바로 앞에서 12 cm 안쪽까지 살펴 공 전체가 삼각형 안에 드는 첫 점(벽 너머로 떨어뜨림) */
-export function dropSpot(p: Pose, radius: number, z: LZone, taken: { x: number; z: number }[] = []): { x: number; z: number; red: boolean } | null {
-  let first: { x: number; z: number; red: boolean } | null = null;
-  for (let t = 0; t <= 12; t += 0.5) {
-    const q = at(p, { fwd: radius + BALL_R + 0.5 + t, side: 0 });
-    for (const [tri, red] of [[z.green, false], [z.red, true]] as const) {
-      if (!inTri(tri, q.x, q.z, BALL_R + 0.3)) continue;
-      // 먼저 놓인 공과 겹치지 않게 — 안쪽으로 더 굴러감(빈자리가 없으면 처음 자리)
-      if (!taken.some((b) => Math.hypot(b.x - q.x, b.z - q.z) < BALL_R * 2)) return { x: q.x, z: q.z, red };
-      first ??= { x: q.x, z: q.z, red };
-    }
-  }
-  return first;
-}
-
 /** 조난자 공 */
 export interface Ball extends Disc {
   dead: boolean;
   /** 대피 지점에 놓음 — g 초록 · r 빨강 */
   saved?: 'g' | 'r';
+  /** 로봇 위 바구니에 담김 */
+  top?: boolean;
 }
 
 /** Pixy2 물체 신호 — 1 은색(살아 있는 조난자) · 2 검정(죽은 조난자 · 출구 띠) · 3 초록 대피 지점 · 4 빨강 대피 지점 */
@@ -81,7 +68,7 @@ export function zoneBlobs(z: LZone, p: Pose, fwd: number, balls: Ball[], held = 
   const py = (d: number) => clamp(199 - (d - 2) * 3, 0, 199);
   const out: Blob[] = [];
   balls.forEach((b, i) => {
-    if (b.saved || i === held) return;
+    if (b.saved || b.top || i === held) return;
     const { a, d } = rel(b.x, b.z);
     if (d < 2 || d > 150 || Math.abs(a) > FOV / 2) return;
     const w = clamp(((2 * Math.atan(b.r / d)) / FOV) * 255, 1, 255);

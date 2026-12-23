@@ -596,6 +596,26 @@ html.in-project #app { height: 100vh; }
 .stage { position: relative; }
 .layer-seg { margin: 0 12px; }
 .pp-layer { width: auto; height: 26px; padding: 0 6px; font-size: 12px; }
+/* 머리줄의 포트 뷰 — 8칸 한 줄, 머리줄 높이(56px) 그대로 */
+.top { padding-top: 8px; padding-bottom: 8px; min-height: 56px; box-sizing: border-box; }
+.pp-bar { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; border: 0; padding: 0; margin: 0 16px; background: none; }
+.pp-bar .pp-head { flex: none; flex-direction: column; align-items: flex-start; justify-content: center; margin: 0 8px 0 0; font-size: 11px; color: var(--muted); }
+.pp-bar .pp-head > * + * { margin-top: 2px; }
+.pp-bar .pp-layer { height: 20px; font-size: 11px; padding: 0 2px; }
+.pp-bar .pp-grid { display: flex; overflow-x: auto; min-width: 0; }
+.pp-bar .pp-cell { flex: none; width: 66px; height: 40px; padding: 2px 2px 1px; margin-right: 4px; justify-content: flex-end; }
+.pp-bar .pp-cell:nth-child(4) { margin-right: 10px; }
+.pp-bar .pp-no { font-size: 10px; left: 3px; top: 1px; }
+.pp-bar .pp-ic { position: absolute; right: 3px; top: 2px; height: 18px; margin: 0; }
+.pp-bar .pp-ic svg { width: 18px; height: 18px; }
+.pp-bar .pp-v { font-size: 12px; align-self: stretch; text-align: left; padding-left: 2px; }
+.pp-bar .pp-m { font-size: 9px; align-self: stretch; text-align: left; padding-left: 2px; }
+.pp-bar .pp-note { display: none; }
+@media (max-width: 900px) {
+  .top { flex-wrap: wrap; }
+  .pp-bar { order: 3; flex-basis: 100%; margin: 6px 0 0; }
+  .proj { height: calc(100vh - 98px); }
+}
 /* 이름 바꾸기 ✎ */
 .proj-title-row { display: flex; align-items: center; }
 .proj-title-row .proj-title { flex: 1 1 auto; min-width: 0; }

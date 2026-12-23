@@ -34,4 +34,23 @@ describe('가상 매트 로봇', () => {
   it('색 이름', () => {
     expect([colorId([220, 30, 30]), colorId([30, 160, 60]), colorId([30, 80, 220]), colorId([240, 210, 40]), colorId([250, 250, 250]), colorId([10, 10, 10]), colorId(null)]).toEqual([5, 3, 2, 4, 6, 1, 0]);
   });
+  it('바깥 점(집게)이 있으면 반지름 원보다 먼저 벽에 막힘 — 돌 때도', () => {
+    const a: Arena = { w: 200, d: 100, walls: false, boxes: [{ x0: 63, x1: 64, z0: 0, z1: 100 }], color: () => [255, 255, 255] };
+    const jaw: DriveCfg = { ...cfg, pts: [[15, -5, false], [15, 5, false]] };
+    // 원(반지름 8)만이면 50 → 앞으로 가도 막히지 않을 거리, 집게 끝(15)은 벽(63)에 닿음
+    expect(drive({ x: 47.5, z: 50, h: 0 }, cfg, a, 10, 10).bump).toBe(false);
+    expect(drive({ x: 47.5, z: 50, h: 0 }, jaw, a, 10, 10).bump).toBe(true);
+    // 오른쪽 벽 옆에서 제자리 돌기 — 집게 끝이 벽에 닿으면 벽에서 조금 밀려나며 돎(벽 안으로는 안 들어감)
+    const side: Arena = { ...a, boxes: [{ x0: 0, x1: 200, z0: 62, z1: 63 }] };
+    const r = drive({ x: 50, z: 50, h: 0.5 }, jaw, side, 12.3, -12.3);
+    expect(r.bump).toBe(true);
+    const tip = (q: { x: number; z: number; h: number }) => q.z + Math.sin(q.h) * 15 + Math.cos(q.h) * 5;
+    expect(tip(r.pose)).toBeLessThan(61.8);
+    expect(drive({ x: 50, z: 50, h: 0.5 }, cfg, side, 12.3, -12.3).bump).toBe(false);
+  });
+  it('낮은 벽을 넘는 점(over)은 움직이지 않는 원판에 막히지 않음', () => {
+    const a: Arena = { w: 200, d: 100, walls: false, boxes: [], discs: [{ x: 64, z: 50, r: 0.8 }], color: () => [255, 255, 255] };
+    expect(drive({ x: 47.8, z: 50, h: 0 }, { ...cfg, pts: [[15, 0, false]] }, a, 10, 10).bump).toBe(true);
+    expect(drive({ x: 47.8, z: 50, h: 0 }, { ...cfg, pts: [[15, 0, true]] }, a, 10, 10).bump).toBe(false);
+  });
 });
