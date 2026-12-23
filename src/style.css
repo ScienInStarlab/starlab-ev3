@@ -731,6 +731,8 @@ html.in-project #app { height: 100vh; }
 .rw-view canvas.rw-pixy[data-at='tl'] { bottom: auto; top: 8px; }
 .vb-world.rw-big .rw-view canvas.rw-pixy { width: 22%; max-width: 288px; }
 .rw-view canvas.rw-pixy[hidden] { display: none; }
+.vb-pixy { display: block; width: 100%; max-width: 320px; height: auto; border-radius: 8px; border: 2px solid #9333ea; background: #1f2937; }
+.vb-pixy-box[hidden] { display: none; }
 /* ⛶ 크게 보기 — 매트만 화면 가득(설정 줄은 숨김) */
 .rw-tools { display: flex; gap: 6px; align-items: center; }
 .rw-bigonly { display: none; }

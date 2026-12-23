@@ -175,6 +175,13 @@ export class VirtualBrick {
   world: WorldLink | null = null;
   private moved = [0, 0, 0, 0];
   private worldBox = h('div', { class: 'vb-world' });
+  /** Pixy2 카메라 화면(매트가 열려 있고 Pixy 를 달았을 때 매트가 그려 줌) — 가상 브릭 탭에서도 보이게 */
+  pixyMirror = h('canvas', { class: 'vb-pixy', width: '256', height: '200' }) as HTMLCanvasElement;
+  pixyBox = (() => {
+    const b = h('div', { class: 'vb-pixy-box' }, h('h3', { class: 'vb-h' }, L('📷 Pixy2 카메라 화면', '📷 Pixy2 camera view')), this.pixyMirror);
+    b.hidden = true;
+    return b;
+  })();
   /** 멈춘 뒤 브릭 화면을 덮는 안내 — 그대로 두면 버튼이 안 먹는 것처럼 보임 */
   private ended = h('div', { class: 'vb-ended', hidden: true },
     h('b', {}, L('프로그램을 멈췄어요', 'Program stopped')),
@@ -764,6 +771,7 @@ export class VirtualBrick {
     const brickPane = h('div', { class: 'vb-pane' },
       body,
       motorRow,
+      this.pixyBox,
       h('h3', { class: 'vb-h' }, L('센서 (값을 바꿔 보세요)', 'Sensors (try changing the values)')),
       sensorRows,
     );
@@ -826,6 +834,7 @@ export class VirtualBrick {
         m.mountWorld(this.worldBox, this, () => {
           worldOpen = false;
           this.world = null;
+          this.pixyBox.hidden = true;
           this.worldBox.textContent = '';
           this.worldButton();
           this.setTab('brick');
