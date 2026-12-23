@@ -1,12 +1,16 @@
 # mat: rline
-# RoboCupJunior Rescue Line (stages 1 and 2): follow the line with a Pixy2 camera. Click '🤖 Run on the mat' above
+# RoboCupJunior Rescue Line (stages 1 to 3): follow the line with a Pixy2 camera. Click '🤖 Run on the mat' above
 # The Pixy2 line tracking mode finds the line on the floor ahead and reports a 'vector'. Turning so the vector's
 # head (x) stays in the middle (64) follows curves, corners and gaps. Two color sensors underneath see the green
 # markers before an intersection, the crossing line and the red strip on the goal tile.
 # At the crossing line just after a green marker it turns that way; green on both sides is a dead end: turn around.
 # When the ultrasonic sensor in front sees an obstacle within 6 cm, it steps right, goes round it and comes back to the line.
 # Ramps, the seesaw, speed bumps and debris need nothing more than good line following.
-# Ports: motors B and C drive the wheels, sensor 1 Pixy2 (LEGO firmware, line tracking), 2 left color, 3 right color, 4 ultrasonic (front)
+# Stage 3: the silver strip at the entrance (brighter than the white floor) marks the evacuation zone. Using Pixy2 colour
+# signatures it finds each ball, grabs it with the gripper, puts the two live victims (silver, signature 1) in the green
+# evacuation point (signature 3) and the dead victim (black, signature 2) in the red one (signature 4), then leaves over
+# the black exit strip (signature 2, flat and wide) and follows the line again.
+# Ports: motors B and C drive the wheels, A the gripper, sensor 1 Pixy2 (LEGO firmware, line tracking and signatures), 2 left color, 3 right color, 4 ultrasonic (front)
 from pybricks.hubs import EV3Brick
 from pybricks.ev3devices import Motor, ColorSensor, UltrasonicSensor
 from pybricks.iodevices import Pixy2
@@ -16,6 +20,7 @@ from pybricks.tools import wait
 
 ev3 = EV3Brick()
 robot = DriveBase(Motor(Port.B), Motor(Port.C), wheel_diameter=56, axle_track=120)
+grip = Motor(Port.A)
 pixy = Pixy2(Port.S1)
 left = ColorSensor(Port.S2)
 right = ColorSensor(Port.S3)
@@ -29,6 +34,94 @@ green_l = -1000
 green_r = -1000
 crossed = -1000 # where it last crossed a line
 last_x = 64     # the last vector head x seen
+SILVER = 80     # reflection of the silver strip (the white floor is about 65)
+
+
+def shape_ok(sig, w, h, wide):
+    # Signature 2 (black) is both the ball and the exit strip: the ball is round (w ≈ h), the strip flat and wide
+    if sig == 2:
+        return (w > h * 2) == wide
+    return True
+
+
+def find(sig, wide):
+    # Turn on the spot 15° at a time; when it is seen, face it. False after more than a full turn
+    for i in range(26):
+        count, x, y, w, h = pixy.signature(sig)
+        if count > 0 and shape_ok(sig, w, h, wide):
+            robot.turn((x - 128) * 60 / 255)
+            return True
+        robot.turn(15)
+    return False
+
+
+def fetch(sig):
+    # Find a ball, drive up to it and grab it; if none is seen, move and look again
+    for tries in range(5):
+        if find(sig, False):
+            for i in range(400):
+                count, x, y, w, h = pixy.signature(sig)
+                if count == 0 or not shape_ok(sig, w, h, False):
+                    break
+                if y >= 188:
+                    # The ball is between the jaws: closing grabs it
+                    robot.stop()
+                    grip.run_angle(300, 90)
+                    return True
+                robot.drive(80, (x - 128) * 0.8)
+                wait(20)
+            robot.stop()
+        else:
+            robot.straight(250)
+    return False
+
+
+def deliver(sig):
+    # Drive to the evacuation point's wall and open the gripper to drop the ball over it
+    for tries in range(5):
+        if find(sig, False):
+            for i in range(600):
+                if eyes.distance() < 40:
+                    break
+                count, x, y, w, h = pixy.signature(sig)
+                turn = 0
+                if count > 0:
+                    turn = (x - 128) * 0.6
+                robot.drive(90, turn)
+                wait(20)
+            robot.stop()
+            grip.run_angle(300, -90)
+            robot.straight(-120)
+            return True
+        robot.straight(200)
+    grip.run_angle(300, -90)
+    return False
+
+
+def rescue():
+    # Evacuation zone: go in a little, two live victims → green, the dead victim → red, then the exit
+    robot.straight(220)
+    for n in range(2):
+        if fetch(1):
+            deliver(3)
+    if fetch(2):
+        deliver(4)
+    for tries in range(5):
+        if find(2, True):
+            # Towards the exit strip until a color sensor sees black
+            for i in range(800):
+                if left.reflection() < DARK or right.reflection() < DARK:
+                    break
+                count, x, y, w, h = pixy.signature(2)
+                turn = 0
+                if count > 0 and shape_ok(2, w, h, True):
+                    turn = (x - 128) * 0.6
+                robot.drive(100, turn)
+                wait(20)
+            robot.stop()
+            return
+        robot.straight(250)
+
 
 while True:
     cl = left.color()
@@ -63,6 +156,12 @@ while True:
         continue
     if bl and br:
         crossed = d
+    if left.reflection() > SILVER or right.reflection() > SILVER:
+        # Stage 3: the silver strip at the entrance
+        rescue()
+        crossed = robot.distance()
+        last_x = 64
+        continue
     if eyes.distance() < 60:
         # Obstacle: step right, drive past it, turn left to find the line, then face the original way
         robot.stop()

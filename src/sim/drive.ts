@@ -14,6 +14,8 @@ export interface Arena {
   discs?: Disc[];
   /** 매트 색 (x, z) → [r, g, b] 0 ~ 255, 매트 밖이면 null */
   color(x: number, z: number): [number, number, number] | null;
+  /** 반짝이는 곳(은색 띠)의 반사광 — 없으면 undefined */
+  shine?(x: number, z: number): number | undefined;
 }
 export interface DriveCfg {
   /** 바퀴 지름 · 바퀴 사이(cm) */
@@ -167,6 +169,8 @@ export function sense(a: Arena, kind: Kind, m: Mount, pr: Probe, mode: number, k
   switch (kind) {
     case 'color': {
       const c = a.color(p.x, p.z);
+      const sh = a.shine?.(p.x, p.z);
+      if (sh !== undefined && (mode === 0 || mode === 2)) return mode === 2 ? 6 : sh;
       if (mode === 2) return colorId(c);
       if (mode === 4) return c ? c[k] ?? 0 : 0;
       if (mode === 1) return 8;
