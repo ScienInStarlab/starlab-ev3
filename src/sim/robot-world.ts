@@ -892,7 +892,10 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   const setMat = (k: MatKind) => {
     S.mat = k;
     const w0 = MAT_W, d0 = MAT_D;
+    const old = tex.image as HTMLCanvasElement;
     matCanvas = drawMat(k);
+    // WebGL2 텍스처는 처음 올린 크기로 굳음 — 크기가 바뀌면(6 × 4 → 8 × 5 경기장 등) 버리고 새로 올려야 그림이 바뀜
+    if (old.width !== matCanvas.width || old.height !== matCanvas.height) tex.dispose();
     tex.image = matCanvas;
     tex.needsUpdate = true;
     arena.color = sampler(matCanvas);
