@@ -48,6 +48,20 @@ describe('가상 매트 로봇', () => {
     expect(tip(r.pose)).toBeLessThan(61.8);
     expect(drive({ x: 50, z: 50, h: 0.5 }, cfg, side, 12.3, -12.3).bump).toBe(false);
   });
+  it('곧게 가다 기둥 끝에 모서리가 걸리면 미끄러져 빠져나감 · 벽을 정면으로 박으면 그대로', () => {
+    // 문틀 기둥(x 30 ~ , z 28.8 ~ 30) 끝 바로 위에 뒤 모서리(뒤 5.5 · 왼쪽 7.4)가 있고 비스듬히(239°) 앞으로 — 예전엔 그 자리에 갇힘
+    const post: Arena = { w: 240, d: 150, walls: false, boxes: [{ x0: 30, z0: 28.8, x1: 121.2, z1: 30 }], color: () => [255, 255, 255] };
+    const pc: DriveCfg = { ...cfg, pts: [[-5.503182033624086, 7.372583562237693, false], [-5.503182033624086, -7.372583562237693, false], [6, 7, false], [6, -7, false]] };
+    const q0 = { x: 20.721597862207368, z: 29.32483277018404, h: 23.016001571073577 };
+    let q = q0;
+    for (let i = 0; i < 40; i++) q = drive(q, pc, post, 1, 1).pose;
+    expect(Math.hypot(q.x - q0.x, q.z - q0.z)).toBeGreaterThan(1.5);
+    // 정면으로 벽에 붙으면 옆으로 미끄러져 가지 않음
+    const wall: Arena = { ...post, boxes: [{ x0: 60, z0: 0, x1: 61, z1: 150 }] };
+    let w = { x: 53.6, z: 75, h: 0 };
+    for (let i = 0; i < 40; i++) w = drive(w, pc, wall, 1, 1).pose;
+    expect(Math.abs(w.z - 75)).toBeLessThan(0.3);
+  });
   it('낮은 벽을 넘는 점(over)은 움직이지 않는 원판에 막히지 않음', () => {
     const a: Arena = { w: 200, d: 100, walls: false, boxes: [], discs: [{ x: 64, z: 50, r: 0.8 }], color: () => [255, 255, 255] };
     expect(drive({ x: 47.8, z: 50, h: 0 }, { ...cfg, pts: [[15, 0, false]] }, a, 10, 10).bump).toBe(true);

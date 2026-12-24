@@ -139,7 +139,9 @@ function branch(R: Run[][], yb: number, cur: Run, turn: number, tail: { x: numbe
         yy--;
       }
       // 곧장 갈래는 위로 뻗어야 함 — 옆으로 많이 휘면(기울어 들어와 띠의 짧은 가지를 탄 것) 곧장 갈래가 아님
-      if (Math.abs(mid(c) - mid(r)) <= 0.8 * (y - yy) + w) upHead = { x: mid(c), y: yy };
+      // 짧은 조각(비스듬히 본 ㄱ자 모서리가 띠 위로 조금 튀어나온 것)은 곧장 갈래가 아님 — 1 cm(6 줄) 넘게 뻗거나 그림 맨 위까지
+      const long = y - yy + 1 >= 6 || yy === 0;
+      if (long && Math.abs(mid(c) - mid(r)) <= 0.8 * (y - yy) + w) upHead = { x: mid(c), y: yy };
       break;
     }
   }
