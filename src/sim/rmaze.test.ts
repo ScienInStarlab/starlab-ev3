@@ -105,6 +105,27 @@ describe('레스큐 메이즈 경기장', () => {
     expect(g.victimScore).toBe(30);
   });
 
+  it('깜빡임이 끝나자마자 제자리에서 돌아도 찾음 · 켜 있는 동안 돌면 −5', () => {
+    const vic = { c: 1, r: 4, side: 'N' as const, x: 45, z: 120.5, nx: 0, nz: 1, kind: 'cog' as const, state: 0, rings: [0, 0, 0, 0, 0], floating: true, rot: 0 };
+    for (const late of [true, false]) {
+      const m = open();
+      m.victims = [{ ...vic }];
+      const g = new RMazeMatch(m);
+      go(g, mid(0, 4), mid(1, 4));
+      const [x, z] = mid(1, 4);
+      stay(g, x, z, 300);
+      for (let i = 0; i < 5; i++) {
+        stay(g, x, z, 500, 'red', !late && i === 3 ? 0.5 : 0);
+        stay(g, x, z, 500, '');
+      }
+      // 끝난 뒤 0.15초 동안 90° 돎(키트가 필요 없는 피해자 — 예제가 곧바로 돎)
+      for (let t = 0; t < 150; t += 16) g.update(16, x, z, (Math.PI / 2) * (t / 150), 8, '', L);
+      stay(g, x, z, 600, '', Math.PI / 2);
+      expect(g.misids).toBe(late ? 0 : 1);
+      expect(g.found.size).toBe(late ? 1 : 0);
+    }
+  });
+
   it('피해자가 없는 곳에서 깜빡이면 −5', () => {
     const g = new RMazeMatch(open());
     const [x, z] = mid(0, 4);

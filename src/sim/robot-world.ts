@@ -1862,7 +1862,10 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     for (const p of omvPorts) if (!cams.includes(p)) vb.omvFrame(p, null);
     omvPorts = cams;
     omvCv.hidden = !cams.length;
-    if (!cams.length || omvTick++ % 3) return;
+    // 3D 장면을 한 번 더 그려 읽어 와서 무거움 — 0.15초에 한 번만
+    const now = performance.now();
+    if (!cams.length || now - omvTick < 150) return;
+    omvTick = now;
     const W = 256 * cams.length, H = 192;
     if (omvCv.width !== W) omvCv.width = W;
     omvCv.classList.toggle('two', cams.length > 1);
@@ -1901,17 +1904,23 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       const s = victimSeen(port);
       const v = seenVic.get(port);
       if (s[0] && v) {
-        const q = new THREE.Vector3(v.x, VIC_Y, v.z).project(omvCam);
-        const px = ((q.x + 1) / 2) * OW, py = ((1 - q.y) / 2) * OH;
-        const d = Math.hypot(v.x - c.x, v.z - c.z);
-        const half = Math.max(6, (2.6 / Math.max(3, d)) * OW * 0.7);
+        // 벽에 붙은 그림(지름 4 · 5 cm)의 네 모서리를 카메라 그림에 옮겨 네모 — 가까워 그림 밖으로 나가면 그림 안으로 잘라 늘 네 변이 보이게
+        const hs = (v.kind === 'cog' ? 5 : 4) / 2 + 0.4, tx = -v.nz, tz = v.nx;
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          const q = new THREE.Vector3(v.x + tx * hs * a, VIC_Y + hs * b, v.z + tz * hs * a).project(omvCam);
+          const qx = ((q.x + 1) / 2) * OW, qy = ((1 - q.y) / 2) * OH;
+          x0 = Math.min(x0, qx); x1 = Math.max(x1, qx); y0 = Math.min(y0, qy); y1 = Math.max(y1, qy);
+        }
+        x0 = Math.max(1, x0); y0 = Math.max(14, y0); x1 = Math.min(OW - 1, x1); y1 = Math.min(OH - 1, y1); // 위 14 = 창 제목 띠 아래
+        const px = (x0 + x1) / 2, py = (y0 + y1) / 2, half = (y1 - y0) / 2;
         ig.strokeStyle = '#facc15';
         ig.lineWidth = 2;
-        ig.strokeRect(px - half, py - half, half * 2, half * 2);
+        ig.strokeRect(x0, y0, x1 - x0, y1 - y0);
         const name = (s[1] === 2 ? L('동심원', 'rings') : L('스마일', 'smiley')) + ' · ' + [L('다치지 않음', 'unharmed'), L('안정', 'stable'), L('다침', 'harmed')][s[2]];
         ig.font = 'bold 10px system-ui, sans-serif';
         const tw = ig.measureText(name).width + 6;
-        const lx = Math.max(0, Math.min(OW - tw, px - tw / 2)), ly = Math.max(0, py - half - 14);
+        const lx = Math.max(0, Math.min(OW - tw, px - tw / 2)), ly = py - half >= 16 ? py - half - 14 : Math.min(OH - 13, py + half + 2);
         ig.fillStyle = 'rgba(17,24,39,0.8)';
         ig.fillRect(lx, ly, tw, 13);
         ig.fillStyle = '#facc15';

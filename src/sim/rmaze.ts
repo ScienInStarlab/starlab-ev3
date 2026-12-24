@@ -725,7 +725,8 @@ export class RMazeMatch {
       this.steadyT = 0;
     }
     if (this.toggles > 0) {
-      const b = this.sinceToggle <= 550 ? this.blinkAt : null;
+      // 불이 켜 있는 동안과 켜고 끄는 순간에만 봄 — 마지막으로 끈 뒤(깜빡임이 끝남) 바로 움직이는 것은 괜찮음
+      const b = on || this.sinceToggle === 0 ? this.blinkAt : null;
       if (b) this.blinkEnd = { x, z };
       if (b) this.blinkDrift = Math.max(this.blinkDrift, Math.hypot(x - b.x, z - b.z));
       // 각은 한 바퀴(2π)씩 건너뛸 수 있어 차이를 −π ~ π 로
