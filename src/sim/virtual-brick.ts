@@ -595,6 +595,15 @@ export class VirtualBrick {
     this.pixyLive = !!src;
     for (const f of [...this.pixyCams]) f(src);
   }
+  /** OpenMV 칸들 — 매트(레스큐 메이즈)에서 그 포트 카메라가 보는 그림(null 이면 손 조작으로) */
+  private omvCams = new Set<{ s: Sensor; f: (src: HTMLCanvasElement | null) => void }>();
+  private omvLive = new Set<number>();
+  omvFrame(port: number, src: HTMLCanvasElement | null): void {
+    if (!src && !this.omvLive.has(port)) return;
+    if (src) this.omvLive.add(port);
+    else this.omvLive.delete(port);
+    for (const c of [...this.omvCams]) if (this.sensors.indexOf(c.s) === port) c.f(src);
+  }
 
   // ── 화면 ─────────────────────────────
 
@@ -950,8 +959,28 @@ export class VirtualBrick {
     draw();
     void redraw;
     const ctlRow = h('span', { class: 'vb-ctl' }, ...parts);
-    const live = h('span', { class: 'vb-val muted' }, L('매트의 Pixy2 카메라 화면이에요 — 프로그램이 이 값을 받아요', "The Pixy2 camera on the mat — the program reads these values"));
+    const live = h('span', { class: 'vb-val muted' }, pixy ? L('매트의 Pixy2 카메라 화면이에요 — 프로그램이 이 값을 받아요', 'The Pixy2 camera on the mat — the program reads these values') : L('매트의 OpenMV 카메라 화면이에요 — 프로그램이 이 값을 받아요', 'The OpenMV camera on the mat — the program reads these values'));
     live.hidden = true;
+    if (!pixy) {
+      const o = {
+        s,
+        f: (src: HTMLCanvasElement | null) => {
+          if (!cv.isConnected) {
+            this.omvCams.delete(o);
+            return;
+          }
+          ctlRow.hidden = !!src;
+          live.hidden = !src;
+          if (!src) return draw();
+          cv.getContext('2d')!.drawImage(src, 0, 0, cv.width, cv.height);
+        },
+      };
+      this.omvCams.add(o);
+      if (this.omvLive.has(this.sensors.indexOf(s))) {
+        ctlRow.hidden = true;
+        live.hidden = false;
+      }
+    }
     if (pixy) {
       const f = (src: HTMLCanvasElement | null) => {
         // 센서 줄을 다시 그리면 예전 칸은 버림
