@@ -119,6 +119,19 @@ export function drive(p: Pose, c: DriveCfg, a: Arena, dL: number, dR: number): {
           cands.push(...go);
         }
       }
+      const trail = ci >= 0 && hn.every((h, i) => !h || hp[i] || pts[i]![0] * s < 0);
+      if (Math.abs(dh) < 1e-9 && Math.abs(s) > 1e-9 && trail) {
+        // 곧게 가다 뒤따라오는 쪽(앞으로 갈 때 뒤쪽 점)만 새로 닿음: 제자리(돌기만 = 그대로)가 늘 '닿지 않는 자리'라
+        // 미끄러지지 못하고 갇힘(문틀 끝에 뒤 모서리가 걸린 채 앞으로 못 감) → 가려던 쪽에서 ±67.5° 안으로 같은 거리만큼 비껴 가 봄.
+        // 앞쪽이 닿으면(벽 · 물체에 박음) 예전처럼 멈춤
+        const dir = Math.atan2(n.z - p.z, n.x - p.x), len = Math.abs(s);
+        for (const off of [22.5, -22.5, 45, -45, 67.5, -67.5]) {
+          const t = dir + (off * Math.PI) / 180;
+          cands.push({ x: p.x + Math.cos(t) * len, z: p.z + Math.sin(t) * len, h: p.h });
+        }
+        const q = cands.find(free);
+        return { pose: q ? { ...q } : { ...p }, bump: true };
+      }
       cands.push({ x: p.x, z: p.z, h: n.h });
       for (const push of [0.3, 0.6])
         for (let k = 0; k < 8; k++) {
