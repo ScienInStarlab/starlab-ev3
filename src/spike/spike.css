@@ -90,3 +90,15 @@ select.sp-vin { border: 1px solid var(--line); border-radius: 5px; background: #
 .sp-vtl { display: inline-flex; align-items: center; margin-right: 10px; }
 .sp-vtilt { width: 90px; }
 .sp-ports[hidden] { display: none; }
+
+/* 매트 — 코드 오른쪽, 끌어서 넓이 조절 */
+.sp-work { display: flex; align-items: stretch; min-width: 0; }
+.sp-edit { flex: 1; min-width: 0; }
+.sp-world { position: relative; width: 50%; flex: none; min-width: 0; margin-left: 10px; padding-left: 6px; border-left: 1px solid var(--line); }
+.sp-world[hidden] { display: none; }
+.sp-world > .vb-world { margin-top: 0; }
+@media (max-width: 900px) {
+  .sp-work { flex-direction: column; }
+  .sp-world { width: auto !important; margin: 8px 0 0; padding: 0; border: 0; }
+  .sp-world .side-drag { display: none; }
+}

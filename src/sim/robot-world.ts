@@ -7,7 +7,27 @@ import { LDrawLoader } from 'three/examples/jsm/loaders/LDrawLoader.js';
 import { LDrawConditionalLineMaterial } from 'three/examples/jsm/materials/LDrawConditionalLineMaterial.js';
 import { h } from '../ui/dom';
 import { L } from '../i18n';
-import { takeWorldMat, type SensorKind, type VirtualBrick, type WorldLink } from './virtual-brick';
+import { takeWorldMat, type SensorKind, type WorldLink } from './virtual-brick';
+
+/** 매트가 쓰는 '브릭' — EV3 가상 브릭이나 스파이크 가상 허브 */
+export interface WorldHost {
+  readonly isRunning: boolean;
+  world: WorldLink | null;
+  start(): void;
+  stop(): void;
+  sensorKinds(): SensorKind[];
+  pixyFrame(src: HTMLCanvasElement | null): void;
+  omvFrame(port: number, src: HTMLCanvasElement | null): void;
+  screenText(): string;
+  ledColor(): string;
+  /** 바퀴 모터로 고를 수 있는 포트 수 (EV3 4 · 스파이크 6) */
+  motorPorts?: number;
+  /** 왼쪽 바퀴 모터가 거울처럼 달림 — 앞으로 갈 때 − 로 돎 (스파이크 짝 모터) */
+  mirrorLeft?: boolean;
+  /** 바퀴 포트를 따로 기억할 이름과 처음 값 (없으면 'ev3' · B · C) */
+  hostKey?: string;
+  defaultWheels?: [number, number];
+}
 import { modelText, flattenParts } from './io-file';
 import { drive, sense, at, reflect, type Arena, type Box, type Disc, type DriveCfg, type Kind, type Mount, type Pose } from './drive';
 import { COURSES, KINDS, rbCourse, OBSTACLES, TILE, CAN_R, CAN_H, MATCH_MS, drawCourse, things, heightAt, victimSpots, courseOrder, endsOf, toTile, RescueMatch, tileIndexAt, type Foul, type Course, type Place, type Things, type TileKind, type Obstacle, type Side } from './rescue';
@@ -42,6 +62,8 @@ interface Saved {
   rough: 'none' | 'square' | 'mixed';
   /** 레스큐 라인 단계 — 1 선 · 교차로, 2 + 장애물 · 경사로 · 시소 · 과속방지턱(없으면 2) */
   lstage?: number;
+  /** 바퀴 모터 포트 — 브릭 종류마다 따로 (ev3 · spike) */
+  wheels?: Record<string, [number, number]>;
 }
 const START: Record<MatKind, Pose> = {
   line: { x: 70, z: 100, h: 0 },
@@ -417,8 +439,16 @@ function topSprite(obj: THREE.Object3D): { c: HTMLCanvasElement; x0: number; z0:
 }
 
 // ── 화면 ─────────────────────────────
-export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void): void {
+export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): void {
   const S = st.saved;
+  // 바퀴 포트는 브릭 종류마다 따로 기억 (EV3 B · C, 스파이크 A · B)
+  const hk = vb.hostKey ?? 'ev3';
+  const wh = (S.wheels ??= {});
+  if (!wh.ev3 && hk !== 'ev3') wh.ev3 = [S.cfg.left, S.cfg.right];
+  const myW = wh[hk] ?? (hk === 'ev3' ? [S.cfg.left, S.cfg.right] : vb.defaultWheels ?? [0, 1]);
+  S.cfg.left = myW[0];
+  S.cfg.right = myW[1];
+  const keepWheels = () => (wh[hk] = [S.cfg.left, S.cfg.right]);
   // 프로그램이 매트를 골랐으면(샘플 맨 위 주석) 그 매트 · 처음 자리로
   const want = takeWorldMat();
   if (want && want in START && want !== 'custom') {
@@ -1489,7 +1519,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
     },
     step(dt, moved) {
       const before = pose.h;
-      const r = drive(pose, rline() ? { ...S.cfg, pts: footprint() } : S.cfg, arena, moved[S.cfg.left] ?? 0, moved[S.cfg.right] ?? 0);
+      const r = drive(pose, rline() ? { ...S.cfg, pts: footprint() } : S.cfg, arena, (moved[S.cfg.left] ?? 0) * (vb.mirrorLeft ? -1 : 1), moved[S.cfg.right] ?? 0);
       if ((rescue() || maze() || rline() || rmaze()) && rough.length) {
         // 요철을 넘는 바퀴는 0.6 cm 덜 감 — 한쪽 바퀴만 넘으면(비스듬한 요철) 로봇이 그쪽으로 살짝 틀어짐
         const half = S.cfg.track / 2;
@@ -2530,7 +2560,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   rmBoard.hidden = !rmaze();
   lBoard.hidden = !rline();
 
-  const ports = (['A', 'B', 'C', 'D'] as const).map((p, i): [string, string] => [String(i), p]);
+  const ports = 'ABCDEF'.slice(0, vb.motorPorts ?? 4).split('').map((p, i): [string, string] => [String(i), p]);
   const trackIn = num(L('바퀴 사이 (cm)', 'Wheel spacing (cm)'), S.cfg.track, (v) => (S.cfg.track = v));
 
   // ⛶ 크게 보기 — 브라우저 전체 화면(안 되면 창 가득), 다시 누르거나 Esc 로 돌아옴
@@ -2600,11 +2630,13 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       h('span', { class: 'rw-lab' }, L('바퀴 모터 왼쪽', 'Wheel motors: left')),
       sel(L('왼쪽 바퀴 모터', 'Left wheel motor'), ports, String(S.cfg.left), (v) => {
         S.cfg.left = +v;
+        keepWheels();
         save();
       }),
       h('span', { class: 'rw-lab' }, L('오른쪽', 'right')),
       sel(L('오른쪽 바퀴 모터', 'Right wheel motor'), ports, String(S.cfg.right), (v) => {
         S.cfg.right = +v;
+        keepWheels();
         save();
       }),
       h('span', { class: 'rw-lab' }, L('바퀴 지름', 'Wheel diameter')),
