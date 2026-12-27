@@ -1,6 +1,7 @@
 // 스파이크 프라임 화면 — 허브 두 대를 나란히, 하나씩 USB 또는 블루투스로 연결해 따로 실행
 import { indentWithTab } from '@codemirror/commands';
-import { python } from '@codemirror/lang-python';
+import { python, pythonLanguage } from '@codemirror/lang-python';
+import { spikeComplete } from './pyapi';
 import { indentUnit } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
@@ -68,7 +69,7 @@ async function saveBlob(blob: Blob, file: string, desc: string, ext: string): Pr
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
-function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, startMode?: SpikeMode): HTMLElement {
+function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, startMode?: SpikeMode, onRemove?: () => void): HTMLElement {
   const key = `spike.code.${no}`;
   const modeKey = `spike.mode.${no}`;
   const wbKey = `spike.words.${no}`;
@@ -99,7 +100,7 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     parent: host,
     state: EditorState.create({
       doc: code,
-      extensions: [basicSetup, python(), indentUnit.of('    '), keymap.of([indentWithTab]), EditorView.updateListener.of((u) => { if (u.docChanged) keep(); })],
+      extensions: [basicSetup, python(), pythonLanguage.data.of({ autocomplete: spikeComplete }), indentUnit.of('    '), keymap.of([indentWithTab]), EditorView.updateListener.of((u) => { if (u.docChanged) keep(); })],
     }),
   });
   // ---- 워드 블록 ----
@@ -287,7 +288,8 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
   refresh();
 
   panel = h('section', { class: 'sp-hub' },
-    h('header', { class: 'sp-head' }, h('h2', {}, `${L('허브', 'Hub')} ${no}`), status),
+    h('header', { class: 'sp-head' }, h('h2', {}, `${L('허브', 'Hub')} ${no}`), status,
+      onRemove ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost sp-hub-x', title: L('이 허브 칸 닫기 (연결도 끊음)', 'Close this hub (disconnects too)'), onclick: async () => { await hub.disconnect().catch(() => {}); onRemove(); } }, L('✕ 닫기', '✕ Close')) : null),
     h('div', { class: 'sp-row' }, usbBtn, bleBtn, offBtn),
     h('div', { class: 'sp-live' }, matrix, h('div', { class: 'sp-live-r' }, imu, ports)),
     h('div', { class: 'sp-row' }, modeBtns, nameIn, openBtn, saveSpike, savePy, pyBtn, fileIn),
@@ -304,6 +306,26 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
 
 export function spikeView(o: { toast(m: string): void; onBack(): void; file?: SpikeOpen; mode?: SpikeMode }): HTMLElement {
   const sup = spikeSupport();
+  // 처음엔 허브 하나 — '허브 추가'를 누르면 두 번째 칸이 나옴 (두 대 따로 연결 · 실행)
+  const hubs = h('div', { class: 'sp-hubs' }, hubPanel(1, o.toast, o.file, o.mode));
+  let two: HTMLElement | null = null;
+  const addBtn = h('button', { type: 'button', class: 'sp-add' }, L('＋ 허브 추가 (두 대 따로 연결)', '＋ Add a hub (connect two separately)')) as HTMLButtonElement;
+  const add = () => {
+    addBtn.remove();
+    two = hubPanel(2, o.toast, undefined, o.mode, () => {
+      two?.remove();
+      two = null;
+      try { localStorage.removeItem('spike.two'); } catch { /* 저장소 없음 */ }
+      hubs.append(addBtn);
+    });
+    hubs.append(two);
+    try { localStorage.setItem('spike.two', '1'); } catch { /* 저장소 없음 */ }
+  };
+  addBtn.addEventListener('click', add);
+  let wasTwo = false;
+  try { wasTwo = localStorage.getItem('spike.two') === '1'; } catch { /* 저장소 없음 */ }
+  if (wasTwo) add();
+  else hubs.append(addBtn);
   return h('section', { class: 'spike' },
     h('div', { class: 'sp-top' },
       h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: o.onBack }, L('← 처음으로', '← Home')),
@@ -314,7 +336,7 @@ export function spikeView(o: { toast(m: string): void; onBack(): void; file?: Sp
       'Uses the official SPIKE App 3 firmware as is — no firmware change. Python uses the same syntax as the LEGO SPIKE app (hub, motor, runloop…) and runs on the hub itself. You can connect two hubs at once, by USB or Bluetooth in any mix. For Bluetooth, press the hub\'s Bluetooth button so it blinks. Disconnect the LEGO SPIKE app from the hub first.',
     )),
     !sup.secure ? h('p', { class: 'sp-warn' }, L('https 주소로 열어야 연결할 수 있어요.', 'Open this page over https to connect.')) : null,
-    h('div', { class: 'sp-hubs' }, hubPanel(1, o.toast, o.file, o.mode), hubPanel(2, o.toast, undefined, o.mode)),
+    hubs,
     h('p', { class: 'sp-note sp-small' }, L(
       'LEGO, SPIKE 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요. 통신은 LEGO 가 공개한 SPIKE Prime 프로토콜 문서를 따라요.',
       'LEGO and SPIKE are trademarks of the LEGO Group, and this app is not affiliated with the LEGO Group. Communication follows LEGO\'s published SPIKE Prime protocol documentation.',

@@ -34,3 +34,10 @@
 @media (max-width: 640px) { .sp-ports { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .sp-hub.sp-wide { flex-basis: 100%; max-width: none; }
+html.in-spike:not(.ev3-on) .pp-bar { display: none; }
+.sp-add { flex: 1 1 520px; margin: 8px; min-height: 120px; border: 2px dashed var(--line); border-radius: 12px; background: transparent; color: inherit; font-weight: 700; font-size: 15px; cursor: pointer; }
+.sp-add:hover { border-color: #2B8CEE; color: #2B8CEE; }
+.sp-hub-x { margin-left: auto; }
+.sp-mode { display: inline-flex; border: 1px solid var(--line, #d8dde6); border-radius: 8px; overflow: hidden; }
+.sp-mode button { border: 0; background: transparent; padding: 6px 12px; font-weight: 600; cursor: pointer; color: inherit; }
+.sp-mode button.on { background: #2B8CEE; color: #fff; }
