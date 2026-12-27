@@ -106,7 +106,7 @@ function startTick() {
   if (tick) return;
   tick = self.setInterval(() => {
     post({ t: 'dev', st: hub.state(), light: hub.light, kinds: hub.kinds });
-  }, 60) as unknown as number;
+  }, 40) as unknown as number;
 }
 
 async function run(code: string) {

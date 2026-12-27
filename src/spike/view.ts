@@ -9,11 +9,12 @@ import { basicSetup } from 'codemirror';
 import { L } from '../i18n';
 import { readLlsp3, writeLlsp3, writeWordLlsp3, type Sb3Project } from './llsp3';
 import type { WordEditor } from './wb/editor';
-import { h, put } from '../ui/dom';
+import { h, put, sideResizer } from '../ui/dom';
 import { SpikeHub, spikeSupport } from './hub';
 import type { DeviceState, PortState } from './protocol';
 import type { VirtualHub } from './sim/vhub';
 import type { VirtualPanel } from './sim/panel';
+import type { SpikeWorldHost } from './sim/world-host';
 import './spike.css';
 
 const SAMPLE = `from hub import light_matrix, sound
@@ -240,8 +241,10 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
         if (hub.connected) return;
         drawDevices(st, true);
         vp?.update(st, lt, kinds);
+        wh?.tick(st);
       },
       onProgram: (stopped) => {
+        if (!stopped) wh?.started();
         log(stopped ? L('■ 가상 허브 — 프로그램 끝\n', '■ Virtual hub — program ended\n') : L('▶ 가상 허브에서 실행\n', '▶ Running on the virtual hub\n'));
         refresh();
       },
@@ -255,6 +258,33 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     v.wake();
     refresh();
     return v;
+  }
+
+  // ---- 매트 — 가상 허브의 로봇을 EV3 와 같은 3D 매트 위에서 ----
+  let wh: SpikeWorldHost | null = null;
+  const worldBox = h('div', { class: 'vb-world' });
+  const worldCol = h('aside', { class: 'sp-world', hidden: true }, worldBox);
+  worldCol.prepend(sideResizer(worldCol, `spike.worldW.${no}`, 320));
+  const runVirtual = async () => {
+    const v = await virtual();
+    if (v.running) v.stop();
+    v.run(getCode());
+  };
+  async function openMat(): Promise<void> {
+    const v = await virtual();
+    if (!wh) {
+      const [{ SpikeWorldHost: WH }, m] = await Promise.all([import('./sim/world-host'), import('../sim/robot-world')]);
+      wh = new WH(v, () => void runVirtual());
+      worldCol.hidden = false;
+      m.mountWorld(worldBox, wh, () => {
+        worldBox.textContent = '';
+        worldCol.hidden = true;
+        wh = null;
+        window.dispatchEvent(new Event('rw-close'));
+        window.dispatchEvent(new Event('resize'));
+      });
+      window.dispatchEvent(new Event('rw-open'));
+    }
   }
 
   function drawDevices(st: DeviceState, virt = false) {
@@ -299,13 +329,13 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     await hub.upload(getCode(), n);
   };
   upBtn.addEventListener('click', () => busy(upBtn, async () => { await upload(); log(L('✓ 올림\n', '✓ Uploaded\n')); }));
+  const matBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('가상 허브의 로봇을 3D 매트 위에서 돌려요 — 짝 모터 A · B 가 바퀴, 컬러 · 거리 센서는 매트를 읽어요', 'Run the virtual hub robot on the 3D mat — paired motors A and B are the wheels; color and distance sensors read the mat') }, L('🤖 매트', '🤖 Mat')) as HTMLButtonElement;
+  matBtn.addEventListener('click', () => busy(matBtn, async () => {
+    await openMat();
+    await runVirtual();
+  }));
   runBtn.addEventListener('click', () => busy(runBtn, async () => {
-    if (!hub.connected) {
-      const v = await virtual();
-      if (v.running) v.stop();
-      v.run(getCode());
-      return;
-    }
+    if (!hub.connected) return runVirtual();
     vh?.stop();
     await upload();
     await hub.run(Number(slot.value));
@@ -326,6 +356,7 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     stopBtn.disabled = c ? false : !vh?.running;
     upBtn.hidden = !c;
     slot.hidden = !c;
+    matBtn.hidden = c;
     upBtn.disabled = !c;
     offBtn.disabled = !c;
     vBox.hidden = c || !vh;
@@ -357,13 +388,11 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
 
   panel = h('section', { class: 'sp-hub' },
     h('header', { class: 'sp-head' }, h('h2', {}, `${L('허브', 'Hub')} ${no}`), status, usbBtn, bleBtn, offBtn,
-      h('span', { class: 'sp-run' }, slot, runBtn, stopBtn, upBtn),
+      h('span', { class: 'sp-run' }, slot, runBtn, matBtn, stopBtn, upBtn),
       onRemove ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost sp-hub-x', title: L('이 허브 칸 닫기 (연결도 끊음)', 'Close this hub (disconnects too)'), onclick: async () => { await hub.disconnect().catch(() => {}); onRemove(); } }, '✕') : null),
     live,
     h('div', { class: 'sp-row sp-tools' }, modeBtns, nameIn, openBtn, saveSpike, savePy, pyBtn, fileIn),
-    host,
-    wbBox,
-    pyView,
+    h('div', { class: 'sp-work' }, h('div', { class: 'sp-edit' }, host, wbBox, pyView), worldCol),
     h('div', { class: 'sp-con' }, conBar, conClear),
     out,
   );
@@ -412,8 +441,8 @@ export function spikeView(o: { toast(m: string): void; onBack(): void; file?: Sp
         'Uses the official SPIKE App 3 firmware as is — no firmware change. Python uses the same syntax as the LEGO SPIKE app (hub, motor, runloop…) and runs on the hub itself. You can connect two hubs at once, by USB or Bluetooth in any mix. For Bluetooth, press the hub\'s Bluetooth button so it blinks. Disconnect the LEGO SPIKE app from the hub first.',
       )),
       h('p', {}, L(
-        '허브가 없으면 ▶ 가 이 화면의 가상 허브에서 돌아요 — 포트마다 모터 · 센서를 고르고, 센서 값 · 허브 단추 · 기울기를 손으로 바꿔 볼 수 있어요. 가상 허브는 브라우저 안 파이썬(Pyodide, MPL-2.0)으로 돌고, 처음 한 번 약 10MB 를 받아요.',
-        'Without a hub, ▶ runs on the virtual hub on this screen: choose a motor or sensor for each port and change sensor values, hub buttons and tilt by hand. The virtual hub runs on Python in the browser (Pyodide, MPL-2.0) and downloads about 10 MB once.',
+        '허브가 없으면 ▶ 가 이 화면의 가상 허브에서 돌아요 — 포트마다 모터 · 센서를 고르고, 센서 값 · 허브 단추 · 기울기를 손으로 바꿔 볼 수 있어요. 🤖 매트를 누르면 짝 모터(처음 A · B)가 바퀴인 로봇이 3D 매트 위를 달리고, 컬러 · 거리 센서와 회전(요)은 매트에서 읽어요. 가상 허브는 브라우저 안 파이썬(Pyodide, MPL-2.0)으로 돌고, 처음 한 번 약 10MB 를 받아요.',
+        'Without a hub, ▶ runs on the virtual hub on this screen: choose a motor or sensor for each port and change sensor values, hub buttons and tilt by hand. 🤖 Mat drives a robot whose paired motors (A and B at first) are the wheels on the 3D mat; color and distance sensors and yaw read the mat. The virtual hub runs on Python in the browser (Pyodide, MPL-2.0) and downloads about 10 MB once.',
       )),
       h('p', { class: 'sp-small' }, L(
         'LEGO, SPIKE 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요. 통신은 LEGO 가 공개한 SPIKE Prime 프로토콜 문서를 따라요.',
