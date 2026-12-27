@@ -2,7 +2,7 @@
 .spike { margin: 0 auto; padding: 8px 14px 24px; width: 100%; box-sizing: border-box; }
 .sp-top { display: flex; align-items: center; }
 .sp-top > * + * { margin-left: 12px; }
-.sp-top h1 { font-size: 18px; margin: 0; }
+.sp-top h1 { font-size: 18px; margin: 0 0 0 12px; }
 .sp-note { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 6px 0 10px; }
 .sp-about summary { cursor: pointer; font-weight: 600; }
 .sp-small { font-size: 12px; margin: 6px 0 0; }
@@ -69,3 +69,24 @@ html.in-spike .spike .sp-top { margin-bottom: 2px; }
 .sp-imu { min-height: 0; font-size: 12px; }
 @media (max-width: 900px) { .sp-ports { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .sp-hubs.sp-two .sp-ports { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* 가상 허브 조종 칸 */
+.sp-vbox[hidden] { display: none; }
+.sp-vport { white-space: normal; overflow: visible; }
+.sp-vhead { display: flex; align-items: center; }
+.sp-vkind { flex: 1; min-width: 0; height: 24px; font-size: 12px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+.sp-vrow { display: flex; align-items: center; margin-top: 2px; min-height: 22px; }
+.sp-vin { flex: 1; min-width: 0; height: 22px; font-size: 12px; }
+select.sp-vin { border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+.sp-vval { margin-left: 6px; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; font-size: 12px; }
+.sp-vhub { display: flex; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.sp-vhub > * { margin-right: 6px; }
+.sp-vbtn { width: 34px; padding: 0; touch-action: none; user-select: none; }
+.sp-vlight { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #d1d5db; background: #e5e7eb; }
+.sp-vmore { font-size: 12px; }
+.sp-vmore > summary { cursor: pointer; color: var(--muted); }
+.sp-vmore[open] { flex: 1 1 100%; }
+.sp-vmore > * + * { margin: 4px 6px 0 0; }
+.sp-vtl { display: inline-flex; align-items: center; margin-right: 10px; }
+.sp-vtilt { width: 90px; }
+.sp-ports[hidden] { display: none; }
