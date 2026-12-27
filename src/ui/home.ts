@@ -17,6 +17,8 @@ export interface HomeActions {
   python(): void;
   connect(): void;
   spike(): void;
+  /** 새 스파이크 파이썬 */
+  spikePython?(): void;
 }
 
 const actions = (a: HomeActions, pick: () => void): Action[] => [
@@ -26,7 +28,19 @@ const actions = (a: HomeActions, pick: () => void): Action[] => [
   { icon: '🟡', title: L('스파이크 프라임', 'SPIKE Prime'), desc: L('USB · 블루투스로 허브 두 대까지 연결해 LEGO 파이썬을 돌려요 (시험판)', 'Connect up to two hubs by USB or Bluetooth and run LEGO Python (preview)'), run: a.spike },
 ];
 
-/** 새 프로젝트 — 무엇으로 만들지 */
+/** 새 프로젝트 — 먼저 어떤 로봇인지 (EV3 와 스파이크는 API 가 달라서) */
+const devices = (ev3: () => void, spike: () => void): Action[] => [
+  { icon: '🧱', title: 'EV3', desc: L('LEGO MINDSTORMS EV3 브릭으로 프로그램해요', 'Program a LEGO MINDSTORMS EV3 brick'), run: ev3 },
+  { icon: '🟡', title: L('스파이크 프라임', 'SPIKE Prime'), desc: L('LEGO SPIKE Prime 허브로 프로그램해요 (시험판)', 'Program a LEGO SPIKE Prime hub (preview)'), run: spike },
+];
+
+/** 스파이크 — 무엇으로 만들지 */
+const spikeLangs = (a: HomeActions): Action[] => [
+  { icon: '🐍', title: L('파이썬', 'Python'), desc: L('스파이크 앱과 같은 파이썬 — 펌웨어를 바꾸지 않고, 저장한 파일(.llsp3)은 스파이크 앱에서도 열려요', 'The same Python as the SPIKE app — no firmware change, and saved files (.llsp3) open in the SPIKE app too'), run: a.spikePython ?? a.spike },
+  { icon: '🧩', title: L('워드 블록 (스크래치)', 'Word blocks (Scratch)'), desc: L('스파이크 앱의 워드 블록처럼 블록으로 코딩해요', 'Code with blocks like the SPIKE app word blocks'), stage: L('곧 지원해요', 'Coming soon') },
+];
+
+/** EV3 — 무엇으로 만들지 */
 const langs = (a: HomeActions): Action[] => [
   { icon: '🧩', title: L('블록', 'Blocks'), desc: L('EV3 Lab 처럼 블록을 끌어다 이어요', 'Drag and connect blocks, like EV3 Lab'), run: a.newProject },
   { icon: '🐍', title: L('파이썬', 'Python'), desc: L('글로 코딩해요 — 펌웨어를 바꾸지 않고 EV3 에서 바로 돌아요', 'Write code as text — it runs on the EV3 without changing the firmware'), run: a.python },
@@ -48,22 +62,25 @@ export function home(s: Support, a: HomeActions): HTMLElement {
     box.classList.remove('langs');
     box.replaceChildren(...actions(a, choose).map(card));
   };
-  // 새 프로젝트를 누르면 같은 자리에서 블록 · 파이썬을 고름
-  const choose = () => {
+  // 새 프로젝트를 누르면 같은 자리에서 로봇 → 블록 · 파이썬을 고름
+  const step = (ask: string, list: Action[], back: () => void) => {
     box.classList.add('langs');
     box.replaceChildren(
-      h('p', { class: 'home-ask' }, L('무엇으로 만들까요?', 'What would you like to use?')),
-      ...langs(a).map(card),
-      h('p', { class: 'home-back' }, h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: main }, L('← 뒤로', '← Back'))),
+      h('p', { class: 'home-ask' }, ask),
+      ...list.map(card),
+      h('p', { class: 'home-back' }, h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: back }, L('← 뒤로', '← Back'))),
     );
     (box.querySelector('.action') as HTMLElement | null)?.focus();
   };
+  const choose = () => step(L('어떤 로봇으로 만들까요?', 'Which robot?'), devices(chooseEv3, chooseSpike), main);
+  const chooseEv3 = () => step(L('EV3 — 무엇으로 만들까요?', 'EV3 — what would you like to use?'), langs(a), choose);
+  const chooseSpike = () => step(L('스파이크 프라임 — 무엇으로 만들까요?', 'SPIKE Prime — what would you like to use?'), spikeLangs(a), choose);
   main();
   return h(
     'section',
     { class: 'home' },
     box,
-    h('p', { class: 'home-drop' }, L('.ev3 · .py 파일을 이 화면에 끌어다 놓아도 열려요. 파일은 이 컴퓨터 안에서만 읽고, 어디에도 올리지 않아요.', 'You can also drop an .ev3 or .py file onto this page. Files are read only on this computer and never uploaded.')),
+    h('p', { class: 'home-drop' }, L('.ev3 · .py · .llsp3 파일을 이 화면에 끌어다 놓아도 열려요. 파일은 이 컴퓨터 안에서만 읽고, 어디에도 올리지 않아요.', 'You can also drop an .ev3, .py or .llsp3 file onto this page. Files are read only on this computer and never uploaded.')),
     checks(s),
   );
 }

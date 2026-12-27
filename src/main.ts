@@ -61,12 +61,23 @@ async function showPython(file?: { name: string; src: string }, back?: { go(): v
 }
 
 async function openFile(f: File) {
+  if (/\.llsp3?$/i.test(f.name)) {
+    try {
+      const { readLlsp3 } = await import('./spike/llsp3');
+      const r = await readLlsp3(await f.arrayBuffer());
+      if (r.type !== 'python') return toast(L('스파이크 워드 블록(스크래치) 프로젝트예요 — 블록 편집은 곧 지원해요. 지금은 파이썬 프로젝트만 열려요.', 'This is a SPIKE word-block (Scratch) project — block editing is coming soon. Only Python projects open for now.'));
+      await showSpike({ name: r.name || f.name.replace(/\.llsp3?$/i, ''), code: r.code, slot: r.slot, id: r.id, created: r.created });
+    } catch (e) {
+      toast(L('스파이크 파일을 열 수 없어요. 스파이크 앱 3 의 .llsp3 파일만 열려요.', 'Could not open the SPIKE file. Only SPIKE App 3 .llsp3 files can be opened.'));
+    }
+    return;
+  }
   if (/\.py$/i.test(f.name)) {
     await showPython({ name: f.name.replace(/\.py$/i, ''), src: (await f.text()).replace(/\r\n?/g, '\n') });
     return;
   }
   if (!/\.ev3$/i.test(f.name)) {
-    toast(L('.ev3 · .py 파일만 열 수 있어요.', 'Only .ev3 and .py files can be opened.'));
+    toast(L('.ev3 · .py · .llsp3 파일만 열 수 있어요.', 'Only .ev3, .py and .llsp3 files can be opened.'));
     return;
   }
   try {
@@ -110,13 +121,14 @@ const actions = {
   python: () => void showPython(),
   connect: () => show(brickView({ support, onBack: goHome, toast })),
   spike: () => void showSpike(),
+  spikePython: () => void showSpike(),
 };
 
 /** 스파이크 프라임 화면 — 열 때만 불러옴 */
-async function showSpike() {
+async function showSpike(file?: import('./spike/view').SpikeOpen) {
   try {
     const { spikeView } = await import('./spike/view');
-    show(spikeView({ toast, onBack: goHome }), true);
+    show(spikeView({ toast, onBack: goHome, file }), true);
   } catch (e) {
     toast((e as Error).message || L('스파이크 화면을 열지 못했어요.', 'Could not open the SPIKE screen.'));
   }

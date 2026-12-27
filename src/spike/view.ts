@@ -1,5 +1,12 @@
 // 스파이크 프라임 화면 — 허브 두 대를 나란히, 하나씩 USB 또는 블루투스로 연결해 따로 실행
+import { indentWithTab } from '@codemirror/commands';
+import { python } from '@codemirror/lang-python';
+import { indentUnit } from '@codemirror/language';
+import { EditorState } from '@codemirror/state';
+import { EditorView, keymap } from '@codemirror/view';
+import { basicSetup } from 'codemirror';
 import { L } from '../i18n';
+import { readLlsp3, writeLlsp3 } from './llsp3';
 import { h, put } from '../ui/dom';
 import { SpikeHub, spikeSupport } from './hub';
 import type { DeviceState, PortState } from './protocol';
@@ -35,10 +42,45 @@ function portText(p: PortState | undefined): string {
   }
 }
 
-function hubPanel(no: number, toast: (m: string) => void): HTMLElement {
+export interface SpikeOpen { name: string; code: string; slot?: number; id?: string; created?: string }
+
+/** 파일 저장 — '다른 이름으로 저장' 창, 없으면 다운로드 */
+async function saveBlob(blob: Blob, file: string, desc: string, ext: string): Promise<void> {
+  type Picker = (o: unknown) => Promise<{ createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }> }>;
+  const ask = (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
+  if (ask) {
+    try {
+      const fh = await ask({ suggestedName: file, types: [{ description: desc, accept: { 'application/octet-stream': [ext] } }] });
+      const w = await fh.createWritable();
+      await w.write(blob);
+      await w.close();
+      return;
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
+    }
+  }
+  const a = h('a', { href: URL.createObjectURL(blob), download: file });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen): HTMLElement {
   const key = `spike.code.${no}`;
+  const nameKey = `spike.name.${no}`;
   let code = SAMPLE;
-  try { code = localStorage.getItem(key) ?? SAMPLE; } catch { /* 저장소 없음 */ }
+  let title = `spike_${no}`;
+  try {
+    code = localStorage.getItem(key) ?? SAMPLE;
+    title = localStorage.getItem(nameKey) ?? title;
+  } catch { /* 저장소 없음 */ }
+  let meta: { id?: string; created?: string } = {};
+  if (first) {
+    code = first.code;
+    title = first.name || title;
+    meta = { id: first.id, created: first.created };
+  }
   const sup = spikeSupport();
 
   const status = h('div', { class: 'sp-status' }, L('연결 안 됨', 'Not connected'));
@@ -47,11 +89,59 @@ function hubPanel(no: number, toast: (m: string) => void): HTMLElement {
   const matrix = h('div', { class: 'sp-matrix', 'aria-hidden': 'true' });
   for (let i = 0; i < 25; i++) matrix.append(h('i', {}));
   const out = h('pre', { class: 'sp-console', 'aria-live': 'polite' });
-  const ta = h('textarea', { class: 'sp-code', spellcheck: 'false', rows: '14' }) as HTMLTextAreaElement;
-  ta.value = code;
-  ta.addEventListener('input', () => { try { localStorage.setItem(key, ta.value); } catch { /* 저장소 없음 */ } });
+  const host = h('div', { class: 'sp-code' });
+  const keep = () => { try { localStorage.setItem(key, edit.state.doc.toString()); localStorage.setItem(nameKey, nameIn.value); } catch { /* 저장소 없음 */ } };
+  const edit = new EditorView({
+    parent: host,
+    state: EditorState.create({
+      doc: code,
+      extensions: [basicSetup, python(), indentUnit.of('    '), keymap.of([indentWithTab]), EditorView.updateListener.of((u) => { if (u.docChanged) keep(); })],
+    }),
+  });
+  const getCode = () => edit.state.doc.toString();
+  const setCode = (c: string) => edit.dispatch({ changes: { from: 0, to: edit.state.doc.length, insert: c } });
+  const nameIn = h('input', { class: 'sp-name', type: 'text', value: title, 'aria-label': L('프로그램 이름', 'Program name') }) as HTMLInputElement;
+  nameIn.addEventListener('input', keep);
   const slot = h('select', { class: 'sp-slot', title: L('허브의 프로그램 칸', 'Program slot on the hub') }) as HTMLSelectElement;
   for (let i = 0; i < 20; i++) slot.append(h('option', { value: String(i) }, `${L('칸', 'Slot')} ${i}`));
+  if (first?.slot !== undefined) slot.value = String(first.slot);
+  if (first) keep();
+
+  const fileIn = h('input', { type: 'file', accept: '.llsp3,.py', hidden: true }) as HTMLInputElement;
+  fileIn.addEventListener('change', async () => {
+    const f = fileIn.files?.[0];
+    fileIn.value = '';
+    if (!f) return;
+    try {
+      if (/\.py$/i.test(f.name)) {
+        setCode((await f.text()).replace(/\r\n?/g, '\n'));
+        nameIn.value = f.name.replace(/\.py$/i, '');
+        meta = {};
+      } else {
+        const r = await readLlsp3(await f.arrayBuffer());
+        if (r.type !== 'python') return toast(L('워드 블록(스크래치) 프로젝트예요 — 블록 편집은 곧 지원해요. 지금은 파이썬 프로젝트만 열려요.', 'This is a word-block (Scratch) project — block editing is coming soon. Only Python projects open for now.'));
+        setCode(r.code);
+        nameIn.value = r.name || f.name.replace(/\.llsp3$/i, '');
+        slot.value = String(r.slot);
+        meta = { id: r.id, created: r.created };
+      }
+      keep();
+    } catch (e) {
+      toast(L('파일을 열 수 없어요: ', 'Could not open the file: ') + ((e as Error).message || ''));
+    }
+  });
+  const fname = () => (nameIn.value.trim() || `spike_${no}`).replace(/[\\/:*?"<>|]/g, '_');
+  const saveSpike = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('스파이크 앱에서 열 수 있는 파일', 'A file the SPIKE app can open') }, L('💾 저장 (.llsp3)', '💾 Save (.llsp3)'));
+  saveSpike.addEventListener('click', async () => {
+    try {
+      await saveBlob(await writeLlsp3(nameIn.value.trim() || fname(), getCode(), Number(slot.value), meta), `${fname()}.llsp3`, L('스파이크 프로젝트', 'SPIKE project'), '.llsp3');
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  });
+  const savePy = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, L('.py 로 저장', 'Save .py'));
+  savePy.addEventListener('click', () => void saveBlob(new Blob([getCode()], { type: 'text/x-python' }), `${fname()}.py`, 'Python', '.py'));
+  const openBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => fileIn.click() }, L('📂 열기', '📂 Open'));
 
   const log = (s: string) => {
     out.textContent += s;
@@ -106,7 +196,7 @@ function hubPanel(no: number, toast: (m: string) => void): HTMLElement {
   const upload = async () => {
     const n = Number(slot.value);
     log(L(`⬆ 칸 ${n} 에 올리는 중…\n`, `⬆ Uploading to slot ${n}…\n`));
-    await hub.upload(ta.value, n);
+    await hub.upload(getCode(), n);
   };
   upBtn.addEventListener('click', () => busy(upBtn, async () => { await upload(); log(L('✓ 올림\n', '✓ Uploaded\n')); }));
   runBtn.addEventListener('click', () => busy(runBtn, async () => { await upload(); await hub.run(Number(slot.value)); }));
@@ -133,14 +223,15 @@ function hubPanel(no: number, toast: (m: string) => void): HTMLElement {
     h('header', { class: 'sp-head' }, h('h2', {}, `${L('허브', 'Hub')} ${no}`), status),
     h('div', { class: 'sp-row' }, usbBtn, bleBtn, offBtn),
     h('div', { class: 'sp-live' }, matrix, h('div', { class: 'sp-live-r' }, imu, ports)),
-    ta,
+    h('div', { class: 'sp-row' }, nameIn, openBtn, saveSpike, savePy, fileIn),
+    host,
     h('div', { class: 'sp-row' }, slot, runBtn, stopBtn, upBtn,
       h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => { out.textContent = ''; } }, L('콘솔 지우기', 'Clear console'))),
     out,
   );
 }
 
-export function spikeView(o: { toast(m: string): void; onBack(): void }): HTMLElement {
+export function spikeView(o: { toast(m: string): void; onBack(): void; file?: SpikeOpen }): HTMLElement {
   const sup = spikeSupport();
   return h('section', { class: 'spike' },
     h('div', { class: 'sp-top' },
@@ -152,7 +243,7 @@ export function spikeView(o: { toast(m: string): void; onBack(): void }): HTMLEl
       'Uses the official SPIKE App 3 firmware as is — no firmware change. Python uses the same syntax as the LEGO SPIKE app (hub, motor, runloop…) and runs on the hub itself. You can connect two hubs at once, by USB or Bluetooth in any mix. For Bluetooth, press the hub\'s Bluetooth button so it blinks. Disconnect the LEGO SPIKE app from the hub first.',
     )),
     !sup.secure ? h('p', { class: 'sp-warn' }, L('https 주소로 열어야 연결할 수 있어요.', 'Open this page over https to connect.')) : null,
-    h('div', { class: 'sp-hubs' }, hubPanel(1, o.toast), hubPanel(2, o.toast)),
+    h('div', { class: 'sp-hubs' }, hubPanel(1, o.toast, o.file), hubPanel(2, o.toast)),
     h('p', { class: 'sp-note sp-small' }, L(
       'LEGO, SPIKE 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요. 통신은 LEGO 가 공개한 SPIKE Prime 프로토콜 문서를 따라요.',
       'LEGO and SPIKE are trademarks of the LEGO Group, and this app is not affiliated with the LEGO Group. Communication follows LEGO\'s published SPIKE Prime protocol documentation.',
