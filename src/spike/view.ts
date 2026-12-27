@@ -12,6 +12,8 @@ import type { WordEditor } from './wb/editor';
 import { h, put } from '../ui/dom';
 import { SpikeHub, spikeSupport } from './hub';
 import type { DeviceState, PortState } from './protocol';
+import type { VirtualHub } from './sim/vhub';
+import type { VirtualPanel } from './sim/panel';
 import './spike.css';
 
 const SAMPLE = `from hub import light_matrix, sound
@@ -94,7 +96,8 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
   const matrix = h('div', { class: 'sp-matrix', 'aria-hidden': 'true' });
   for (let i = 0; i < 25; i++) matrix.append(h('i', {}));
   const out = h('pre', { class: 'sp-console', 'aria-live': 'polite' });
-  const live = h('div', { class: 'sp-live' }, matrix, h('div', { class: 'sp-live-r' }, imu, ports));
+  const vBox = h('div', { class: 'sp-vbox', hidden: true });
+  const live = h('div', { class: 'sp-live' }, matrix, h('div', { class: 'sp-live-r' }, imu, ports, vBox));
   const host = h('div', { class: 'sp-code' });
   const keep = () => { try { localStorage.setItem(key, edit.state.doc.toString()); localStorage.setItem(nameKey, nameIn.value); } catch { /* 저장소 없음 */ } };
   const edit = new EditorView({
@@ -220,13 +223,43 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     onDevices: (st) => drawDevices(st),
     onProgram: (stopped) => {
       log(stopped ? L('■ 프로그램 끝\n', '■ Program ended\n') : L('▶ 프로그램 시작\n', '▶ Program started\n'));
-      runBtn.disabled = !hub.connected;
+      refresh();
     },
     onClose: () => refresh(),
   });
 
-  function drawDevices(st: DeviceState) {
-    put(ports, ...[0, 1, 2, 3, 4, 5].map((i) =>
+  // ---- 가상 허브 — 허브를 연결하지 않았을 때 ▶ 가 이것으로 돌림 ----
+  let vh: VirtualHub | null = null;
+  let vp: VirtualPanel | null = null;
+  async function virtual(): Promise<VirtualHub> {
+    if (vh) return vh;
+    const [{ VirtualHub: VH }, { virtualPanel }] = await Promise.all([import('./sim/vhub'), import('./sim/panel')]);
+    const v = new VH({
+      onConsole: log,
+      onDevices: (st, lt, kinds) => {
+        if (hub.connected) return;
+        drawDevices(st, true);
+        vp?.update(st, lt, kinds);
+      },
+      onProgram: (stopped) => {
+        log(stopped ? L('■ 가상 허브 — 프로그램 끝\n', '■ Virtual hub — program ended\n') : L('▶ 가상 허브에서 실행\n', '▶ Running on the virtual hub\n'));
+        refresh();
+      },
+      onLoading: (on) => {
+        if (on) log(L('… 가상 허브 준비 중 (처음 한 번 파이썬을 받아요, 약 10MB)\n', '… Getting the virtual hub ready (downloads Python once, about 10 MB)\n'));
+      },
+    });
+    vh = v;
+    vp = virtualPanel(v, `spike.vports.${no}`);
+    put(vBox, vp.ports, vp.hub);
+    v.wake();
+    refresh();
+    return v;
+  }
+
+  function drawDevices(st: DeviceState, virt = false) {
+    ports.hidden = virt;
+    if (!virt) put(ports, ...[0, 1, 2, 3, 4, 5].map((i) =>
       h('div', { class: `sp-port${st.ports[i] ? ' on' : ''}` }, h('b', {}, PORTS[i]), h('span', {}, portText(st.ports[i])))));
     const m = st.imu;
     put(imu,
@@ -266,15 +299,37 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     await hub.upload(getCode(), n);
   };
   upBtn.addEventListener('click', () => busy(upBtn, async () => { await upload(); log(L('✓ 올림\n', '✓ Uploaded\n')); }));
-  runBtn.addEventListener('click', () => busy(runBtn, async () => { await upload(); await hub.run(Number(slot.value)); }));
-  stopBtn.addEventListener('click', () => busy(stopBtn, () => hub.stop(Number(slot.value))));
+  runBtn.addEventListener('click', () => busy(runBtn, async () => {
+    if (!hub.connected) {
+      const v = await virtual();
+      if (v.running) v.stop();
+      v.run(getCode());
+      return;
+    }
+    vh?.stop();
+    await upload();
+    await hub.run(Number(slot.value));
+  }));
+  stopBtn.addEventListener('click', () => busy(stopBtn, async () => {
+    if (!hub.connected) return vh?.stop();
+    await hub.stop(Number(slot.value));
+  }));
 
   function refresh() {
     const c = hub.connected;
     usbBtn.hidden = bleBtn.hidden = c;
     offBtn.hidden = !c;
-    runBtn.disabled = stopBtn.disabled = upBtn.disabled = !c;
+    // 연결 안 됐으면 ▶ 는 가상 허브에서
+    runBtn.disabled = false;
+    runBtn.textContent = c ? L('▶ 올리고 실행', '▶ Upload & run') : L('▶ 가상 허브에서 실행', '▶ Run on virtual hub');
+    runBtn.title = c ? '' : L('허브 없이 이 화면의 가상 허브에서 돌려요 — 아래에서 포트마다 장치 · 센서 값을 골라요', 'Run on the virtual hub on this screen — choose devices and sensor values for each port below');
+    stopBtn.disabled = c ? false : !vh?.running;
+    upBtn.hidden = !c;
+    slot.hidden = !c;
+    upBtn.disabled = !c;
     offBtn.disabled = !c;
+    vBox.hidden = c || !vh;
+    if (c) vh?.stop();
     if (!c) {
       usbBtn.disabled = !sup.usb || !sup.secure;
       bleBtn.disabled = !sup.ble || !sup.secure;
@@ -282,8 +337,8 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     status.className = `sp-status${c ? ' on' : ''}`;
     status.textContent = c
       ? `${hub.name || L('이름 없음', 'No name')} · ${hub.via === 'usb' ? 'USB' : L('블루투스', 'Bluetooth')} · ${L('펌웨어', 'firmware')} ${hub.info?.firmware ?? '?'}`
-      : L('연결 안 됨', 'Not connected');
-    if (!c) drawDevices({ ports: {} });
+      : L('연결 안 됨 — ▶ 는 가상 허브에서 돌아요', 'Not connected — ▶ runs on the virtual hub');
+    if (!c && !vh) drawDevices({ ports: {} });
   }
   refresh();
 
@@ -355,6 +410,10 @@ export function spikeView(o: { toast(m: string): void; onBack(): void; file?: Sp
       h('p', {}, L(
         '공식 SPIKE App 3 펌웨어 그대로 써요 — 펌웨어를 바꾸지 않아요. 파이썬은 LEGO 스파이크 앱과 같은 문법(hub · motor · runloop …)으로 허브에서 그대로 돌아요. 허브 두 대를 USB · 블루투스 섞어서 동시에 연결할 수 있어요. 블루투스는 허브의 블루투스 단추를 눌러 깜박일 때 연결하세요. LEGO 스파이크 앱이 같은 허브에 연결돼 있으면 먼저 끊어 주세요.',
         'Uses the official SPIKE App 3 firmware as is — no firmware change. Python uses the same syntax as the LEGO SPIKE app (hub, motor, runloop…) and runs on the hub itself. You can connect two hubs at once, by USB or Bluetooth in any mix. For Bluetooth, press the hub\'s Bluetooth button so it blinks. Disconnect the LEGO SPIKE app from the hub first.',
+      )),
+      h('p', {}, L(
+        '허브가 없으면 ▶ 가 이 화면의 가상 허브에서 돌아요 — 포트마다 모터 · 센서를 고르고, 센서 값 · 허브 단추 · 기울기를 손으로 바꿔 볼 수 있어요. 가상 허브는 브라우저 안 파이썬(Pyodide, MPL-2.0)으로 돌고, 처음 한 번 약 10MB 를 받아요.',
+        'Without a hub, ▶ runs on the virtual hub on this screen: choose a motor or sensor for each port and change sensor values, hub buttons and tilt by hand. The virtual hub runs on Python in the browser (Pyodide, MPL-2.0) and downloads about 10 MB once.',
       )),
       h('p', { class: 'sp-small' }, L(
         'LEGO, SPIKE 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요. 통신은 LEGO 가 공개한 SPIKE Prime 프로토콜 문서를 따라요.',
