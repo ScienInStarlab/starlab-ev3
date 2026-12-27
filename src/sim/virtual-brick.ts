@@ -1,4 +1,4 @@
-// 가상 브릭 — EV3 없이 ▶ 다운로드 후 실행을 누르면 컴파일한 프로그램을 가상 기계(Vm)로 실제 시간에 맞춰 돌리고,
+// 가상 브릭 — EV3 없이 ▶ 실행을 누르면 컴파일한 프로그램을 가상 기계(Vm)로 실제 시간에 맞춰 돌리고,
 // 브릭 화면(178 × 128) · 상태 표시등 · 소리 · 모터 A ~ D 를 그린다. 센서 값은 화면에서 바꿔 넣는다.
 // 브릭 그림은 우리가 새로 그린 단순한 모양(레고 그림 · 아이콘은 쓰지 않음).
 import { Vm, type VmIo } from '../compiler/vm';
@@ -178,7 +178,7 @@ export class VirtualBrick {
   /** 멈춘 뒤 브릭 화면을 덮는 안내 — 그대로 두면 버튼이 안 먹는 것처럼 보임 */
   private ended = h('div', { class: 'vb-ended', hidden: true },
     h('b', {}, L('프로그램을 멈췄어요', 'Program stopped')),
-    h('span', {}, L('다시 하려면 위의 ▶ 다운로드 후 실행', 'To run again, click ▶ Download and run above')));
+    h('span', {}, L('다시 하려면 위의 ▶ 실행', 'To run again, click ▶ Run above')));
 
   constructor(private o: VirtualBrickOptions) {
     this.vm = new Vm(o.rbf);
@@ -825,6 +825,8 @@ export class VirtualBrick {
     if (!this.tabs) return;
     this.tabs.brickPane.hidden = t !== 'brick';
     this.worldBox.hidden = t !== 'mat';
+    // 매트를 볼 때는 상태 줄을 숨김 — 위 실행 막대에 같은 말이 있음
+    this.status.hidden = t === 'mat';
     for (const k of ['brick', 'mat'] as const) {
       this.tabs[k].classList.toggle('on', k === t);
       this.tabs[k].setAttribute('aria-selected', String(k === t));
@@ -841,6 +843,7 @@ export class VirtualBrick {
         const m = await import('./robot-world');
         this.worldBox.textContent = '';
         m.mountWorld(this.worldBox, this, () => {
+          window.dispatchEvent(new Event('rw-close'));
           worldOpen = false;
           this.world = null;
           this.worldBox.textContent = '';
@@ -848,6 +851,7 @@ export class VirtualBrick {
           this.setTab('brick');
         });
         worldOpen = true;
+        window.dispatchEvent(new Event('rw-open'));
         if (show || worldScroll) this.setTab('mat');
         if (worldScroll) {
           worldScroll = false;

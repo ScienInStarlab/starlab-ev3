@@ -84,7 +84,7 @@ export const SAMPLES: Sample[] = [
     level: 1,
     text: L('가상 매트 위의 로봇이 검은 선을 따라 한 바퀴 돌고 빨간 칸에서 멈춰요. EV3 없이 해 볼 수 있어요.', 'A robot on the virtual mat goes once around the black line and stops on the red square. No EV3 needed.'),
     steps: [
-      L('위의 🤖 매트에서 실행 을 누르세요. 오른쪽 아래에 매트가 열리고 로봇이 움직여요.', 'Click 🤖 Run on the mat above. The mat opens on the right and the robot moves.'),
+      L('위의 🤖 매트 를 누르세요. 오른쪽 아래에 매트가 열리고 로봇이 움직여요.', 'Click 🤖 Mat above. The mat opens on the right and the robot moves.'),
       L('GAIN 을 1 이나 6 으로 바꿔 다시 실행해 보세요. 지나간 길(주황 선)이 어떻게 달라지나요?', 'Change GAIN to 1 or 6 and run again. How does the path (orange line) change?'),
       L('매트의 📂 모형 넣기 로 BrickLink Studio 에서 만든 내 로봇(.io)을 넣을 수 있어요.', 'Use 📂 Load a model on the mat to bring in your own BrickLink Studio robot (.io).'),
     ],
@@ -183,7 +183,7 @@ export const SAMPLES: Sample[] = [
     level: 3,
     text: L('로보컵 레스큐 베이직 경기장에서 컬러 센서 둘로 선을 따라가고, 초음파로 조난자 캔을 찾아 집게로 초록 칸에 옮겨요.', 'On the RoboCup Rescue Basic field, two color sensors follow the line; the ultrasonic sensor finds the victim can and the gripper carries it to the green area.'),
     steps: [
-      L('위의 🤖 매트에서 실행 을 누르세요. 레스큐 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Run on the mat above. The rescue field opens with the time and score.'),
+      L('위의 🤖 매트 를 누르세요. 레스큐 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Mat above. The rescue field opens with the time and score.'),
       L('🏁 새 경기 를 누를 때마다 출발 · 조난자 방 말고 가운데 타일 열 장이 새로 섞여요. 여러 번 해 보세요.', 'Each 🏁 New match shuffles the ten tiles between the start and the rescue room. Try several.'),
       L('요철을 45° 섞어서 로 바꾸고, 🎲 조난자 다시 놓기 로 캔 자리도 바꿔 보세요.', 'Set the bumps to some at 45° and use 🎲 Move the victim too.'),
     ],
@@ -196,7 +196,7 @@ export const SAMPLES: Sample[] = [
     level: 3,
     text: L('로보컵 메이즈 베이직 경기장에서 초음파 둘(앞 · 오른쪽)로 오른쪽 벽을 따라 미로를 지나고, 검정 · 빨강 칸 미션을 한 뒤 파란 선 출구로 나가요.', 'On the RoboCup Maze Basic field, two ultrasonic sensors (front and right) follow the right-hand wall; it does the black and red tile missions and leaves over the blue exit line.'),
     steps: [
-      L('위의 🤖 매트에서 실행 을 누르세요. 메이즈 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Run on the mat above. The maze field opens with the time and score.'),
+      L('위의 🤖 매트 를 누르세요. 메이즈 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Mat above. The maze field opens with the time and score.'),
       L('🏁 새 경기 를 누를 때마다 미로가 새로 만들어져요(미리 짠 길로는 못 가요). 여러 번 해 보세요.', 'Each 🏁 New match makes a new maze, so no path can be planned ahead. Try several.'),
       L('요철을 45° 섞어서 로 바꿔 보세요. 자이로가 방향을 바로잡아요.', 'Set the bumps to some at 45°. The gyro keeps the heading straight.'),
     ],
@@ -209,7 +209,7 @@ export const SAMPLES: Sample[] = [
     level: 3,
     text: L('로보컵 주니어 레스큐 라인 경기장에서 Pixy2 카메라의 선 추적으로 선을 따라가고, 컬러 센서 둘로 교차로 앞 초록 표시를 보고 꺾어 막다른 길에서 되돌아 도착 타일까지 가요. 2단계에서는 초음파 센서로 장애물을 찾아 돌아가고 경사로 · 시소 · 과속방지턱을 지나요. 3단계에서는 구조 구역에서 Pixy2 물체 신호로 공을 찾아 집게(A)로 잡아 팔(D)로 로봇 위 바구니에 담고, 대피 지점에 뒤로 다가가 바구니를 쏟은 뒤 출구로 나가요.', 'On the RoboCupJunior Rescue Line field, the Pixy2 camera follows the line with its line tracking mode, and two color sensors read the green markers to turn at intersections, turn back at dead ends and reach the goal tile. In stage 2 an ultrasonic sensor finds the obstacle to go round, and it crosses ramps, the seesaw and speed bumps. In stage 3 it finds the balls in the evacuation zone with Pixy2 colour signatures, grabs them with a gripper (A), lifts them into a basket on top with an arm (D), backs up to the evacuation points to tip the basket out and leaves by the exit.'),
     steps: [
-      L('위의 🤖 매트에서 실행 을 누르세요. 레스큐 라인 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Run on the mat above. The Rescue Line field opens with the time and score.'),
+      L('위의 🤖 매트 를 누르세요. 레스큐 라인 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Mat above. The Rescue Line field opens with the time and score.'),
       L('🏁 새 경기 를 누를 때마다 코스가 새로 만들어져요. 단계 고르기에서 1단계(선 · 교차로) · 2단계(+ 장애물 · 경사로 · 시소) · 3단계(+ 구조 구역)를 바꿔 보세요.', 'Each 🏁 New match makes a new course. Use the stage menu to switch between stage 1 (line, intersections), stage 2 (+ obstacle, ramps, seesaw) and stage 3 (+ evacuation zone).'),
       L('길을 잃어 멈추면 다시 실행하세요. 마지막 체크포인트(CP)부터 다시 해요.', 'If it gets lost and stops, run it again: it restarts from the last checkpoint (CP).'),
     ],
@@ -222,7 +222,7 @@ export const SAMPLES: Sample[] = [
     level: 3,
     text: L('로보컵 주니어 레스큐 메이즈 경기장(30 cm 타일 8 × 5)에서 초음파 둘(앞 · 오른쪽)로 오른쪽 벽을 따라가고, OpenMV 카메라로 벽의 피해자(스마일 · 동심원)를 찾아 불빛을 5초 깜빡인 뒤 상태에 맞게 구조 키트를 떨어뜨려요. 검정 타일은 피하고 파랑 타일에서는 5초 멈추며, 한 바퀴 돌아 출발 타일에 오면 불을 켠 채 멈춰 탈출 보너스를 받아요.', 'On the RoboCupJunior Rescue Maze field (8 × 5 tiles of 30 cm), two ultrasonic sensors (front and right) follow the right wall, and an OpenMV camera finds victims (smileys and ring targets) on the walls: the robot blinks its light for 5 s and drops rescue kits for the victim\'s state. It avoids black tiles, stops 5 s on blue ones, and after a full lap stops on the start tile with the light on for the exit bonus.'),
     steps: [
-      L('위의 🤖 매트에서 실행 을 누르세요. 레스큐 메이즈 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Run on the mat above. The Rescue Maze field opens with the time and score.'),
+      L('위의 🤖 매트 를 누르세요. 레스큐 메이즈 경기장이 열리고 시간 · 점수가 나와요.', 'Click 🤖 Mat above. The Rescue Maze field opens with the time and score.'),
       L('🏁 새 경기 를 누를 때마다 미로 · 색 타일 · 피해자가 새로 만들어져요. 👤 피해자 보기 로 답을 볼 수 있어요.', 'Each 🏁 New match makes a new maze, colored tiles and victims. 👤 Show victims shows the answers.'),
       L('경기장에는 빨간 입구 타일로 들어가는 위험 구역(잔해 · 높이 2 cm 과속방지턱 · 장애물), 경사로(지나면 10점), 계단(10점)도 있어요. 구석의 초록 테두리 창이 OpenMV 카메라가 보는 화면이에요(피해자를 찾으면 노란 네모).', 'The field also has a hazard zone behind a red entrance tile (debris, a 2 cm speed bump and an obstacle), a ramp (10 points once crossed) and stairs (10 points). The green-framed window in the corner shows what the OpenMV camera sees (a yellow box when it finds a victim).'),
       L('오른쪽 벽만 따라가서는 못 가는 \'떠 있는 타일\' 의 피해자는 점수가 3배예요. 왼쪽을 보는 OpenMV 를 하나 더 달고 고쳐 보세요.', 'Victims on \'floating\' tiles, which right-wall following never reaches, are worth 3 times as much. Add a second OpenMV looking left and improve the program.'),

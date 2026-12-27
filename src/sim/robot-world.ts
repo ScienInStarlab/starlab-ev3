@@ -1700,7 +1700,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
       flat.style.height = (w * MAT_D) / MAT_W + 'px';
       return;
     }
-    const hh = big ? Math.round(room) : Math.round(Math.min(520, Math.max(260, w * 0.62)));
+    const hh = big ? Math.round(room) : Math.round(Math.min(Math.max(320, window.innerHeight - 260), Math.max(260, w * 0.62)));
     renderer!.setSize(w, hh);
     cam.aspect = w / hh;
     cam.updateProjectionMatrix();
@@ -2534,14 +2534,14 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   const trackIn = num(L('바퀴 사이 (cm)', 'Wheel spacing (cm)'), S.cfg.track, (v) => (S.cfg.track = v));
 
   // ⛶ 크게 보기 — 브라우저 전체 화면(안 되면 창 가득), 다시 누르거나 Esc 로 돌아옴
-  const bigBtn = btn(L('⛶ 크게 보기', '⛶ Full screen'), L('매트를 화면 가득 크게', 'Show the mat full screen'), () => setBig(!box.classList.contains('rw-big')));
+  const bigBtn = btn('⛶', L('매트를 화면 가득 크게 (Esc 로 돌아옴)', 'Show the mat full screen (Esc to go back)'), () => setBig(!box.classList.contains('rw-big')));
   const bigRun = btn(L('▶ 실행', '▶ Run'), L('프로그램 실행 · 멈춤', 'Run or stop the program'), () => (vb.isRunning ? vb.stop() : vb.start()));
   bigRun.classList.add('rw-bigonly');
   const setBig = (on: boolean) => {
     if (on === box.classList.contains('rw-big')) return;
     box.classList.toggle('rw-big', on);
     document.documentElement.classList.toggle('rw-noscroll', on);
-    bigBtn.textContent = on ? L('🗗 작게 보기', '🗗 Exit full screen') : L('⛶ 크게 보기', '⛶ Full screen');
+    bigBtn.textContent = on ? L('🗗 작게', '🗗 Smaller') : '⛶';
     if (on) {
       if (box.requestFullscreen) box.requestFullscreen().catch(() => undefined);
     } else if (document.fullscreenElement === box) document.exitFullscreen().catch(() => undefined);
@@ -2558,15 +2558,24 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
   window.addEventListener('resize', () => box.classList.contains('rw-big') && size());
   box.append(
     h('div', { class: 'rw-head' },
-      h('h3', { class: 'vb-h' }, L('🤖 3D 로봇 · 매트', '🤖 3D robot and mat')),
+      h('span', { class: 'rw-tools rw-left' }, matSel, flat ? h('span', { class: 'rw-lab', title: L('이 브라우저는 3D 를 못 써서 위에서 본 그림으로 보여요', 'This browser cannot show 3D, so it shows a top view') }, L('위에서 본 그림', 'Top view')) : sel(L('보기', 'View'), [['angle', L('보기: 비스듬히', 'View: angled')], ['top', L('보기: 위에서', 'View: from above')], ['follow', L('보기: 따라가기', 'View: follow')]], S.view, setView)),
       h('span', { class: 'rw-tools' },
         bigRun,
         bigBtn,
-        btn('✕', L('닫기', 'Close'), () => {
+        btn('✕', L('매트 닫기', 'Close the mat'), () => {
           setBig(false);
           stopAll();
           close();
         }))),
+    editBar,
+    tools,
+    wrap,
+    board,
+    mzBoard,
+    rmBoard,
+    lBoard,
+    h('details', { class: 'rw-set' },
+      h('summary', {}, L('⚙ 로봇 · 바퀴 · 출발 자리 설정', '⚙ Robot, wheels and start spot')),
     h('div', { class: 'rw-bar' },
       btn(L('📂 모형 넣기 (.io)', '📂 Load a model (.io)'), L('BrickLink Studio .io · LDraw .ldr · .mpd', 'BrickLink Studio .io, LDraw .ldr or .mpd'), () => file.click()),
       btn(L('기본 로봇', 'Basic robot'), L('단순한 바퀴 로봇으로', 'Use a simple wheeled robot'), () => {
@@ -2578,7 +2587,6 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
         save();
         info.textContent = L('기본 로봇 — 바퀴 지름 5.6 cm · 사이 13.2 cm', 'Basic robot: wheels 5.6 cm, 13.2 cm apart');
       }),
-      matSel,
       check(L('벽', 'Walls'), S.walls, (v) => {
         S.walls = v;
         syncArena();
@@ -2587,15 +2595,7 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
         S.box = v;
         syncArena();
       }),
-      flat ? h('span', { class: 'rw-lab' }, L('위에서 본 그림 (이 브라우저는 3D 를 못 써요)', 'Top view (this browser cannot show 3D)')) : sel(L('보기', 'View'), [['angle', L('보기: 비스듬히', 'View: angled')], ['top', L('보기: 위에서', 'View: from above')], ['follow', L('보기: 따라가기', 'View: follow')]], S.view, setView),
       file, pic),
-    editBar,
-    tools,
-    wrap,
-    board,
-    mzBoard,
-    rmBoard,
-    lBoard,
     h('div', { class: 'rw-bar' },
       h('span', { class: 'rw-lab' }, L('바퀴 모터 왼쪽', 'Wheel motors: left')),
       sel(L('왼쪽 바퀴 모터', 'Left wheel motor'), ports, String(S.cfg.left), (v) => {
@@ -2630,8 +2630,9 @@ export function mountWorld(box: HTMLElement, vb: VirtualBrick, close: () => void
         save();
       }),
     ),
-    info,
-    note,
+      info,
+      note,
+    ),
   );
   note.append(L('컬러 · 초음파 · 자이로 · 터치 · 적외선(거리) 센서는 매트에서 값을 읽어요. 팔 같은 다른 모터는 움직이지 않지만, 레스큐 매트에서는 바퀴가 아닌 첫 모터(보통 A)가 집게예요 — + 방향으로 60° 넘게 돌리면 닫혀서 바로 앞의 캔을 잡고, 30° 아래로 되돌리면 놓아요. 레스큐 경기장: 둘레에 벽이 없는 개방형, 타일 60 cm, 출입문 안쪽 19 cm, 조난자는 내용물이 든 코코팜 캔(지름 5.3 cm · 높이 13 cm), 집게로 잡거나 로봇 몸으로 밀어서 초록 칸에 넣어요(언덕 · 과속방지턱은 모양만). 빨강 · 파랑 표시의 뜻은 대회 규칙서를 따라 프로그램하세요. 메이즈 경기장: 25 cm 칸 6 × 4, 벽 높이 15 cm, 길 폭 24 cm, 경기마다 새 미로 — 초음파가 둘이면 앞 · 오른쪽, 셋이면 왼쪽 · 앞 · 오른쪽을 봐요(낮은 포트부터). 레스큐 라인 경기장: 30 cm 타일, 경기마다 새 코스 — 교차로 바로 앞 초록 표시(2.5 cm)는 그쪽으로 꺾으라는 뜻이고 양쪽 모두면 막다른 길, 도착 타일에 빨간 띠, CP 는 체크포인트(진행 실패면 거기서 다시). 2단계에는 장애물(높이 15 cm 벽돌, 초음파로 찾아 돌아가기 — 돌아가는 동안 코스 밖 8초까지는 봐줌), 경사로(10 cm 올라간 타일 · 그림에서 파란 칸), 시소(경첩을 지나면 반대로 기욺), 과속방지턱(높이 1 cm), 잔해(이쑤시개)가 나와요. 3단계는 경기장이 8 × 5 타일로 넓어지고 구조 구역(120 × 90 cm, 벽 10 cm)이 생겨요 — 입구에 은색 띠(컬러 센서 반사광이 흰 바닥보다 높음), 출구에 검은 띠, 구석 둘에 대피 지점(초록 · 빨강 직각삼각형, 빗변 벽 6 cm). 조난자 공(지름 4.5 cm)은 은색 둘(살아 있음) · 검정 하나(죽음) — 집게(바퀴 아닌 첫 모터, 보통 A)로 잡고, 팔(바퀴 아닌 둘째 모터, 보통 D)을 100° 넘게 올려 집게를 열면 로봇 위 바구니(3개)에 담겨요. 팔을 170° 넘게 올리면 바구니를 밀어 뒤로 쏟아요 — 빗변 벽(6 cm)에 뒤로 바짝 붙어 쏟아야 삼각형 안에 들어가 구조돼요. 로봇 몸과 집게도 벽에 막혀요. 살아 있는 둘은 초록, 죽은 하나는 둘 다음에 빨강에 넣을 때마다 점수 배율 ×1.4, 출구 띠로 나가면 30점. Pixy2 물체 신호: 1 은색 공 · 2 검정(공 · 출구 띠) · 3 초록 · 4 빨강 대피 지점(구역 안에서만, 가로 60°). Pixy2 를 달면 보라 테두리가 카메라가 보는 바닥, 보라 선이 선 추적 벡터(교차로면 끝이 주황). 구석의 작은 창은 Pixy2 카메라 화면이에요 — 구역 밖에서는 바닥과 선 추적 화살, 구역 안에서는 물체 신호 네모(누르면 다른 구석으로). 레스큐 메이즈 경기장: 30 cm 타일 8 × 5, 벽 높이 12.5 cm, 경기마다 새 미로 — 검정 타일(들어가면 진행 실패) · 파랑 타일(5초 멈춤, 30점) · 은색 체크포인트(10점) · 과속방지턱(5점) · 경사로(오르막 · 올라간 타일 · 내리막, 지나면 10점) · 계단(가운데가 꼭대기, 10점) · 장애물(높이 16 cm 상자). 벽으로 둘러싼 2 × 2 위험 구역은 입구 안쪽 타일이 빨강이고, 안에 잔해(이쑤시개) · 높이 2 cm 과속방지턱 · 장애물이 있어요. 벽의 피해자는 스마일(슬픔 = 다침 · 무표정 = 안정 · 웃음 = 다치지 않음)과 동심원(고리 다섯 색의 합 2 다침 · 1 안정 · 0 다치지 않음 — 검정 −2 · 빨강 −1 · 노랑 0 · 초록 1 · 파랑 2). 피해자 앞 15 cm 안에서 멈춰 불빛(빨강 · 주황 — 초록은 늘 켜진 불이라 신호가 아님)을 0.5초 켜고 0.5초 끄기를 5초 하면 찾음, 그 뒤 바퀴 아닌 첫 모터(보통 A)를 + 로 90° 돌릴 때마다 구조 키트 하나가 로봇 오른쪽에 떨어져요(다침 2개 · 안정 1개). OpenMV 의 cam.victim( ) 은 낮은 포트 것이 오른쪽, 다음 것이 왼쪽 벽을 봐요(25 cm · 가로 70°) — 구석의 초록 테두리 창이 OpenMV 카메라 화면이에요(찾으면 노란 네모). 벽만 따라가서는 못 가는 \'떠 있는 타일\' 은 점수 3배, 출발 타일에서 불을 켠 채 5초 멈추면 탈출 보너스. 부품 모양: ', 'Color, ultrasonic, gyro, touch and infrared (distance) sensors read the mat. Other motors (arms) do not move, but on the rescue mat the first non-wheel motor (usually A) is a gripper: turn it more than 60° in the + direction to close it on the can right in front, and back below 30° to let go. Rescue field: open (no walls round it), 60 cm tiles, gates 19 cm wide inside; the victim is a full Coco Palm can (5.3 cm wide, 13 cm tall); grab it or push it into the green area with the robot body (ramps and bumps are only shapes). Program the red and blue marks as the rulebook says. Maze field: 6 × 4 cells of 25 cm, 15 cm walls, 24 cm paths, a new maze every match; with two ultrasonic sensors they face front and right, with three left, front and right (lowest port first). Rescue Line field: 30 cm tiles, a new course every match; a green marker (2.5 cm) just before an intersection means turn that way, green on both sides is a dead end, the goal tile has a red strip, and CP marks a checkpoint (restart there after a lack of progress). Stage 2 adds an obstacle (a 15 cm brick; find it with an ultrasonic sensor and go round it, and up to 8 s off the course is allowed while you do), ramps (tiles raised 10 cm, blue in the picture), a seesaw (it tips once you pass the hinge), speed bumps (1 cm high) and debris (toothpicks). Stage 3 widens the field to 8 × 5 tiles and adds the evacuation zone (120 × 90 cm, 10 cm walls): a silver strip at the entrance (brighter than the white floor for a color sensor), a black strip at the exit and two evacuation points in corners (green and red right triangles with a 6 cm wall on the long side). The victims are 4.5 cm balls, two silver (alive) and one black (dead): grab one with the gripper (first non-wheel motor, usually A), raise the arm (second non-wheel motor, usually D) past 100° and open the gripper to drop it into the basket on top (holds 3). Raise the arm past 170° and it tips the basket out backwards: back right up to the 6 cm triangle wall first so the balls land inside the triangle. The robot body and the gripper are stopped by walls. Each live victim in green, and the dead one in red after both live ones, multiplies the score by 1.4; leaving over the exit strip gives 30 points. Pixy2 colour signatures: 1 silver ball, 2 black (ball and exit strip), 3 green and 4 red evacuation point (inside the zone only, 60° wide). With a Pixy2, the purple outline is the floor the camera sees and the purple line is its line tracking vector (orange tip at an intersection). The small window in the corner is the Pixy2 camera view: the floor and the line vector outside the zone, signature boxes inside it (click it to move it to another corner). Rescue Maze field: 8 × 5 tiles of 30 cm, 12.5 cm walls, a new maze every match, with a black tile (entering it is a lack of progress), a blue tile (stop 5 s, 30 points), silver checkpoints (10 points), speed bumps (5 points), a ramp (up, a raised tile, down: 10 points each once crossed), stairs (peaked in the middle, 10 points) and an obstacle (a 16 cm box). The 2 × 2 hazard zone is walled in, its entrance tile is red, and inside are debris (toothpicks), a 2 cm speed bump and the obstacle. Victims on the walls are smileys (sad = harmed, straight = stable, smiling = unharmed) and ring targets (the five ring colours add up to 2 harmed, 1 stable, 0 unharmed: black -2, red -1, yellow 0, green 1, blue 2). Stop within 15 cm of a victim and blink the light (red or orange; green is the normal running light and does not count) 0.5 s on and 0.5 s off for 5 s to identify it, then each time the first non-wheel motor (usually A) turns 90° in the + direction, a rescue kit drops on the robot\'s right (2 for harmed, 1 for stable). OpenMV cam.victim( ) on the lower port looks at the right wall and the next one at the left (25 cm, 70° wide); the green-framed window in the corner is the OpenMV camera view (a yellow box when it finds one). Floating tiles, which wall following never reaches, score 3 times; stopping 5 s on the start tile with the light on gives the exit bonus. Part shapes: '),
     h('a', { href: 'https://www.ldraw.org/', target: '_blank', rel: 'noopener' }, 'LDraw.org'), ' (CC BY 2.0)');

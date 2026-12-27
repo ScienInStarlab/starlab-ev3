@@ -1,4 +1,4 @@
-// 실행 막대 — ⬇ 다운로드(컴파일 → 브릭에 보내기) · ▶ 다운로드 후 실행 · ■ 멈춤 · 상태.
+// 실행 막대 — ⬇ 다운로드(컴파일 → 브릭에 보내기) · ▶ 실행 · ■ 멈춤 · 상태.
 // 컴파일 오류는 오른쪽 칸에 목록으로, 누르면 그 블록으로 감.
 import { type CompileResult, compileProgram, type Problem } from '../compiler/compile';
 import type { Ev3Project, ProgramEntry } from '../ev3file/project';
@@ -41,12 +41,12 @@ export interface RunPanel {
 export function runPanel(o: RunPanelOptions): RunPanel {
   const RUN_TIP = L('컴파일해서 브릭에 보내고 바로 실행해요', 'Compile, send to the brick and run right away');
   const DL_TIP = L('컴파일해서 브릭에 보내기만 해요 — 브릭 메뉴에서 골라 실행해요', 'Compile and send to the brick only — run it from the brick menu');
-  const dlBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-dl', title: DL_TIP }, L('⬇ 다운로드', '⬇ Download'));
-  const runBtn = h('button', { type: 'button', class: 'btn btn-sm btn-run', title: RUN_TIP }, L('▶ 다운로드 후 실행', '▶ Download and run'));
+  const dlBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-dl', title: DL_TIP }, L('⬇ 보내기', '⬇ Send'));
+  const runBtn = h('button', { type: 'button', class: 'btn btn-sm btn-run', title: RUN_TIP }, L('▶ 실행', '▶ Run'));
   const simBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-sim', title: L('브릭 연결은 그대로 두고 이 화면의 가상 브릭에서 돌려요', 'Keep the brick connected and run on the virtual brick on this screen'), hidden: true }, L('🖥 가상 브릭에서 실행', '🖥 Run on virtual brick'));
   const stopBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-stop', title: L('브릭 프로그램 멈춤', 'Stop the brick program'), disabled: true }, L('■ 멈춤', '■ Stop'));
   const status = h('span', { class: 'run-status', role: 'status' });
-  const matBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-sim', title: L('가상 브릭에서 돌리고 3D 로봇 · 매트를 바로 열어요', 'Run on the virtual brick and open the 3D robot and mat') }, L('🤖 매트에서 실행', '🤖 Run on the mat'));
+  const matBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost btn-sim', title: L('가상 브릭에서 돌리고 3D 로봇 · 매트를 바로 열어요', 'Run on the virtual brick and open the 3D robot and mat') }, L('🤖 매트', '🤖 Mat'));
   const el = h('div', { class: 'runbar' }, dlBtn, runBtn, matBtn, simBtn, stopBtn, status);
   let busy = false;
   let poll: number | undefined;
@@ -63,7 +63,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     const e = o.current();
     const can = !!e?.program && !e.myBlock;
     runBtn.disabled = dlBtn.disabled = simBtn.disabled = matBtn.disabled = busy || !can;
-    simBtn.hidden = !brick(); // 브릭이 없으면 ▶ 다운로드 후 실행이 곧 가상 브릭
+    simBtn.hidden = !brick(); // 브릭이 없으면 ▶ 실행이 곧 가상 브릭
     runBtn.title = e?.myBlock ? L('내 블록은 프로그램 안에서 실행돼요', 'My Blocks run inside a program') : RUN_TIP;
     dlBtn.title = e?.myBlock ? L('내 블록은 그것을 쓰는 프로그램과 함께 보내져요', 'My Blocks are sent along with the programs that use them') : DL_TIP;
     stopBtn.disabled = !brick() && !vb?.isRunning;
@@ -147,8 +147,8 @@ export function runPanel(o: RunPanelOptions): RunPanel {
         say(L('브릭이 연결되지 않았어요', 'No brick connected'), 'err');
         o.showDetail(
           h('h2', {}, L('브릭을 연결하세요', 'Connect a brick')),
-          h('p', { class: 'muted' }, L('다운로드는 EV3 브릭에 프로그램을 보내 두는 거라 브릭이 연결되어 있어야 해요. 연결한 뒤 ⬇ 다운로드를 다시 누르세요.', 'Download stores the program on the EV3 brick, so a brick must be connected. Connect one, then click ⬇ Download again.')),
-          h('p', { class: 'hint' }, L('EV3 없이 동작을 보려면 ▶ 다운로드 후 실행 — 가상 브릭에서 돌아요.', 'To see it run without an EV3, click ▶ Download and run — it runs on a virtual brick.')),
+          h('p', { class: 'muted' }, L('다운로드는 EV3 브릭에 프로그램을 보내 두는 거라 브릭이 연결되어 있어야 해요. 연결한 뒤 ⬇ 보내기를 다시 누르세요.', 'Download stores the program on the EV3 brick, so a brick must be connected. Connect one, then click ⬇ Send again.')),
+          h('p', { class: 'hint' }, L('EV3 없이 동작을 보려면 ▶ 실행 — 가상 브릭에서 돌아요.', 'To see it run without an EV3, click ▶ Run — it runs on a virtual brick.')),
           connectRow(),
         );
         return;
@@ -171,14 +171,14 @@ export function runPanel(o: RunPanelOptions): RunPanel {
           h('h2', {}, L('다운로드했어요', 'Downloaded')),
           h('p', { class: 'muted' }, L(`브릭의 ${where} 에 저장했어요. 브릭 화면의 파일 메뉴(두 번째 탭)에서 프로젝트 폴더 → ${e.name} 을 골라 가운데 버튼을 누르면 실행돼요.`, `Saved to ${where} on the brick. To run it, open the file menu (second tab) on the brick screen, choose the project folder → ${e.name}, and press the center button.`)),
           res.warnings.length ? h('ul', { class: 'errs warn-list' }, ...res.warnings.map((w) => h('li', {}, w.text))) : null,
-          h('p', { class: 'hint' }, L('바로 돌려 보려면 ▶ 다운로드 후 실행.', 'To run it right away, click ▶ Download and run.')),
+          h('p', { class: 'hint' }, L('바로 돌려 보려면 ▶ 실행.', 'To run it right away, click ▶ Run.')),
         );
         return;
       }
       say(L(`실행 중${part} · ${plan.rbfPath.replace('../prjs/', '')}`, `Running${part} · ${plan.rbfPath.replace('../prjs/', '')}`), 'ok');
       o.showDetail(
         h('h2', {}, L('실행 중이에요', 'Running') + part),
-        part ? h('p', { class: 'hint' }, L('다른 시작 블록 줄은 이번엔 돌지 않아요. 브릭에 저장된 파일도 이 줄만 들어 있어요 — 전체를 보내려면 ▶ 다운로드 후 실행.', 'Other Start block sequences do not run this time, and the file saved on the brick contains only this one — to send everything, click ▶ Download and run.')) : null,
+        part ? h('p', { class: 'hint' }, L('다른 시작 블록 줄은 이번엔 돌지 않아요. 브릭에 저장된 파일도 이 줄만 들어 있어요 — 전체를 보내려면 ▶ 실행.', 'Other Start block sequences do not run this time, and the file saved on the brick contains only this one — to send everything, click ▶ Run.')) : null,
         h('p', { class: 'muted' }, L(`브릭의 ${plan.rbfPath.replace('../prjs/', '')} 에 저장했어요. 다음엔 브릭 메뉴에서도 실행할 수 있어요.`, `Saved to ${plan.rbfPath.replace('../prjs/', '')} on the brick. Next time you can also run it from the brick menu.`)),
         res.warnings.length ? h('ul', { class: 'errs warn-list' }, ...res.warnings.map((w) => h('li', {}, w.text))) : null,
         h('p', { class: 'hint' }, L('멈추려면 ■ 멈춤, 또는 브릭의 뒤로 버튼.', 'To stop, click ■ Stop or press the Back button on the brick.')),
@@ -202,7 +202,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
       try {
         await connect(kind);
         after?.();
-        o.showDetail(h('p', { class: 'muted' }, L('브릭을 연결했어요. ⬇ 다운로드 또는 ▶ 다운로드 후 실행을 누르세요.', 'Brick connected. Click ⬇ Download or ▶ Download and run.')));
+        o.showDetail(h('p', { class: 'muted' }, L('브릭을 연결했어요. ⬇ 보내기 또는 ▶ 실행을 누르세요.', 'Brick connected. Click ⬇ Send or ▶ Run.')));
       } catch (err) {
         const m = (err as Error).message || L('연결하지 못했어요.', 'Could not connect.');
         if ((err as Error).name !== 'NotFoundError' && !NOT_PICKED_RE.test(m)) {
@@ -217,7 +217,7 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     return h('div', { class: 'conn-row' }, s?.hid !== false ? usb : null, s?.serial !== false || isMac() ? bt : null);
   }
 
-  function runVirtual(e: ProgramEntry, rbf: Uint8Array, files: { path: string; bytes: Uint8Array }[], warns: string[]) {
+  function runVirtual(_e: ProgramEntry, rbf: Uint8Array, files: { path: string; bytes: Uint8Array }[], warns: string[]) {
     const map = new Map<string, Uint8Array>();
     for (const f of files) map.set(f.path.replace(/^.*\//, ''), f.bytes);
     const v = new VirtualBrick({
@@ -235,9 +235,6 @@ export function runPanel(o: RunPanelOptions): RunPanel {
     if (import.meta.env.DEV) (window as unknown as { __vb: VirtualBrick }).__vb = v;
     const on = !!brick();
     o.showDetail(
-      h('h2', {}, L('가상 브릭', 'Virtual brick')),
-      on ? h('p', { class: 'muted' }, L(`브릭은 연결된 채로 두고 ${e.name} 를 가상 브릭에서 돌려요. 화면 · 표시등 · 소리 · 모터가 움직이고, 센서 값은 아래에서 바꿔요. 실제 브릭에서 돌리려면 ▶ 다운로드 후 실행.`, `The brick stays connected; ${e.name} runs on the virtual brick. The screen, lights, sounds and motors work; change sensor values below. To run it on the brick, click ▶ Download and run.`)) :
-      h('p', { class: 'muted' }, L(`EV3 가 연결되지 않아 ${e.name} 를 가상 브릭에서 돌려요. 화면 · 표시등 · 소리 · 모터가 움직이고, 센서 값은 아래에서 바꿔요. 뒤로 버튼(왼쪽 위)이나 ■ 멈춤으로 멈춰요.`, `No EV3 is connected, so ${e.name} runs on a virtual brick. The screen, lights, sounds and motors work; change sensor values below. Stop it with the Back button (top left) or ■ Stop.`)),
       v.el,
       warns.length ? h('ul', { class: 'errs warn-list' }, ...warns.map((w) => h('li', {}, w))) : null,
       on ? null : h('p', { class: 'hint' }, L('실제 브릭에서 돌리려면 연결하세요.', 'Connect a brick to run it on real hardware.')),

@@ -4,6 +4,8 @@ export interface Support {
   hid: boolean;
   /** 블루투스 연결: navigator.serial */
   serial: boolean;
+  /** 스파이크 블루투스: navigator.bluetooth (없으면 false) */
+  ble?: boolean;
   /** https 또는 localhost (두 API 모두 보안 연결에서만 열림) */
   secure: boolean;
   /** 파일 저장: File System Access API ('다른 이름으로 저장') */
@@ -29,12 +31,14 @@ export function detectSupport(
   const hid = 'hid' in nav && !!(nav as { hid?: unknown }).hid;
   const serial = 'serial' in nav && !!(nav as { serial?: unknown }).serial;
   const secure = !!win.isSecureContext;
+  const ble = 'bluetooth' in nav && !!(nav as { bluetooth?: unknown }).bluetooth;
   const saveAs = typeof win.showSaveFilePicker === 'function';
   return {
     hid,
     serial,
     secure,
     saveAs,
+    ble,
     ok: hid && serial && secure,
     browser: detectBrowser(nav.userAgent || ''),
   };

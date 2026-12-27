@@ -18,7 +18,7 @@ import { isMac } from '../transport/helper';
 import type { TransportKind } from '../transport/types';
 import { connFailBox, NOT_PICKED_RE } from '../ui/conn-fail';
 import { brick, connect, onBrick } from '../ui/connection';
-import { h, put } from '../ui/dom';
+import { h, menu, put, sideResizer } from '../ui/dom';
 import { importButton, importGuide, mediaPicker } from '../ui/media-picker';
 import { API, BUILTINS, ENUMS, MEDIA, MODULES } from './api';
 import { askAiDialog, type AskMode } from './ask-ai';
@@ -193,13 +193,13 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   // ── 위 줄 ──
   const btn = (text: string, title: string, cls: string, f: () => void) => h('button', { type: 'button', class: 'btn btn-sm ' + cls, title, onclick: f }, text);
   const name = h('input', { class: 'input input-sm py-name', value: first.name, 'aria-label': L('프로그램 이름', 'Program name'), title: L('프로그램 이름 — 브릭에는 영어 · 숫자로 보여요', 'Program name — use English letters and numbers for the brick'), maxlength: '32', spellcheck: 'false' });
-  const runBtn = btn(L('▶ 다운로드 후 실행', '▶ Download and run'), L('컴파일해서 브릭에 보내고 바로 실행해요 — 브릭이 없으면 가상 브릭에서 (Ctrl/⌘ + Enter)', 'Compile, send to the brick and run — on a virtual brick if none is connected (Ctrl/⌘ + Enter)'), 'btn-run', () => void go(true));
-  const dlBtn = btn(L('⬇ 다운로드', '⬇ Download'), L('컴파일해서 브릭에 보내기만 해요', 'Compile and send to the brick only'), 'btn-ghost btn-dl', () => void go(false));
-  const matBtn = btn(L('🤖 매트에서 실행', '🤖 Run on the mat'), L('가상 브릭에서 돌리고 3D 로봇 · 매트를 바로 열어요', 'Run on the virtual brick and open the 3D robot and mat'), 'btn-ghost btn-sim', () => {
+  const runBtn = btn(L('▶ 실행', '▶ Run'), L('컴파일해서 브릭에 보내고 바로 실행해요 — 브릭이 없으면 가상 브릭에서 (Ctrl/⌘ + Enter)', 'Compile, send to the brick and run — on a virtual brick if none is connected (Ctrl/⌘ + Enter)'), 'btn-run', () => void go(true));
+  const dlBtn = btn(L('⬇ 보내기', '⬇ Send'), L('컴파일해서 브릭에 보내기만 해요', 'Compile and send to the brick only'), 'btn-ghost btn-dl', () => void go(false));
+  const matBtn = btn(L('🤖 매트', '🤖 Mat'), L('가상 브릭에서 돌리고 3D 로봇 · 매트를 바로 열어요', 'Run on the virtual brick and open the 3D robot and mat'), 'btn-ghost btn-sim', () => {
     openWorldNext(matFromText(text()));
     void go(true, true);
   });
-  const simBtn = btn(L('🖥 가상 브릭에서 실행', '🖥 Run on virtual brick'), L('브릭 연결은 그대로 두고 이 화면의 가상 브릭에서 돌려요', 'Keep the brick connected and run on the virtual brick on this screen'), 'btn-ghost btn-sim', () => void go(true, true));
+  const simBtn = btn(L('🖥 가상 브릭', '🖥 Virtual brick'), L('브릭 연결은 그대로 두고 이 화면의 가상 브릭에서 돌려요', 'Keep the brick connected and run on the virtual brick on this screen'), 'btn-ghost btn-sim', () => void go(true, true));
   const stopBtn = btn(L('■ 멈춤', '■ Stop'), L('프로그램 멈춤', 'Stop the program'), 'btn-ghost btn-stop', () => void stop());
   const status = h('span', { class: 'run-status', role: 'status' });
   const say = (t: string, kind = '') => {
@@ -211,12 +211,14 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
       btn(o.back?.label ?? L('← 처음', '← Home'), o.back?.title ?? L('첫 화면으로 — 쓰던 글은 남아 있어요', 'Back to the home screen — your code is kept'), 'btn-ghost', () => o.onBack()),
       name,
       h('span', { class: 'py-ext' }, '.py'),
-      btn(L('새로', 'New'), L('처음 글로 새로 시작', 'Start over with a new program'), 'btn-ghost', () => replace({ name: 'main', src: STARTER })),
-      btn(L('열기', 'Open'), L('.py 파일 열기', 'Open a .py file'), 'btn-ghost', pick),
-      btn(L('저장', 'Save'), L('.py 파일로 저장 (Ctrl/⌘ + S)', 'Save as a .py file (Ctrl/⌘ + S)'), 'btn-ghost', () => void saveFile()),
-      btn(L('🤖 AI 에게 물어보기', '🤖 Ask an AI'), L('코드 · 오류를 정리해 내가 쓰는 AI 에 붙여 넣을 글을 만들어요', 'Make a message with your code and errors to paste into the AI you use'), 'btn-ghost', () => ask(problems.length ? 'hint' : 'explain')),
+      menu(L('파일 ▾', 'File ▾'), L('새로 · 열기 · 저장', 'New, open, save'), [
+        [L('새로 만들기', 'New'), L('처음 글로 새로 시작', 'Start over with a new program'), () => replace({ name: 'main', src: STARTER })],
+        [L('열기…', 'Open…'), L('.py 파일 열기', 'Open a .py file'), pick],
+        [L('저장 (⌘S)', 'Save (⌘S)'), L('.py 파일로 저장 (Ctrl/⌘ + S)', 'Save as a .py file (Ctrl/⌘ + S)'), () => void saveFile()],
+      ]),
+      btn(L('🤖 AI', '🤖 AI'), L('코드 · 오류를 정리해 내가 쓰는 AI 에 붙여 넣을 글을 만들어요', 'Make a message with your code and errors to paste into the AI you use'), 'btn-ghost', () => ask(problems.length ? 'hint' : 'explain')),
     ),
-    h('div', { class: 'runbar' }, dlBtn, runBtn, matBtn, simBtn, stopBtn, status),
+    h('div', { class: 'runbar' }, status, runBtn, dlBtn, matBtn, simBtn, stopBtn),
   );
 
   // ── 오른쪽: 안내서 / 실행 ──
@@ -224,7 +226,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   const chips = h('div', { class: 'py-chips' });
   const list = h('div', { class: 'py-list' });
   const guideBox = h('div', { class: 'py-guide' }, q, chips, list);
-  const runBox = h('div', { class: 'py-run' }, h('p', { class: 'muted' }, L('▶ 다운로드 후 실행을 누르면 여기에 나와요. EV3 가 연결되지 않았으면 가상 브릭에서 돌아요.', 'Click ▶ Download and run to see it here. Without an EV3 it runs on a virtual brick.')), connectRow());
+  const runBox = h('div', { class: 'py-run' }, h('p', { class: 'muted' }, L('▶ 실행을 누르면 여기에 나와요. EV3 가 연결되지 않았으면 가상 브릭에서 돌아요.', 'Click ▶ Run to see it here. Without an EV3 it runs on a virtual brick.')), connectRow());
   const tabG = h('button', { type: 'button', class: 'py-tab', onclick: () => tab('guide') }, L('📖 API 안내서', '📖 API guide'));
   const tabS = h('button', { type: 'button', class: 'py-tab', onclick: () => tab('sample') }, L('💡 샘플', '💡 Samples'));
   const sampleBox = h('div', { class: 'py-samples' }, h('p', { class: 'muted' }, L('쉬운 것부터 차례로 있어요. 쓰던 코드를 지우지 않고 보려면 코드 보기, 실행해 보려면 편집기로 열기를 누르세요.', 'Easiest first. Use View code to look without replacing your code, or Open in editor to run it.')), ...SAMPLES.map(sampleCard));
@@ -232,6 +234,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   const fold = h('button', { type: 'button', class: 'py-tab py-fold', title: L('오른쪽 칸 접기 · 펴기', 'Hide or show this panel'), 'aria-label': L('오른쪽 칸 접기 · 펴기', 'Hide or show this panel'), onclick: () => side.classList.toggle('folded') }, '⇥');
   // 포트 뷰는 머리줄로 옮김(2026-12-23)
   const side = h('aside', { class: 'py-side' }, h('div', { class: 'py-tabs' }, tabG, tabS, tabR, fold), guideBox, sampleBox, runBox);
+  side.prepend(sideResizer(side, 'py.sideW', 300));
   let group = '';
   function tab(t: 'guide' | 'sample' | 'run') {
     side.classList.remove('folded');
@@ -465,7 +468,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
   // ── 실행 ──
   function refresh() {
     runBtn.disabled = dlBtn.disabled = simBtn.disabled = matBtn.disabled = busy;
-    simBtn.hidden = !brick(); // 브릭이 없으면 ▶ 다운로드 후 실행이 곧 가상 브릭
+    simBtn.hidden = !brick(); // 브릭이 없으면 ▶ 실행이 곧 가상 브릭
     stopBtn.disabled = !brick() && !vb?.isRunning;
   }
   function stopPoll() {
@@ -492,7 +495,7 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
     const real = async (kind: TransportKind) => {
       try {
         await connect(kind);
-        put(runBox, h('p', { class: 'muted' }, L('브릭을 연결했어요. ⬇ 다운로드 또는 ▶ 다운로드 후 실행을 누르세요.', 'Brick connected. Click ⬇ Download or ▶ Download and run.')));
+        put(runBox, h('p', { class: 'muted' }, L('브릭을 연결했어요. ⬇ 보내기 또는 ▶ 실행을 누르세요.', 'Brick connected. Click ⬇ Send or ▶ Run.')));
       } catch (err) {
         const m = (err as Error).message || L('연결하지 못했어요.', 'Could not connect.');
         if ((err as Error).name !== 'NotFoundError' && !NOT_PICKED_RE.test(m)) put(runBox, connFailBox(m), connectRow());
@@ -582,10 +585,8 @@ export function pythonView(o: PythonViewOptions): HTMLElement {
     });
     vb = v;
     const on = !!brick();
-    put(runBox, h('h3', {}, L('가상 브릭', 'Virtual brick')),
-      h('p', { class: 'muted' }, on
-        ? L('브릭은 연결된 채로 두고 가상 브릭에서 돌려요. 센서 값은 아래에서 바꿔요.', 'The brick stays connected; this runs on the virtual brick. Change sensor values below.')
-        : L('EV3 가 연결되지 않아 가상 브릭에서 돌려요. 센서 값은 아래에서 바꿔요.', 'No EV3 is connected, so it runs on a virtual brick. Change sensor values below.')),
+    // 머리글 · 설명은 뺌 — 위 탭(가상 브릭 · 매트)이 말해 줌
+    put(runBox,
       warns, v.el, on ? null : connectRow());
     v.start();
     say(L('가상 브릭에서 실행 중', 'Running on the virtual brick'), 'ok');

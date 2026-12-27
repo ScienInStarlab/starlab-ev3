@@ -1,5 +1,5 @@
 # mat: rmaze
-# RoboCupJunior Rescue Maze: click '🤖 Run on the mat' above
+# RoboCupJunior Rescue Maze: click '🤖 Mat' above
 # It drives the 30 cm tile maze one tile at a time with the right-hand rule (follow the right wall). The maze, colored tiles and victims are new every match.
 # On each tile the OpenMV camera looks at the right wall. When it sees a victim the robot stops and blinks its light (0.5 s on, 0.5 s off) for 5 s,
 # then drops rescue kits: 2 for a harmed victim, 1 for a stable one (one kit each time the kit motor turns 90°).

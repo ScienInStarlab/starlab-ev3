@@ -1,5 +1,5 @@
 # mat: maze
-# RoboCup Maze Basic: click '🤖 Run on the mat' above
+# RoboCup Maze Basic: click '🤖 Mat' above
 # Follows the right-hand wall one 25 cm cell at a time. The maze is new every match, so the path
 # cannot be planned ahead: in every cell the ultrasonic sensors check for walls on the right and in front.
 # On the black tile it shows D on the screen; on the red tile it shows F and turns the light red; it clears them on leaving.

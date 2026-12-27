@@ -10,7 +10,7 @@ import { openPalette, paletteBar, paletteDrag } from './palette';
 import { caseLabel } from './diagram';
 import type { Support } from '../support';
 import { diagramView, showCase, type DiagramView, FAMILY_COLOR, type SlotHit } from './diagram';
-import { add, h, put } from './dom';
+import { add, h, put, sideResizer } from './dom';
 import { runPanel } from './run-panel';
 import { paramEditor } from './param-edit';
 import { modePopover, popover, portPopover, valuePopover, varPopover } from './popover';
@@ -208,7 +208,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     if (holder.contains(t) || carry.tile.parentElement?.parentElement?.contains(t)) return;
     endCarry();
   }, true);
-  detailCol.append(detail);
+  detailCol.append(sideResizer(detailCol, 'proj.sideW', 260), detail);
   root.append(side, stage, detailCol);
 
   let current: ProgramEntry | undefined;
@@ -325,9 +325,9 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
   let picked: Node | null = null;
   const undo = undoStackOf(proj);
   const say = opts.toast ?? ((m: string) => alert(m));
-  const addBtn = h('button', { type: 'button', class: 'btn btn-sm', title: L('고른 블록 뒤에 넣어요 (안 고르면 맨 끝)', 'Insert after the selected block (or at the end if none)') }, L('🔍 찾아 넣기', '🔍 Add block')) as HTMLButtonElement;
-  const delBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('고른 블록 삭제 (Delete)', 'Delete selected blocks (Delete)'), disabled: true }, L('🗑 삭제', '🗑 Delete')) as HTMLButtonElement;
-  const undoBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('되돌리기 (⌘/Ctrl + Z)', 'Undo (⌘/Ctrl + Z)'), disabled: !undo.length }, L('↶ 되돌리기', '↶ Undo')) as HTMLButtonElement;
+  const addBtn = h('button', { type: 'button', class: 'btn btn-sm', title: L('고른 블록 뒤에 넣어요 (안 고르면 맨 끝)', 'Insert after the selected block (or at the end if none)') }, L('🔍 블록 찾기', '🔍 Find block')) as HTMLButtonElement;
+  const delBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('고른 블록 삭제 (Delete)', 'Delete selected blocks (Delete)'), disabled: true }, '🗑') as HTMLButtonElement;
+  const undoBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('되돌리기 (⌘/Ctrl + Z)', 'Undo (⌘/Ctrl + Z)'), disabled: !undo.length }, '↶') as HTMLButtonElement;
   const pyBtn = opts.toPython
     ? h('button', {
         type: 'button',
@@ -338,7 +338,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
           if (current.myBlock) return say(L('마이 블록은 그 블록을 쓰는 프로그램을 바꾸면 함수로 함께 바뀌어요.', 'A My Block is converted as a function together with the program that uses it.'));
           opts.toPython!(current.file);
         },
-      }, L('🐍 파이썬으로 바꾸기', '🐍 Convert to Python'))
+      }, L('🐍 파이썬으로', '🐍 To Python'))
     : null;
   title.append(h('div', { class: 'editbar' }, addBtn, delBtn, undoBtn, pyBtn));
   const setPicked = (n: Node | null) => {

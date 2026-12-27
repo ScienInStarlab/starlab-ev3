@@ -101,13 +101,18 @@ function checks(s: Support): HTMLElement {
       h('span', { class: 'label' }, label),
       h('span', { class: 'note' }, note),
     );
-  return h('section', { class: 'checks', 'aria-label': L('이 브라우저 점검', 'Browser check') },
-    h('h2', {}, L('이 브라우저 점검', 'Browser check')),
+  const yes = L('사용할 수 있어요', 'Available');
+  const no = L('없어요', 'Not available');
+  const must = s.hid && s.serial && s.secure;
+  // 다 되면 한 줄로 접어 둠 — 안 되는 것이 있으면 펼쳐서 보여 줌
+  return h('details', { class: 'checks', 'aria-label': L('이 브라우저 점검', 'Browser check'), open: !must },
+    h('summary', {}, L('이 브라우저 점검', 'Browser check'), h('span', { class: must ? 'sum-ok' : 'sum-no' }, must ? L(' — 모두 쓸 수 있어요 ✓', ' — all set ✓') : L(' — 확인이 필요해요', ' — needs attention'))),
     h('ul', {},
-      row(s.hid, L('USB 연결 (WebHID)', 'USB connection (WebHID)'), s.hid ? L('사용할 수 있어요', 'Available') : L('없어요', 'Not available')),
-      row(s.serial, L('블루투스 연결 (Web Serial)', 'Bluetooth connection (Web Serial)'), s.serial ? L('사용할 수 있어요', 'Available') : L('없어요', 'Not available')),
+      row(s.hid, L('EV3 USB 연결 (WebHID)', 'EV3 USB (WebHID)'), s.hid ? yes : no),
+      row(s.serial, L('EV3 블루투스 · 스파이크 USB (Web Serial)', 'EV3 Bluetooth · SPIKE USB (Web Serial)'), s.serial ? yes : no),
+      row(!!s.ble, L('스파이크 블루투스 (Web Bluetooth)', 'SPIKE Bluetooth (Web Bluetooth)'), s.ble ? yes : no, true),
       row(s.secure, L('보안 연결 (https)', 'Secure connection (https)'), s.secure ? L('맞아요', 'Yes') : L('https 주소로 열어 주세요', 'Please open this page over https')),
-      row(s.saveAs, L('다른 이름으로 저장', 'Save as'), s.saveAs ? L('사용할 수 있어요', 'Available') : L('없으면 다운로드로 저장해요', 'Not available — files are saved as downloads'), true),
+      row(s.saveAs, L('다른 이름으로 저장', 'Save as'), s.saveAs ? yes : L('없으면 다운로드로 저장해요', 'Not available — files are saved as downloads'), true),
     ),
   );
 }

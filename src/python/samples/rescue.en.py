@@ -1,5 +1,5 @@
 # mat: rescue
-# RoboCup Rescue Basic — click '🤖 Run on the mat' above
+# RoboCup Rescue Basic — click '🤖 Mat' above
 # Two front color sensors follow the line through the rooms; in the last room (yellow) the
 # ultrasonic sensor finds the victim can, the gripper grabs it and puts it in the green area.
 # Plug in: motor A gripper (+ closes), B and C wheels, sensor 2 left color, 3 right color, 4 ultrasonic (front)
