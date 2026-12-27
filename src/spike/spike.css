@@ -1,15 +1,20 @@
 /* 스파이크 프라임 화면 */
-.spike { max-width: 1400px; margin: 0 auto; padding: 16px 20px 32px; }
+.spike { margin: 0 auto; padding: 8px 14px 24px; width: 100%; box-sizing: border-box; }
 .sp-top { display: flex; align-items: center; }
 .sp-top > * + * { margin-left: 12px; }
-.sp-top h1 { font-size: 22px; margin: 0; }
-.sp-note { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 10px 0 16px; }
-.sp-small { font-size: 12px; margin-top: 20px; }
+.sp-top h1 { font-size: 18px; margin: 0; }
+.sp-note { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 6px 0 10px; }
+.sp-about summary { cursor: pointer; font-weight: 600; }
+.sp-small { font-size: 12px; margin: 6px 0 0; }
+.sp-live[hidden] { display: none; }
 .sp-warn { color: #b91c1c; font-weight: 600; }
 .sp-hubs { display: flex; flex-wrap: wrap; margin: -8px; }
 .sp-hub { flex: 1 1 520px; min-width: 0; margin: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-.sp-hub > * + * { margin-top: 10px; }
-.sp-head { display: flex; align-items: baseline; flex-wrap: wrap; }
+.sp-hub > * + * { margin-top: 8px; }
+.sp-hub { padding: 10px 12px; }
+.sp-head { display: flex; align-items: center; flex-wrap: wrap; }
+.sp-head > .btn { margin-left: 8px; }
+.sp-head [hidden] { display: none; }
 .sp-head h2 { margin: 0 12px 0 0; font-size: 18px; }
 .sp-status { color: var(--muted); font-size: 13px; }
 .sp-status.on { color: #15803d; font-weight: 600; }
@@ -23,26 +28,37 @@
 .sp-live-r { flex: 1; min-width: 0; margin-left: 12px; }
 .sp-imu { font-size: 13px; color: var(--muted); min-height: 18px; }
 .sp-imu span + span { margin-left: 10px; }
-.sp-ports { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 6px; }
+.sp-ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-top: 4px; }
 .sp-port { font-size: 12px; padding: 4px 6px; margin: 2px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-port b { margin-right: 6px; color: var(--ink); }
 .sp-port.on { border-color: var(--brand); color: var(--ink); }
 .sp-code { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .sp-code .cm-editor { height: 320px; font-size: 13px; }
 .sp-name { height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; font-size: 14px; flex: 1 1 140px; min-width: 0; }
-.sp-console { background: #0f172a; color: #e2e8f0; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; border-radius: 8px; padding: 10px; height: 140px; overflow: auto; white-space: pre-wrap; margin-bottom: 0; }
+.sp-console { background: #0f172a; color: #e2e8f0; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; border-radius: 8px; padding: 8px 10px; height: 96px; overflow: auto; white-space: pre-wrap; margin-bottom: 0; }
 @media (max-width: 640px) { .sp-ports { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 html.in-spike:not(.ev3-on) .pp-bar { display: none; }
 .sp-add { flex: 1 1 100%; margin: 8px; min-height: 48px; border: 2px dashed var(--line); border-radius: 12px; background: transparent; color: inherit; font-weight: 700; font-size: 15px; cursor: pointer; }
 .sp-add:hover { border-color: #2B8CEE; color: #2B8CEE; }
-.sp-hub-x { margin-left: auto; }
+
 .sp-mode { display: inline-flex; border: 1px solid var(--line, #d8dde6); border-radius: 8px; overflow: hidden; }
 .sp-mode button { border: 0; background: transparent; padding: 6px 12px; font-weight: 600; cursor: pointer; color: inherit; }
 .sp-mode button.on { background: #2B8CEE; color: #fff; }
 /* 허브 하나 = 화면 가득 크게 · 둘 = 반씩 (좁은 화면은 위아래) */
 .sp-hubs .sp-hub { flex: 1 1 100%; }
-.sp-hubs:not(.sp-two) .sp-code .cm-editor { height: 520px; font-size: 14px; }
-.sp-hubs:not(.sp-two) .wb-host { height: 620px; }
+/* 코딩 칸은 창 높이에 맞춰 크게 (EV3 화면처럼) */
+.sp-hubs .sp-code .cm-editor, .sp-hubs .wb-host { height: max(360px, calc(100vh - 250px)); }
+.sp-hubs:not(.sp-two) .sp-code .cm-editor { font-size: 14px; }
 .sp-hubs.sp-two .sp-hub { flex: 1 1 0; }
 @media (max-width: 1000px) { .sp-hubs.sp-two .sp-hub { flex: 1 1 100%; } }
+.sp-run { margin-left: auto; display: inline-flex; align-items: center; }
+.sp-run > * { margin-left: 6px; }
+.sp-hub-x { margin-left: 6px; }
+.sp-tools { margin-top: 0; }
+.sp-con { display: flex; align-items: center; }
+.sp-con-bar { border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 13px; padding: 2px 0; cursor: pointer; }
+.sp-con-clear { margin-left: 8px; }
+.sp-con [hidden], .sp-console[hidden] { display: none; }
+.sp-console { margin-top: 4px !important; }
+html.in-spike .spike .sp-top { margin-bottom: 2px; }
