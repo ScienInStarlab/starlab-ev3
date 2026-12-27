@@ -8,6 +8,7 @@ import { h } from './ui/dom';
 import { header } from './ui/header';
 import { brickView } from './ui/brick-view';
 import { connect, onBrick, resume } from './ui/connection';
+import { isSpikePython } from './spike/detect';
 import { home } from './ui/home';
 import { dropZone, pickFile } from './ui/open';
 import { projectView } from './ui/project-view';
@@ -76,7 +77,11 @@ async function openFile(f: File) {
     return;
   }
   if (/\.py$/i.test(f.name)) {
-    await showPython({ name: f.name.replace(/\.py$/i, ''), src: (await f.text()).replace(/\r\n?/g, '\n') });
+    const src = (await f.text()).replace(/\r\n?/g, '\n');
+    const name = f.name.replace(/\.py$/i, '');
+    // 스파이크 파이썬(hub · runloop …)이면 스파이크 화면, 아니면 EV3 파이썬
+    if (isSpikePython(src)) await showSpike({ name, code: src }, 'python');
+    else await showPython({ name, src });
     return;
   }
   if (!/\.ev3$/i.test(f.name)) {
