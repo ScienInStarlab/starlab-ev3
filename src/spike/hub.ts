@@ -193,6 +193,7 @@ export class SpikeHub {
   async disconnect(): Promise<void> {
     const l = this.link;
     if (!l) return;
+    this.pollOn = false;
     try { await this.send(req.deviceNotify(0)); } catch { /* 이미 끊김 */ }
     this.link = null;
     await l.close();
@@ -234,14 +235,40 @@ export class SpikeHub {
       this.info = parseInfo(m);
       const n = await this.ask(req.hubName(), MSG.GetHubNameResponse, 2000).catch(() => null);
       if (n) this.name = cstrAt(n, 1) || this.name;
-      await this.ask(req.deviceNotify(250), MSG.DeviceNotificationResponse, 2000).catch(() => null);
+      if (usb) this.startPoll();
+      else await this.ask(req.deviceNotify(250), MSG.DeviceNotificationResponse, 2000).catch(() => null);
     } catch (e) {
       await this.disconnect();
       throw e;
     }
   }
 
+  /** USB 는 장치 알림을 계속 켜 두지 않고 잠깐씩 켰다 끔 —
+   *  알림을 켠 채 케이블을 뽑으면 허브가 USB 로 보내려다 멈춰 블루투스에 답을 못 했음 ('끊기'를 누르면 괜찮았던 까닭) */
+  private pollOn = false;
+  private noteWait: (() => void) | null = null;
+  private startPoll(): void {
+    if (this.pollOn) return;
+    this.pollOn = true;
+    const link = this.link;
+    void (async () => {
+      while (this.pollOn && this.link === link && this.link) {
+        try {
+          const got = new Promise<void>((ok) => { this.noteWait = ok; setTimeout(ok, 400); });
+          await this.ask(req.deviceNotify(50), MSG.DeviceNotificationResponse, 1500);
+          await got;
+          this.noteWait = null;
+          await this.ask(req.deviceNotify(0), MSG.DeviceNotificationResponse, 1500);
+        } catch { /* 끊김 · 바쁨 — 다음 차례에 */ }
+        await sleep(350);
+      }
+      this.pollOn = false;
+    })();
+  }
+
   private closed(): void {
+    this.pollOn = false;
+    this.noteWait = null;
     this.link = null;
     for (const w of this.waiters.splice(0)) {
       clearTimeout(w.t);
@@ -273,6 +300,7 @@ export class SpikeHub {
         this.consoleBuf = this.consoleBuf.slice(k + 1);
       }
     } else if (t === MSG.DeviceNotification) {
+      this.noteWait?.();
       this.devices = parseDevices(m);
       this.ev.onDevices?.(this.devices);
     } else if (t === MSG.ProgramFlowNotification) {
