@@ -23,7 +23,7 @@ describe('첫 화면', () => {
     (el.querySelector('.home-back button') as HTMLButtonElement).click();
     expect(titles()).toEqual(['EV3', '스파이크 프라임']);
     (el.querySelectorAll('.action')[1] as HTMLButtonElement).click();
-    expect(titles()).toEqual(['파이썬', '워드 블록 (스크래치)']);
+    expect(titles()).toEqual(['워드 블록 (스크래치)', '파이썬']);
     (el.querySelector('.home-back button') as HTMLButtonElement).click();
     (el.querySelector('.home-back button') as HTMLButtonElement).click();
     expect(titles()).toEqual(['파일 열기', '새 프로젝트', '브릭 연결']);
