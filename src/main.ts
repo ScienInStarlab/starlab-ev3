@@ -65,8 +65,8 @@ async function openFile(f: File) {
     try {
       const { readLlsp3 } = await import('./spike/llsp3');
       const r = await readLlsp3(await f.arrayBuffer());
-      if (r.type !== 'python') return toast(L('스파이크 워드 블록(스크래치) 프로젝트예요 — 블록 편집은 곧 지원해요. 지금은 파이썬 프로젝트만 열려요.', 'This is a SPIKE word-block (Scratch) project — block editing is coming soon. Only Python projects open for now.'));
-      await showSpike({ name: r.name || f.name.replace(/\.llsp3?$/i, ''), code: r.code, slot: r.slot, id: r.id, created: r.created });
+      if (r.type !== 'python' && !(r.type === 'word-blocks' && r.project)) return toast(L('이 종류의 스파이크 프로젝트는 아직 열 수 없어요.', 'This kind of SPIKE project cannot be opened yet.'));
+      await showSpike({ name: r.name || f.name.replace(/\.llsp3?$/i, ''), code: r.code, slot: r.slot, id: r.id, created: r.created, project: r.project });
     } catch (e) {
       toast(L('스파이크 파일을 열 수 없어요. 스파이크 앱 3 의 .llsp3 파일만 열려요.', 'Could not open the SPIKE file. Only SPIKE App 3 .llsp3 files can be opened.'));
     }
@@ -121,14 +121,15 @@ const actions = {
   python: () => void showPython(),
   connect: () => show(brickView({ support, onBack: goHome, toast })),
   spike: () => void showSpike(),
-  spikePython: () => void showSpike(),
+  spikePython: () => void showSpike(undefined, 'python'),
+  spikeWords: () => void showSpike(undefined, 'words'),
 };
 
 /** 스파이크 프라임 화면 — 열 때만 불러옴 */
-async function showSpike(file?: import('./spike/view').SpikeOpen) {
+async function showSpike(file?: import('./spike/view').SpikeOpen, mode?: import('./spike/view').SpikeMode) {
   try {
     const { spikeView } = await import('./spike/view');
-    show(spikeView({ toast, onBack: goHome, file }), true);
+    show(spikeView({ toast, onBack: goHome, file, mode }), true);
   } catch (e) {
     toast((e as Error).message || L('스파이크 화면을 열지 못했어요.', 'Could not open the SPIKE screen.'));
   }

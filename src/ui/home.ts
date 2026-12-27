@@ -19,13 +19,15 @@ export interface HomeActions {
   spike(): void;
   /** 새 스파이크 파이썬 */
   spikePython?(): void;
+  /** 새 스파이크 워드 블록 */
+  spikeWords?(): void;
 }
 
 const actions = (a: HomeActions, pick: () => void): Action[] => [
   { icon: '📂', title: L('파일 열기', 'Open file'), desc: L('블록 프로젝트(.ev3) · 파이썬 파일(.py)을 열어 보고 · 고치고 · 실행해요', 'Open a block project (.ev3) or a Python file (.py) to view, edit and run it'), run: a.openFile },
   { icon: '✚', title: L('새 프로젝트', 'New project'), desc: L('블록이나 파이썬 가운데 골라 새로 만들어요', 'Start something new with blocks or Python'), run: pick },
   { icon: '🔌', title: L('브릭 연결', 'Connect brick'), desc: L('USB 또는 블루투스로 EV3 를 연결해요', 'Connect your EV3 by USB or Bluetooth'), run: a.connect },
-  { icon: '🟡', title: L('스파이크 프라임', 'SPIKE Prime'), desc: L('USB · 블루투스로 허브 두 대까지 연결해 LEGO 파이썬을 돌려요 (시험판)', 'Connect up to two hubs by USB or Bluetooth and run LEGO Python (preview)'), run: a.spike },
+  { icon: '🟡', title: L('스파이크 프라임', 'SPIKE Prime'), desc: L('USB · 블루투스로 허브 두 대까지 연결해 워드 블록 · LEGO 파이썬을 돌려요 (시험판)', 'Connect up to two hubs by USB or Bluetooth and run word blocks or LEGO Python (preview)'), run: a.spike },
 ];
 
 /** 새 프로젝트 — 먼저 어떤 로봇인지 (EV3 와 스파이크는 API 가 달라서) */
@@ -37,7 +39,7 @@ const devices = (ev3: () => void, spike: () => void): Action[] => [
 /** 스파이크 — 무엇으로 만들지 */
 const spikeLangs = (a: HomeActions): Action[] => [
   { icon: '🐍', title: L('파이썬', 'Python'), desc: L('스파이크 앱과 같은 파이썬 — 펌웨어를 바꾸지 않고, 저장한 파일(.llsp3)은 스파이크 앱에서도 열려요', 'The same Python as the SPIKE app — no firmware change, and saved files (.llsp3) open in the SPIKE app too'), run: a.spikePython ?? a.spike },
-  { icon: '🧩', title: L('워드 블록 (스크래치)', 'Word blocks (Scratch)'), desc: L('스파이크 앱의 워드 블록처럼 블록으로 코딩해요', 'Code with blocks like the SPIKE app word blocks'), stage: L('곧 지원해요', 'Coming soon') },
+  { icon: '🧩', title: L('워드 블록 (스크래치)', 'Word blocks (Scratch)'), desc: L('스파이크 앱과 같은 워드 블록 — 저장한 파일(.llsp3)은 스파이크 앱에서도 열려요 (시험판)', 'The same word blocks as the SPIKE app — saved files (.llsp3) open in the SPIKE app too (preview)'), run: a.spikeWords ?? a.spike },
 ];
 
 /** EV3 — 무엇으로 만들지 */

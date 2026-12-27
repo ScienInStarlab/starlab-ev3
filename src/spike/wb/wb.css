@@ -1,0 +1,14 @@
+/* 워드 블록 편집기 */
+.wb-host { position: relative; height: 460px; border: 1px solid var(--line, #d8dde6); border-radius: 10px; overflow: hidden; background: #f6f7fb; }
+.wb-host .blocklyToolboxDiv { background: #fff; border-right: 1px solid #e6e9f0; padding: 6px 0; }
+.wb-host .blocklyTreeRow { height: 34px; line-height: 34px; margin: 2px 6px; border-radius: 8px; }
+.wb-host .blocklyTreeLabel { font-weight: 600; font-size: 13px; }
+.wb-host .blocklyText { font-weight: 600; }
+.wb-py { margin-top: 6px; max-height: 260px; overflow: auto; font: 12px/1.45 ui-monospace, Menlo, monospace; background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 8px; white-space: pre; }
+.wb-matrix-edit { display: grid; grid-template-columns: repeat(5, 30px); grid-template-rows: repeat(5, 30px); padding: 10px; }
+.wb-matrix-edit button { margin: 2px; border: 0; border-radius: 6px; background: #fff; cursor: pointer; padding: 0; }
+.wb-matrix-row { display: flex; justify-content: center; padding: 0 8px 10px; }
+.wb-matrix-row button { margin: 0 4px; border: 0; border-radius: 6px; padding: 5px 10px; background: #5b45a8; color: #fff; font-weight: 600; cursor: pointer; }
+.sp-mode { display: inline-flex; border: 1px solid var(--line, #d8dde6); border-radius: 8px; overflow: hidden; }
+.sp-mode button { border: 0; background: transparent; padding: 6px 12px; font-weight: 600; cursor: pointer; color: inherit; }
+.sp-mode button.on { background: #2B8CEE; color: #fff; }
