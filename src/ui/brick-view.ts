@@ -89,7 +89,7 @@ function connectPanel(o: BrickViewOptions): HTMLElement {
     connect('sim').catch((err) => o.toast((err as Error).message));
   });
   return h('div', { class: 'conn' },
-    h('h1', {}, L('브릭 연결', 'Connect brick')),
+    h('h1', {}, L('EV3 브릭 연결', 'Connect EV3 brick')),
     h('p', { class: 'muted' }, L('EV3 브릭을 켜고(가운데 단추), 아래 둘 중 하나로 연결하세요. 브릭은 LEGO 기본 펌웨어 그대로 써요.', 'Turn on the EV3 brick (center button) and connect with one of the options below. The brick runs the standard LEGO firmware as is.')),
     h('div', { class: 'conn-cards' },
       card('usb', 'USB', o.support.hid, L('이 브라우저는 USB 연결(WebHID)을 지원하지 않아요. 크롬이나 엣지를 쓰세요.', 'This browser does not support USB connections (WebHID). Please use Chrome or Edge.'), [
