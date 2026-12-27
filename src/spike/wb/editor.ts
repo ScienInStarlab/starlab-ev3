@@ -50,6 +50,8 @@ export function wordEditor(onChange: () => void): WordEditor {
     ws.registerButtonCallback('WB_NEWVAR', () => Blockly.Variables.createVariableButtonHandler(ws!, undefined, ''));
     ws.registerButtonCallback('WB_NEWPROC', newProc);
     ws.addChangeListener((e) => { if (!e.isUiEvent) onChange(); });
+    // 칸 크기가 바뀌면 (허브 추가 · 닫기, 창 크기) 작업판도 맞춤
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (ws) Blockly.svgResize(ws); }).observe(el);
     load(pending ?? sampleProject());
     pending = null;
   };
