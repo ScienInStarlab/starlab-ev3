@@ -6,7 +6,6 @@
 .sp-note { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 6px 0 10px; }
 .sp-about summary { cursor: pointer; font-weight: 600; }
 .sp-small { font-size: 12px; margin: 6px 0 0; }
-.sp-live[hidden] { display: none; }
 .sp-warn { color: #b91c1c; font-weight: 600; }
 .sp-hubs { display: flex; flex-wrap: wrap; margin: -8px; }
 .sp-hub { flex: 1 1 520px; min-width: 0; margin: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
@@ -62,3 +61,12 @@ html.in-spike:not(.ev3-on) .pp-bar { display: none; }
 .sp-con [hidden], .sp-console[hidden] { display: none; }
 .sp-console { margin-top: 4px !important; }
 html.in-spike .spike .sp-top { margin-bottom: 2px; }
+/* 스파이크 포트 뷰 — 늘 보임, 한 줄로 얇게 */
+.sp-live { align-items: center; }
+.sp-matrix { grid-template-columns: repeat(5, 8px); grid-auto-rows: 8px; padding: 5px; }
+.sp-live-r { display: flex; flex-direction: column; }
+.sp-ports { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: 2px; }
+.sp-port { padding: 3px 6px; }
+.sp-imu { min-height: 0; font-size: 12px; }
+@media (max-width: 900px) { .sp-ports { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.sp-hubs.sp-two .sp-ports { grid-template-columns: repeat(3, minmax(0, 1fr)); }
