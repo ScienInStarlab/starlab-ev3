@@ -85,6 +85,11 @@ export class FrameReader {
   private low: number[] = [];
   private high: number[] | null = null;
   constructor(private onMessage: (m: Uint8Array) => void) {}
+  /** 반쯤 받은 것을 버림 (USB 처음에 나오는 REPL 글자 등) */
+  reset(): void {
+    this.low = [];
+    this.high = null;
+  }
   push(chunk: Uint8Array): void {
     for (const b of chunk) {
       if (b === 0x01) {

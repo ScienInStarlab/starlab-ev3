@@ -12,6 +12,8 @@ export type Via = 'usb' | 'ble';
 
 interface Link {
   write(frame: Uint8Array, packet: number): Promise<void>;
+  /** 틀 없이 그대로 보냄 (USB REPL 제어 글자) */
+  raw?(b: Uint8Array): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -33,6 +35,8 @@ export function spikeSupport(): { usb: boolean; ble: boolean; secure: boolean } 
   const n = navigator as Navigator & { bluetooth?: Bt };
   return { usb: !!n.serial, ble: !!n.bluetooth, secure: !!window.isSecureContext };
 }
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 type Waiter = { type: number; ok: (m: Uint8Array) => void; no: (e: Error) => void; t: ReturnType<typeof setTimeout> };
 
@@ -56,6 +60,8 @@ export class SpikeHub {
   private queue: Promise<unknown> = Promise.resolve();
   private reader = new FrameReader((m) => this.onMessage(m));
   private consoleBuf = '';
+  // 한글이 메시지 둘로 잘려 와도 깨지지 않게
+  private td = new TextDecoder();
 
   constructor(public ev: HubEvents = {}) {}
 
@@ -85,7 +91,15 @@ export class SpikeHub {
       if (alive) this.closed();
     })();
     this.link = {
-      write: (f) => writer.write(f),
+      // USB 도 한 번에 크게 쓰면 허브가 버림 — 512바이트씩 5ms 간격 (coderobots.ai 실제 허브 시험)
+      write: async (f, packet) => {
+        const n = Math.min(packet, 512);
+        for (let i = 0; i < f.length; i += n) {
+          if (i) await sleep(5);
+          await writer.write(f.slice(i, i + n));
+        }
+      },
+      raw: (b) => writer.write(b),
       close: async () => {
         alive = false;
         try { await reader.cancel(); } catch { /* 이미 닫힘 */ }
@@ -95,7 +109,7 @@ export class SpikeHub {
       },
     };
     this.via = 'usb';
-    await this.hello();
+    await this.hello(true);
   }
 
   /** 블루투스 — 허브 가운데 단추 옆 블루투스 단추를 눌러 깜박이게 한 뒤 */
@@ -139,10 +153,34 @@ export class SpikeHub {
     this.closed();
   }
 
-  /** 연결 직후 — 문서대로 정보 요청이 먼저 */
-  private async hello(): Promise<void> {
+  /** 정보 요청을 몇 번 되풀이 (허브가 막 켜졌거나 다시 시작하는 중일 때) */
+  private async infoRetry(totalMs: number): Promise<Uint8Array | null> {
+    const end = Date.now() + totalMs;
+    while (Date.now() < end) {
+      this.reader.reset();
+      await this.link?.raw?.(new Uint8Array([0x02])); // 반쯤 받은 틀을 허브 쪽에서도 끝냄
+      const m = await this.ask(req.info(), MSG.InfoResponse, 400).catch(() => null);
+      if (m) return m;
+    }
+    return null;
+  }
+
+  /** 연결 직후 — 문서대로 정보 요청이 먼저.
+   *  USB 는 허브가 MicroPython REPL(글자) 상태로 있을 수 있음 → Ctrl-C · Ctrl-D 로 다시 시작시켜 LEGO 프로토콜로 */
+  private async hello(usb = false): Promise<void> {
     try {
-      this.info = parseInfo(await this.ask(req.info(), MSG.InfoResponse, 3000));
+      let m = await this.infoRetry(usb ? 1600 : 3000);
+      if (!m && usb && this.link?.raw) {
+        await this.link.raw(new Uint8Array([0x03])); // Ctrl-C: 돌던 것 멈춤
+        await sleep(150);
+        await this.link.raw(new Uint8Array([0x04])); // Ctrl-D: 다시 시작 → LEGO 프로토콜
+        await sleep(1500); // 다시 시작해서 대답하기까지 1.5~2초
+        m = await this.infoRetry(6000);
+      }
+      if (!m) throw new Error(usb
+        ? 'no answer over USB — unplug and plug the cable in again, then retry'
+        : 'no answer from the hub');
+      this.info = parseInfo(m);
       const n = await this.ask(req.hubName(), MSG.GetHubNameResponse, 2000).catch(() => null);
       if (n) this.name = cstrAt(n, 1) || this.name;
       await this.ask(req.deviceNotify(250), MSG.DeviceNotificationResponse, 2000).catch(() => null);
@@ -175,7 +213,9 @@ export class SpikeHub {
     }
     if (t === MSG.ConsoleNotification) {
       // 콘솔 글은 조각으로 옴 — 줄 끝에서 끊어 보냄
-      this.consoleBuf += cstrAt(m, 1);
+      let e = 1;
+      while (e < m.length && m[e] !== 0) e++;
+      this.consoleBuf += this.td.decode(m.subarray(1, e), { stream: true });
       const k = this.consoleBuf.lastIndexOf('\n');
       if (k >= 0) {
         this.ev.onConsole?.(this.consoleBuf.slice(0, k + 1));
