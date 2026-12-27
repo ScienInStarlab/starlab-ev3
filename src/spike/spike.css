@@ -32,3 +32,5 @@
 .sp-name { height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; font-size: 14px; flex: 1 1 140px; min-width: 0; }
 .sp-console { background: #0f172a; color: #e2e8f0; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; border-radius: 8px; padding: 10px; height: 140px; overflow: auto; white-space: pre-wrap; margin-bottom: 0; }
 @media (max-width: 640px) { .sp-ports { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.sp-hub.sp-wide { flex-basis: 100%; max-width: none; }
