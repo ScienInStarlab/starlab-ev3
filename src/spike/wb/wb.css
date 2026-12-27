@@ -9,6 +9,3 @@
 .wb-matrix-edit button { margin: 2px; border: 0; border-radius: 6px; background: #fff; cursor: pointer; padding: 0; }
 .wb-matrix-row { display: flex; justify-content: center; padding: 0 8px 10px; }
 .wb-matrix-row button { margin: 0 4px; border: 0; border-radius: 6px; padding: 5px 10px; background: #5b45a8; color: #fff; font-weight: 600; cursor: pointer; }
-.sp-mode { display: inline-flex; border: 1px solid var(--line, #d8dde6); border-radius: 8px; overflow: hidden; }
-.sp-mode button { border: 0; background: transparent; padding: 6px 12px; font-weight: 600; cursor: pointer; color: inherit; }
-.sp-mode button.on { background: #2B8CEE; color: #fff; }

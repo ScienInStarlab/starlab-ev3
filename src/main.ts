@@ -7,7 +7,7 @@ import { L, lang } from './i18n';
 import { h } from './ui/dom';
 import { header } from './ui/header';
 import { brickView } from './ui/brick-view';
-import { connect, resume } from './ui/connection';
+import { connect, onBrick, resume } from './ui/connection';
 import { home } from './ui/home';
 import { dropZone, pickFile } from './ui/open';
 import { projectView } from './ui/project-view';
@@ -37,8 +37,11 @@ function show(el: HTMLElement, wide = false) {
   main.textContent = '';
   main.className = wide ? 'wide' : '';
   document.documentElement.classList.toggle('in-project', wide);
+  // 스파이크 화면에서는 EV3 가 연결됐을 때만 위의 EV3 포트 뷰를 보임
+  document.documentElement.classList.toggle('in-spike', el.classList.contains('spike'));
   main.append(el);
 }
+onBrick((b) => document.documentElement.classList.toggle('ev3-on', !!b));
 
 /** 알림 — 짧은 말은 5초 뒤 저절로, 긴 말(오류 안내 등)은 '확인'을 누를 때까지 남김 */
 function toast(msg: string) {
