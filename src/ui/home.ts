@@ -37,8 +37,8 @@ const devices = (ev3: () => void, spike: () => void): Action[] => [
 
 /** 스파이크 — 무엇으로 만들지 */
 const spikeLangs = (a: HomeActions): Action[] => [
-  { icon: '🐍', title: L('파이썬', 'Python'), desc: L('스파이크 앱과 같은 파이썬 — 펌웨어를 바꾸지 않고, 저장한 파일(.llsp3)은 스파이크 앱에서도 열려요', 'The same Python as the SPIKE app — no firmware change, and saved files (.llsp3) open in the SPIKE app too'), run: a.spikePython ?? a.spike },
   { icon: '🧩', title: L('워드 블록 (스크래치)', 'Word blocks (Scratch)'), desc: L('스파이크 앱과 같은 워드 블록 — 저장한 파일(.llsp3)은 스파이크 앱에서도 열려요 (시험판)', 'The same word blocks as the SPIKE app — saved files (.llsp3) open in the SPIKE app too (preview)'), run: a.spikeWords ?? a.spike },
+  { icon: '🐍', title: L('파이썬', 'Python'), desc: L('스파이크 앱과 같은 파이썬 — 펌웨어를 바꾸지 않고, 저장한 파일(.llsp3)은 스파이크 앱에서도 열려요', 'The same Python as the SPIKE app — no firmware change, and saved files (.llsp3) open in the SPIKE app too'), run: a.spikePython ?? a.spike },
 ];
 
 /** EV3 — 무엇으로 만들지 */
