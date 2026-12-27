@@ -1,0 +1,32 @@
+/* 스파이크 프라임 화면 */
+.spike { max-width: 1400px; margin: 0 auto; padding: 16px 20px 32px; }
+.sp-top { display: flex; align-items: center; }
+.sp-top > * + * { margin-left: 12px; }
+.sp-top h1 { font-size: 22px; margin: 0; }
+.sp-note { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 10px 0 16px; }
+.sp-small { font-size: 12px; margin-top: 20px; }
+.sp-warn { color: #b91c1c; font-weight: 600; }
+.sp-hubs { display: flex; flex-wrap: wrap; margin: -8px; }
+.sp-hub { flex: 1 1 520px; min-width: 0; margin: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.sp-hub > * + * { margin-top: 10px; }
+.sp-head { display: flex; align-items: baseline; flex-wrap: wrap; }
+.sp-head h2 { margin: 0 12px 0 0; font-size: 18px; }
+.sp-status { color: var(--muted); font-size: 13px; }
+.sp-status.on { color: #15803d; font-weight: 600; }
+.sp-row { display: flex; flex-wrap: wrap; align-items: center; margin-left: -6px; margin-top: 4px; }
+.sp-row > * { margin: 6px 0 0 6px; }
+.sp-row [hidden] { display: none; }
+.sp-slot { height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; font-size: 14px; background: #fff; }
+.sp-live { display: flex; align-items: flex-start; }
+.sp-matrix { display: grid; grid-template-columns: repeat(5, 12px); grid-auto-rows: 12px; padding: 8px; background: #111827; border-radius: 8px; flex: none; }
+.sp-matrix i { display: block; margin: 1px; border-radius: 2px; background: #fde68a; opacity: .12; }
+.sp-live-r { flex: 1; min-width: 0; margin-left: 12px; }
+.sp-imu { font-size: 13px; color: var(--muted); min-height: 18px; }
+.sp-imu span + span { margin-left: 10px; }
+.sp-ports { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 6px; }
+.sp-port { font-size: 12px; padding: 4px 6px; margin: 2px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-port b { margin-right: 6px; color: var(--ink); }
+.sp-port.on { border-color: var(--brand); color: var(--ink); }
+.sp-code { width: 100%; box-sizing: border-box; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 10px; resize: vertical; tab-size: 4; }
+.sp-console { background: #0f172a; color: #e2e8f0; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; border-radius: 8px; padding: 10px; height: 140px; overflow: auto; white-space: pre-wrap; margin-bottom: 0; }
+@media (max-width: 640px) { .sp-ports { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

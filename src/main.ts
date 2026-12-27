@@ -109,7 +109,18 @@ const actions = {
   newProject: () => showProject(newProject()),
   python: () => void showPython(),
   connect: () => show(brickView({ support, onBack: goHome, toast })),
+  spike: () => void showSpike(),
 };
+
+/** 스파이크 프라임 화면 — 열 때만 불러옴 */
+async function showSpike() {
+  try {
+    const { spikeView } = await import('./spike/view');
+    show(spikeView({ toast, onBack: goHome }), true);
+  } catch (e) {
+    toast((e as Error).message || L('스파이크 화면을 열지 못했어요.', 'Could not open the SPIKE screen.'));
+  }
+}
 
 function goHome() {
   show(support.ok ? home(support, actions) : unsupported(support, () => show(home(support, actions))));
@@ -117,7 +128,8 @@ function goHome() {
 
 dropZone(document.body, openFile);
 // 주소 끝 ?sim=brick — 가상 브릭으로 바로 브릭 화면
-if (/[?&]sim=brick\b/.test(location.search)) {
+if (/[?&]spike\b/.test(location.search)) void showSpike();
+else if (/[?&]sim=brick\b/.test(location.search)) {
   actions.connect();
   connect('sim').catch((e) => toast((e as Error).message));
 }

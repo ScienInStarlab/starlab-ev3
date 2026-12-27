@@ -1,0 +1,248 @@
+// 스파이크 프라임 허브 하나 — USB(Web Serial) 또는 블루투스(Web Bluetooth)
+// 허브마다 이 객체를 하나씩 만들어 두 대 이상을 동시에 따로 다룬다.
+import { FrameReader, MSG, crc32, crcPadded, cstrAt, pack, parseDevices, parseInfo, req, type DeviceState, type HubInfo } from './protocol';
+
+export const SPIKE_SERVICE = '0000fd02-0000-1000-8000-00805f9b34fb';
+const RX_CHAR = '0000fd02-0001-1000-8000-00805f9b34fb'; // 허브가 받는 쪽 (우리가 씀)
+const TX_CHAR = '0000fd02-0002-1000-8000-00805f9b34fb'; // 허브가 보내는 쪽 (알림)
+/** LEGO USB 회사 번호 */
+export const LEGO_VID = 0x0694;
+
+export type Via = 'usb' | 'ble';
+
+interface Link {
+  write(frame: Uint8Array, packet: number): Promise<void>;
+  close(): Promise<void>;
+}
+
+// Web Bluetooth 중 쓰는 부분만 (외부 타입 패키지 없이)
+interface BtChar extends EventTarget {
+  value?: DataView;
+  startNotifications(): Promise<BtChar>;
+  writeValueWithoutResponse(v: BufferSource): Promise<void>;
+}
+interface BtDevice extends EventTarget {
+  name?: string;
+  gatt?: { connected: boolean; connect(): Promise<{ getPrimaryService(u: string): Promise<{ getCharacteristic(u: string): Promise<BtChar> }> }>; disconnect(): void };
+}
+interface Bt {
+  requestDevice(o: { filters: { services: string[] }[]; optionalServices?: string[] }): Promise<BtDevice>;
+}
+
+export function spikeSupport(): { usb: boolean; ble: boolean; secure: boolean } {
+  const n = navigator as Navigator & { bluetooth?: Bt };
+  return { usb: !!n.serial, ble: !!n.bluetooth, secure: !!window.isSecureContext };
+}
+
+type Waiter = { type: number; ok: (m: Uint8Array) => void; no: (e: Error) => void; t: ReturnType<typeof setTimeout> };
+
+export interface HubEvents {
+  onConsole?(text: string): void;
+  onDevices?(st: DeviceState): void;
+  /** 프로그램이 시작(false) · 멈춤(true) */
+  onProgram?(stopped: boolean): void;
+  onClose?(): void;
+  /** 받은 · 보낸 메시지 기록 (진단) */
+  onLog?(dir: '>' | '<', msg: Uint8Array): void;
+}
+
+export class SpikeHub {
+  via: Via | null = null;
+  name = '';
+  info: HubInfo | null = null;
+  devices: DeviceState = { ports: {} };
+  private link: Link | null = null;
+  private waiters: Waiter[] = [];
+  private queue: Promise<unknown> = Promise.resolve();
+  private reader = new FrameReader((m) => this.onMessage(m));
+  private consoleBuf = '';
+
+  constructor(public ev: HubEvents = {}) {}
+
+  get connected(): boolean {
+    return !!this.link;
+  }
+
+  /** USB — 크롬이 포트 고르기 창을 띄움 (사용자가 누른 단추 안에서 불러야 함) */
+  async connectUsb(): Promise<void> {
+    const serial = navigator.serial;
+    if (!serial) throw new Error('Web Serial');
+    const port = await serial.requestPort({ filters: [{ usbVendorId: LEGO_VID }] });
+    await port.open({ baudRate: 115200 });
+    const reader = port.readable!.getReader();
+    const writer = port.writable!.getWriter();
+    let alive = true;
+    void (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) this.reader.push(value);
+        }
+      } catch {
+        // 케이블을 뽑음
+      }
+      if (alive) this.closed();
+    })();
+    this.link = {
+      write: (f) => writer.write(f),
+      close: async () => {
+        alive = false;
+        try { await reader.cancel(); } catch { /* 이미 닫힘 */ }
+        reader.releaseLock();
+        writer.releaseLock();
+        await port.close().catch(() => {});
+      },
+    };
+    this.via = 'usb';
+    await this.hello();
+  }
+
+  /** 블루투스 — 허브 가운데 단추 옆 블루투스 단추를 눌러 깜박이게 한 뒤 */
+  async connectBle(): Promise<void> {
+    const bt = (navigator as Navigator & { bluetooth?: Bt }).bluetooth;
+    if (!bt) throw new Error('Web Bluetooth');
+    const dev = await bt.requestDevice({ filters: [{ services: [SPIKE_SERVICE] }] });
+    const server = await dev.gatt!.connect();
+    const svc = await server.getPrimaryService(SPIKE_SERVICE);
+    const rx = await svc.getCharacteristic(RX_CHAR);
+    const tx = await svc.getCharacteristic(TX_CHAR);
+    const onNote = () => {
+      const v = tx.value;
+      if (v) this.reader.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    };
+    tx.addEventListener('characteristicvaluechanged', onNote);
+    await tx.startNotifications();
+    let alive = true;
+    dev.addEventListener('gattserverdisconnected', () => { if (alive) this.closed(); });
+    this.link = {
+      write: async (f, packet) => {
+        for (let i = 0; i < f.length; i += packet) await rx.writeValueWithoutResponse(f.slice(i, i + packet));
+      },
+      close: async () => {
+        alive = false;
+        tx.removeEventListener('characteristicvaluechanged', onNote);
+        dev.gatt?.disconnect();
+      },
+    };
+    this.via = 'ble';
+    this.name = dev.name ?? '';
+    await this.hello();
+  }
+
+  async disconnect(): Promise<void> {
+    const l = this.link;
+    if (!l) return;
+    try { await this.send(req.deviceNotify(0)); } catch { /* 이미 끊김 */ }
+    this.link = null;
+    await l.close();
+    this.closed();
+  }
+
+  /** 연결 직후 — 문서대로 정보 요청이 먼저 */
+  private async hello(): Promise<void> {
+    try {
+      this.info = parseInfo(await this.ask(req.info(), MSG.InfoResponse, 3000));
+      const n = await this.ask(req.hubName(), MSG.GetHubNameResponse, 2000).catch(() => null);
+      if (n) this.name = cstrAt(n, 1) || this.name;
+      await this.ask(req.deviceNotify(250), MSG.DeviceNotificationResponse, 2000).catch(() => null);
+    } catch (e) {
+      await this.disconnect();
+      throw e;
+    }
+  }
+
+  private closed(): void {
+    this.link = null;
+    for (const w of this.waiters.splice(0)) {
+      clearTimeout(w.t);
+      w.no(new Error('disconnected'));
+    }
+    this.info = null;
+    this.devices = { ports: {} };
+    this.ev.onClose?.();
+  }
+
+  private onMessage(m: Uint8Array): void {
+    this.ev.onLog?.('<', m);
+    const t = m[0];
+    const i = this.waiters.findIndex((w) => w.type === t);
+    if (i >= 0) {
+      const [w] = this.waiters.splice(i, 1);
+      clearTimeout(w.t);
+      w.ok(m);
+      return;
+    }
+    if (t === MSG.ConsoleNotification) {
+      // 콘솔 글은 조각으로 옴 — 줄 끝에서 끊어 보냄
+      this.consoleBuf += cstrAt(m, 1);
+      const k = this.consoleBuf.lastIndexOf('\n');
+      if (k >= 0) {
+        this.ev.onConsole?.(this.consoleBuf.slice(0, k + 1));
+        this.consoleBuf = this.consoleBuf.slice(k + 1);
+      }
+    } else if (t === MSG.DeviceNotification) {
+      this.devices = parseDevices(m);
+      this.ev.onDevices?.(this.devices);
+    } else if (t === MSG.ProgramFlowNotification) {
+      if (this.consoleBuf) {
+        this.ev.onConsole?.(this.consoleBuf + '\n');
+        this.consoleBuf = '';
+      }
+      this.ev.onProgram?.(m[1] === 1);
+    }
+  }
+
+  private send(msg: Uint8Array): Promise<void> {
+    if (!this.link) return Promise.reject(new Error('not connected'));
+    this.ev.onLog?.('>', msg);
+    const f = pack(msg);
+    return this.link.write(f, this.info?.maxPacket || f.length);
+  }
+
+  /** 보내고 답(type)을 기다림 — 한 번에 하나씩 차례로 */
+  private ask(msg: Uint8Array, type: number, ms = 5000): Promise<Uint8Array> {
+    const run = () =>
+      new Promise<Uint8Array>((ok, no) => {
+        const w: Waiter = { type, ok, no, t: setTimeout(() => { this.waiters.splice(this.waiters.indexOf(w), 1); no(new Error('timeout')); }, ms) };
+        this.waiters.push(w);
+        this.send(msg).catch((e: Error) => {
+          clearTimeout(w.t);
+          this.waiters.splice(this.waiters.indexOf(w), 1);
+          no(e);
+        });
+      });
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+
+  private static okStatus(m: Uint8Array, what: string): void {
+    if (m[1] !== 0) throw new Error(`${what}: NACK`);
+  }
+
+  /** 파이썬 프로그램을 슬롯(0~19)에 올림 — 허브 MicroPython 이 그대로 돌림(LEGO 문법) */
+  async upload(src: string, slot: number, progress?: (done: number, all: number) => void): Promise<void> {
+    if (!this.info) throw new Error('not connected');
+    const data = new TextEncoder().encode(src);
+    SpikeHub.okStatus(await this.ask(req.clearSlot(slot), MSG.ClearSlotResponse), 'clear slot');
+    SpikeHub.okStatus(await this.ask(req.startUpload('program.py', slot, crcPadded(data)), MSG.StartFileUploadResponse), 'start upload');
+    // 조각은 4바이트 배수로 (마지막 조각만 0 채워 CRC)
+    const max = Math.max(4, (this.info.maxChunk || 512) & ~3);
+    let running = 0;
+    for (let i = 0; i < data.length; i += max) {
+      const part = data.subarray(i, i + max);
+      running = i + max >= data.length ? crcPadded(part, running) : crc32(part, running);
+      SpikeHub.okStatus(await this.ask(req.chunk(running, part), MSG.TransferChunkResponse), 'transfer');
+      progress?.(Math.min(i + max, data.length), data.length);
+    }
+  }
+
+  async run(slot: number): Promise<void> {
+    SpikeHub.okStatus(await this.ask(req.program(false, slot), MSG.ProgramFlowResponse), 'start');
+  }
+
+  async stop(slot: number): Promise<void> {
+    SpikeHub.okStatus(await this.ask(req.program(true, slot), MSG.ProgramFlowResponse), 'stop');
+  }
+}
