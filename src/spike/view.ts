@@ -271,7 +271,6 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
 
   function refresh() {
     const c = hub.connected;
-    live.hidden = !c; // 허브 화면 · 포트는 연결됐을 때만 (자리 아낌)
     usbBtn.hidden = bleBtn.hidden = c;
     offBtn.hidden = !c;
     runBtn.disabled = stopBtn.disabled = upBtn.disabled = !c;
