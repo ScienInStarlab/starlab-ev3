@@ -6,11 +6,11 @@ import { unsupported } from './unsupported';
 const base: Support = { hid: true, serial: true, secure: true, saveAs: true, ok: true, browser: 'chrome' };
 
 describe('첫 화면', () => {
-  it('큰 단추 세 개 · 새 프로젝트에서 블록 / 파이썬을 고름', () => {
+  it('큰 단추 네 개 · 새 프로젝트에서 블록 / 파이썬을 고름', () => {
     const got: string[] = [];
-    const el = home(base, { openFile() {}, newProject: () => got.push('blocks'), python: () => got.push('python'), connect() {} });
+    const el = home(base, { openFile() {}, newProject: () => got.push('blocks'), python: () => got.push('python'), connect() {}, spike() {} });
     const titles = () => [...el.querySelectorAll('.action-title')].map((e) => e.textContent);
-    expect(titles()).toEqual(['파일 열기', '새 프로젝트', '브릭 연결']);
+    expect(titles()).toEqual(['파일 열기', '새 프로젝트', '브릭 연결', '스파이크 프라임']);
     expect(el.querySelector('.action-desc')!.textContent).toContain('.py');
     (el.querySelectorAll('.action')[1] as HTMLButtonElement).click();
     expect(titles()).toEqual(['블록', '파이썬', 'C 언어']);
@@ -19,10 +19,10 @@ describe('첫 화면', () => {
     (el.querySelectorAll('.action')[1] as HTMLButtonElement).click();
     expect(got).toEqual(['python']);
     (el.querySelector('.home-back button') as HTMLButtonElement).click();
-    expect(titles()).toEqual(['파일 열기', '새 프로젝트', '브릭 연결']);
+    expect(titles()).toEqual(['파일 열기', '새 프로젝트', '브릭 연결', '스파이크 프라임']);
   });
   it('다른 이름으로 저장이 없으면 빨간 ✕ 가 아니라 회색', () => {
-    const el = home({ ...base, saveAs: false }, { openFile() {}, newProject() {}, python() {}, connect() {} });
+    const el = home({ ...base, saveAs: false }, { openFile() {}, newProject() {}, python() {}, connect() {}, spike() {} });
     expect(el.querySelectorAll('.checks .no').length).toBe(0);
     expect(el.querySelectorAll('.checks .opt').length).toBe(1);
   });
