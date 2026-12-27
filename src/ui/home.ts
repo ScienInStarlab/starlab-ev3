@@ -23,10 +23,16 @@ export interface HomeActions {
   spikeWords?(): void;
 }
 
-const actions = (a: HomeActions, pick: () => void): Action[] => [
+const actions = (a: HomeActions, pick: () => void, link: () => void): Action[] => [
   { icon: '📂', title: L('파일 열기', 'Open file'), desc: L('블록 프로젝트(.ev3) · 파이썬 파일(.py) · 스파이크 파일(.llsp3)을 열어 보고 · 고치고 · 실행해요', 'Open a block project (.ev3), a Python file (.py) or a SPIKE file (.llsp3) to view, edit and run it'), run: a.openFile },
   { icon: '✚', title: L('새 프로젝트', 'New project'), desc: L('EV3 · 스파이크 프라임 — 블록이나 파이썬으로 새로 만들어요', 'EV3 or SPIKE Prime — start something new with blocks or Python'), run: pick },
-  { icon: '🔌', title: L('브릭 연결', 'Connect brick'), desc: L('USB 또는 블루투스로 EV3 를 연결해요', 'Connect your EV3 by USB or Bluetooth'), run: a.connect },
+  { icon: '🔌', title: L('로봇 연결', 'Connect robot'), desc: L('EV3 · 스파이크 프라임을 USB 또는 블루투스로 연결해요', 'Connect an EV3 or SPIKE Prime by USB or Bluetooth'), run: link },
+];
+
+/** 로봇 연결 — 어떤 로봇인지 */
+const robots = (a: HomeActions): Action[] => [
+  { icon: '🧱', title: 'EV3', desc: L('EV3 브릭을 USB 또는 블루투스로 연결해요', 'Connect an EV3 brick by USB or Bluetooth'), run: a.connect },
+  { icon: '🟡', title: L('스파이크 프라임', 'SPIKE Prime'), desc: L('스파이크 허브를 USB 또는 블루투스로 연결해요 — 두 대까지 따로 (시험판)', 'Connect SPIKE hubs by USB or Bluetooth — up to two, separately (preview)'), run: a.spike },
 ];
 
 /** 새 프로젝트 — 먼저 어떤 로봇인지 (EV3 와 스파이크는 API 가 달라서) */
@@ -61,7 +67,7 @@ export function home(s: Support, a: HomeActions): HTMLElement {
   const box = h('div', { class: 'actions' });
   const main = () => {
     box.classList.remove('langs');
-    box.replaceChildren(...actions(a, choose).map(card));
+    box.replaceChildren(...actions(a, choose, link).map(card));
   };
   // 새 프로젝트를 누르면 같은 자리에서 로봇 → 블록 · 파이썬을 고름
   const step = (ask: string, list: Action[], back: () => void) => {
@@ -73,6 +79,7 @@ export function home(s: Support, a: HomeActions): HTMLElement {
     );
     (box.querySelector('.action') as HTMLElement | null)?.focus();
   };
+  const link = () => step(L('어떤 로봇을 연결할까요?', 'Which robot do you want to connect?'), robots(a), main);
   const choose = () => step(L('어떤 로봇으로 만들까요?', 'Which robot?'), devices(chooseEv3, chooseSpike), main);
   const chooseEv3 = () => step(L('EV3 — 무엇으로 만들까요?', 'EV3 — what would you like to use?'), langs(a), choose);
   const chooseSpike = () => step(L('스파이크 프라임 — 무엇으로 만들까요?', 'SPIKE Prime — what would you like to use?'), spikeLangs(a), choose);
