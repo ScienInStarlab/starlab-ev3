@@ -3,7 +3,7 @@ import type { Support } from '../support';
 import { home } from './home';
 import { unsupported } from './unsupported';
 
-const base: Support = { hid: true, serial: true, secure: true, saveAs: true, ok: true, browser: 'chrome' };
+const base: Support = { hid: true, serial: true, ble: true, secure: true, saveAs: true, ok: true, browser: 'chrome' };
 
 describe('첫 화면', () => {
   it('큰 단추 세 개 · 새 프로젝트에서 블록 / 파이썬을 고름', () => {

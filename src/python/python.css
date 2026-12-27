@@ -1,7 +1,8 @@
 /* 파이썬 화면 — flex gap 대신 margin, 단추 · 칸 34px */
 .py { flex: 1; display: flex; flex-direction: column; min-width: 0; height: calc(100vh - 57px); height: calc(100dvh - 57px); background: var(--bg); }
-.py-bar { display: flex; flex-wrap: wrap; align-items: center; padding: 4px 8px 8px; background: #fff; border-bottom: 1px solid var(--line); }
-.py-file, .py-bar .runbar { display: flex; flex-wrap: wrap; align-items: center; margin: 4px 16px 0 4px; }
+.py-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 4px 8px; background: #fff; border-bottom: 1px solid var(--line); }
+.py-file, .py-bar .runbar { display: flex; flex-wrap: wrap; align-items: center; margin: 2px 4px; }
+.py-bar .run-status { font-size: 13px; }
 .py-file > * + *, .py-bar .runbar > * + * { margin-left: 6px; }
 .py-file > .py-ext { margin-left: 3px; color: var(--muted); font-size: 14px; }
 .py-name { width: 130px; }

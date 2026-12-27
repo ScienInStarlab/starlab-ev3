@@ -1,5 +1,5 @@
 # mat: rline
-# RoboCupJunior Rescue Line (stages 1 to 3): follow the line with a Pixy2 camera. Click '🤖 Run on the mat' above
+# RoboCupJunior Rescue Line (stages 1 to 3): follow the line with a Pixy2 camera. Click '🤖 Mat' above
 # The Pixy2 line tracking mode finds the line on the floor ahead and reports a 'vector'. Turning so the vector's
 # head (x) stays in the middle (64) follows curves, corners and gaps. Two color sensors underneath see the green
 # markers before an intersection, the crossing line and the red strip on the goal tile.
