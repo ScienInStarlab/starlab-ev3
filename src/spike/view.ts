@@ -273,6 +273,7 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     usbBtn.hidden = bleBtn.hidden = c;
     offBtn.hidden = !c;
     runBtn.disabled = stopBtn.disabled = upBtn.disabled = !c;
+    offBtn.disabled = !c;
     if (!c) {
       usbBtn.disabled = !sup.usb || !sup.secure;
       bleBtn.disabled = !sup.ble || !sup.secure;

@@ -74,10 +74,25 @@ export class SpikeHub {
     const serial = navigator.serial;
     if (!serial) throw new Error('Web Serial');
     const port = await serial.requestPort({ filters: [{ usbVendorId: LEGO_VID }] });
+    this.fresh();
     await port.open({ baudRate: 115200 });
     const reader = port.readable!.getReader();
     const writer = port.writable!.getWriter();
     let alive = true;
+    // 케이블을 뽑으면 — '끊기'를 누른 것과 똑같이 잠금 · 포트를 다 풀어 줌 (안 하면 다음 연결이 막힘)
+    const gone = async () => {
+      if (!alive) return;
+      alive = false;
+      serial.removeEventListener?.('disconnect', onUnplug);
+      try { await reader.cancel(); } catch { /* 이미 닫힘 */ }
+      try { reader.releaseLock(); } catch { /* 이미 풀림 */ }
+      try { writer.releaseLock(); } catch { /* 이미 풀림 */ }
+      await port.close().catch(() => {});
+      if (this.via === 'usb') this.closed();
+    };
+    const onUnplug = (e: Event) => { if ((e as Event & { target: unknown }).target === port || (e as unknown as { port?: unknown }).port === port) void gone(); };
+    serial.addEventListener?.('disconnect', onUnplug);
+    port.addEventListener?.('disconnect', () => void gone());
     void (async () => {
       try {
         for (;;) {
@@ -88,7 +103,7 @@ export class SpikeHub {
       } catch {
         // 케이블을 뽑음
       }
-      if (alive) this.closed();
+      if (alive) void gone();
     })();
     this.link = {
       // USB 도 한 번에 크게 쓰면 허브가 버림 — 512바이트씩 5ms 간격 (coderobots.ai 실제 허브 시험)
@@ -101,10 +116,12 @@ export class SpikeHub {
       },
       raw: (b) => writer.write(b),
       close: async () => {
+        if (!alive) return;
         alive = false;
+        serial.removeEventListener?.('disconnect', onUnplug);
         try { await reader.cancel(); } catch { /* 이미 닫힘 */ }
-        reader.releaseLock();
-        writer.releaseLock();
+        try { reader.releaseLock(); } catch { /* 이미 풀림 */ }
+        try { writer.releaseLock(); } catch { /* 이미 풀림 */ }
         await port.close().catch(() => {});
       },
     };
@@ -117,6 +134,21 @@ export class SpikeHub {
     const bt = (navigator as Navigator & { bluetooth?: Bt }).bluetooth;
     if (!bt) throw new Error('Web Bluetooth');
     const dev = await bt.requestDevice({ filters: [{ services: [SPIKE_SERVICE] }] });
+    // 답이 없으면 한 번 끊고 다시 붙어 봄 (USB 를 막 뽑은 허브가 한동안 블루투스에 답을 못 하는 일이 있었음)
+    for (let tryNo = 0; ; tryNo++) {
+      try {
+        await this.bleOpen(dev, tryNo > 0);
+        return;
+      } catch (e) {
+        try { dev.gatt?.disconnect(); } catch { /* 이미 끊김 */ }
+        if (tryNo >= 1 || /cancel/i.test((e as Error).message)) throw e;
+        await sleep(1200);
+      }
+    }
+  }
+
+  private async bleOpen(dev: BtDevice, again: boolean): Promise<void> {
+    this.fresh();
     const server = await dev.gatt!.connect();
     const svc = await server.getPrimaryService(SPIKE_SERVICE);
     const rx = await svc.getCharacteristic(RX_CHAR);
@@ -128,20 +160,34 @@ export class SpikeHub {
     tx.addEventListener('characteristicvaluechanged', onNote);
     await tx.startNotifications();
     let alive = true;
-    dev.addEventListener('gattserverdisconnected', () => { if (alive) this.closed(); });
+    const onGone = () => { if (alive) { alive = false; tx.removeEventListener('characteristicvaluechanged', onNote); this.closed(); } };
+    dev.addEventListener('gattserverdisconnected', onGone);
     this.link = {
       write: async (f, packet) => {
         for (let i = 0; i < f.length; i += packet) await rx.writeValueWithoutResponse(f.slice(i, i + packet));
       },
       close: async () => {
         alive = false;
+        dev.removeEventListener('gattserverdisconnected', onGone);
         tx.removeEventListener('characteristicvaluechanged', onNote);
-        dev.gatt?.disconnect();
+        try { dev.gatt?.disconnect(); } catch { /* 이미 끊김 */ }
       },
     };
     this.via = 'ble';
     this.name = dev.name ?? '';
-    await this.hello();
+    await this.hello(false, again);
+  }
+
+  /** 새로 연결하기 전 — 앞 연결에서 남은 것을 모두 비움 */
+  private fresh(): void {
+    for (const w of this.waiters.splice(0)) {
+      clearTimeout(w.t);
+      w.no(new Error('disconnected'));
+    }
+    this.queue = Promise.resolve();
+    this.reader.reset();
+    this.consoleBuf = '';
+    this.td = new TextDecoder();
   }
 
   async disconnect(): Promise<void> {
@@ -167,9 +213,14 @@ export class SpikeHub {
 
   /** 연결 직후 — 문서대로 정보 요청이 먼저.
    *  USB 는 허브가 MicroPython REPL(글자) 상태로 있을 수 있음 → Ctrl-C · Ctrl-D 로 다시 시작시켜 LEGO 프로토콜로 */
-  private async hello(usb = false): Promise<void> {
+  private async hello(usb = false, again = false): Promise<void> {
     try {
-      let m = await this.infoRetry(usb ? 1600 : 3000);
+      if (!usb) {
+        // 허브가 앞(USB) 연결로 장치 알림을 계속 내보내고 있으면 먼저 멈춤 — 답은 기다리지 않음
+        await this.send(req.deviceNotify(0)).catch(() => {});
+        await sleep(again ? 600 : 250);
+      }
+      let m = await this.infoRetry(usb ? 1600 : again ? 6000 : 4000);
       if (!m && usb && this.link?.raw) {
         await this.link.raw(new Uint8Array([0x03])); // Ctrl-C: 돌던 것 멈춤
         await sleep(150);
@@ -179,7 +230,7 @@ export class SpikeHub {
       }
       if (!m) throw new Error(usb
         ? 'no answer over USB — unplug and plug the cable in again, then retry'
-        : 'no answer from the hub');
+        : 'no answer from the hub over Bluetooth — turn the hub off and on, press its Bluetooth button, then retry');
       this.info = parseInfo(m);
       const n = await this.ask(req.hubName(), MSG.GetHubNameResponse, 2000).catch(() => null);
       if (n) this.name = cstrAt(n, 1) || this.name;
