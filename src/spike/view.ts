@@ -145,7 +145,6 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     host.hidden = m !== 'python';
     wbBox.hidden = pyBtn.hidden = m !== 'words';
     if (m !== 'words') pyView.hidden = true;
-    panel?.classList.toggle('sp-wide', m === 'words');
     savePy.textContent = m === 'words' ? L('파이썬으로 저장', 'Save as .py') : L('.py 로 저장', 'Save .py');
     if (m === 'words') {
       const w = await ensureWords(p);
@@ -310,6 +309,11 @@ export function spikeView(o: { toast(m: string): void; onBack(): void; file?: Sp
   const hubs = h('div', { class: 'sp-hubs' }, hubPanel(1, o.toast, o.file, o.mode));
   let two: HTMLElement | null = null;
   const addBtn = h('button', { type: 'button', class: 'sp-add' }, L('＋ 허브 추가 (두 대 따로 연결)', '＋ Add a hub (connect two separately)')) as HTMLButtonElement;
+  const layout = () => {
+    hubs.classList.toggle('sp-two', !!two);
+    // 칸 크기가 바뀌면 블록 작업판도 다시 맞춤
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  };
   const add = () => {
     addBtn.remove();
     two = hubPanel(2, o.toast, undefined, o.mode, () => {
@@ -317,8 +321,10 @@ export function spikeView(o: { toast(m: string): void; onBack(): void; file?: Sp
       two = null;
       try { localStorage.removeItem('spike.two'); } catch { /* 저장소 없음 */ }
       hubs.append(addBtn);
+      layout();
     });
     hubs.append(two);
+    layout();
     try { localStorage.setItem('spike.two', '1'); } catch { /* 저장소 없음 */ }
   };
   addBtn.addEventListener('click', add);
