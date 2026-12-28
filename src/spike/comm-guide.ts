@@ -23,7 +23,18 @@ async def main():
             ok = await send('OK')      # 받은 뒤 5초가 지나야 보내요 (저절로 기다림)
             await light_matrix.write('K' if ok else 'F')
 
-runloop.run(main())
+# 오류가 나면 프로그램이 끝나지 않고 허브 화면에 오류 이름을 흘려 보여 줘요 (USB 로 연결해 두면 기록 창에도 나와요)
+async def safe():
+    try:
+        await main()
+    except Exception as e:
+        print('오류:', repr(e))
+        from hub import light_matrix as _lm
+        while True:
+            await _lm.write('E ' + type(e).__name__ + ' ' + str(e)[:20])
+            await runloop.sleep_ms(500)
+
+runloop.run(safe())
 `;
 }
 
@@ -33,7 +44,7 @@ from cobricks import send, check, set_peer, my_address
 from hub import light_matrix, sound, button, port
 import runloop, motor
 
-set_peer('${peer || '여기에 상대 허브 주소'}')     # 상대(받는 허브) 주소
+set_peer('${peer || '여기에 상대 허브 주소'}')     # ← 받는 허브 화면 위 주소(예: E0:FF:F1:62:92:4F)를 넣어요
 
 async def main():
     print('내 주소:', my_address())
@@ -51,7 +62,18 @@ async def main():
             await light_matrix.write('G' if await send('GO') else 'F')
         await runloop.sleep_ms(100)
 
-runloop.run(main())
+# 오류가 나면 프로그램이 끝나지 않고 허브 화면에 오류 이름을 흘려 보여 줘요 (USB 로 연결해 두면 기록 창에도 나와요)
+async def safe():
+    try:
+        await main()
+    except Exception as e:
+        print('오류:', repr(e))
+        from hub import light_matrix as _lm
+        while True:
+            await _lm.write('E ' + type(e).__name__ + ' ' + str(e)[:20])
+            await runloop.sleep_ms(500)
+
+runloop.run(safe())
 `;
 }
 
@@ -72,7 +94,18 @@ async def main():
         await sound.beep(1200, 60)
         await light_matrix.write(msg[-1:])   # 받은 글자의 끝 한 자를 보여 줌
 
-runloop.run(main())
+# 오류가 나면 프로그램이 끝나지 않고 허브 화면에 오류 이름을 흘려 보여 줘요 (USB 로 연결해 두면 기록 창에도 나와요)
+async def safe():
+    try:
+        await main()
+    except Exception as e:
+        print('오류:', repr(e))
+        from hub import light_matrix as _lm
+        while True:
+            await _lm.write('E ' + type(e).__name__ + ' ' + str(e)[:20])
+            await runloop.sleep_ms(500)
+
+runloop.run(safe())
 `;
 }
 
@@ -82,7 +115,7 @@ from cobricks import send, set_peer, keep_link
 from hub import light_matrix
 import runloop
 
-set_peer('${peer || '여기에 상대 허브 주소'}')     # 상대(받는 허브) 주소
+set_peer('${peer || '여기에 상대 허브 주소'}')     # ← 받는 허브 화면 위 주소(예: E0:FF:F1:62:92:4F)를 넣어요
 keep_link()          # 보내기만 하니까 연결을 계속 이어 둠
 
 async def main():
@@ -93,7 +126,18 @@ async def main():
         await send(str(n))
         await runloop.sleep_ms(1000)
 
-runloop.run(main())
+# 오류가 나면 프로그램이 끝나지 않고 허브 화면에 오류 이름을 흘려 보여 줘요 (USB 로 연결해 두면 기록 창에도 나와요)
+async def safe():
+    try:
+        await main()
+    except Exception as e:
+        print('오류:', repr(e))
+        from hub import light_matrix as _lm
+        while True:
+            await _lm.write('E ' + type(e).__name__ + ' ' + str(e)[:20])
+            await runloop.sleep_ms(500)
+
+runloop.run(safe())
 `;
 }
 
