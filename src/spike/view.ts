@@ -10,7 +10,7 @@ import { L } from '../i18n';
 import { readLlsp3, writeLlsp3, writeWordLlsp3, type Sb3Project } from './llsp3';
 import type { WordEditor } from './wb/editor';
 import { h, put, sideResizer } from '../ui/dom';
-import { COMM_SLOT, commModule, usesComm } from './comm';
+import { COMM_SLOT, commModule, commName } from './comm';
 import { commGuide } from './comm-guide';
 import { SpikeHub, spikeSupport } from './hub';
 import type { DeviceState, PortState } from './protocol';
@@ -345,10 +345,10 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
   const upload = async () => {
     const n = Number(slot.value);
     const code = getCode();
-    const comm = usesComm(code);
-    if (comm && n === COMM_SLOT) throw new Error(L(`허브끼리 통신(codebrix)을 쓰는 프로그램은 칸 ${COMM_SLOT} 에 올릴 수 없어요 — 칸 ${COMM_SLOT} 은 메시지를 받는 자리예요. 다른 칸을 골라 주세요.`, `Programs using hub-to-hub messages (codebrix) cannot go in slot ${COMM_SLOT} — it holds incoming messages. Pick another slot.`));
+    const comm = commName(code);
+    if (comm && n === COMM_SLOT) throw new Error(L(`허브끼리 통신(cobricks)을 쓰는 프로그램은 칸 ${COMM_SLOT} 에 올릴 수 없어요 — 칸 ${COMM_SLOT} 은 메시지를 받는 자리예요. 다른 칸을 골라 주세요.`, `Programs using hub-to-hub messages (cobricks) cannot go in slot ${COMM_SLOT} — it holds incoming messages. Pick another slot.`));
     log(L(`⬆ 칸 ${n} 에 올리는 중…${comm ? ' (허브끼리 통신 포함)' : ''}\n`, `⬆ Uploading to slot ${n}…${comm ? ' (with hub-to-hub messages)' : ''}\n`));
-    await hub.upload(code, n, undefined, comm ? [{ name: 'codebrix.mpy', data: commModule() }] : []);
+    await hub.upload(code, n, undefined, comm ? [{ name: `${comm}.mpy`, data: commModule() }] : []);
   };
   upBtn.addEventListener('click', () => busy(upBtn, async () => { await upload(); log(L('✓ 올림\n', '✓ Uploaded\n')); }));
   const matBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('가상 허브의 로봇을 3D 매트 위에서 돌려요 — 짝 모터 A · B 가 바퀴, 컬러 · 거리 센서는 매트를 읽어요', 'Run the virtual hub robot on the 3D mat — paired motors A and B are the wheels; color and distance sensors read the mat') }, L('🤖 매트', '🤖 Mat')) as HTMLButtonElement;
@@ -489,8 +489,8 @@ export function spikeView(o: { toast(m: string): void; onBack(): void; file?: Sp
         'Without a hub, ▶ runs on the virtual hub on this screen: choose a motor or sensor for each port and change sensor values, hub buttons and tilt by hand. 🤖 Mat drives a robot whose paired motors (A and B at first) are the wheels on the 3D mat; color and distance sensors and yaw read the mat. The virtual hub runs on Python in the browser (Pyodide, MPL-2.0) and downloads about 10 MB once.',
       )),
       h('p', {}, L(
-        '허브끼리 블루투스로 주고받기: 파이썬에서 from codebrix import send, receive, check, set_peer, my_address, hang_up, keep_link 를 쓰면 (자세한 건 📡 허브끼리 통신 단추) ⬆ · ▶ 할 때 통신 모듈이 함께 들어가요(칸 19 는 메시지 자리라 비워 두세요). 두 허브 모두 블루투스 단추를 켜 깜박이게 하고, 한쪽에서 set_peer(\'상대 주소\') 로 상대를 정하면 다른 쪽은 처음 받을 때 저절로 기억해요. 받은 메시지는 늘 글자이고, 받은 뒤 5초가 지나야 보낼 수 있어요. 가상 허브도 ＋ 허브 추가로 두 대를 띄우면 서로 주고받아요.',
-        "Hub-to-hub Bluetooth messages: in Python, from codebrix import send, receive, check, set_peer, my_address — the message module goes onto the hub with ⬆ / ▶ (keep slot 19 free for incoming messages). Turn on both hubs' Bluetooth so they blink; call set_peer('address') on one hub and the other learns it from the first message. Messages are always text, and a hub can send only 5 s after receiving. Two virtual hubs (＋ Add a hub) can message each other too.",
+        '허브끼리 블루투스로 주고받기: 파이썬에서 from cobricks import send, receive, check, set_peer, my_address, hang_up, keep_link 를 쓰면 (자세한 건 📡 허브끼리 통신 단추) ⬆ · ▶ 할 때 통신 모듈이 함께 들어가요(칸 19 는 메시지 자리라 비워 두세요). 두 허브 모두 블루투스 단추를 켜 깜박이게 하고, 한쪽에서 set_peer(\'상대 주소\') 로 상대를 정하면 다른 쪽은 처음 받을 때 저절로 기억해요. 받은 메시지는 늘 글자이고, 받은 뒤 5초가 지나야 보낼 수 있어요. 가상 허브도 ＋ 허브 추가로 두 대를 띄우면 서로 주고받아요.',
+        "Hub-to-hub Bluetooth messages: in Python, from cobricks import send, receive, check, set_peer, my_address, hang_up, keep_link — the message module goes onto the hub with ⬆ / ▶ (keep slot 19 free for incoming messages). Turn on both hubs' Bluetooth so they blink; call set_peer('address') on one hub and the other learns it from the first message. Messages are always text, and a hub can send only 5 s after receiving. Two virtual hubs (＋ Add a hub) can message each other too.",
       )),
       h('p', { class: 'sp-small' }, L(
         'LEGO, SPIKE 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요. 통신은 LEGO 가 공개한 SPIKE Prime 프로토콜 문서를 따라요.',

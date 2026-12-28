@@ -498,7 +498,7 @@ color_matrix = _mod('color_matrix', show=lambda p, pixels: None, set_pixel=lambd
 device = _mod('device', id=lambda p: int(_hw.dev_id(_port(p))), data=lambda p: (), ready=lambda p: True,
               set_duty_cycle=lambda p, d: _hw.mduty(_port(p), int(d)), get_duty_cycle=lambda p: int(_hw.mget(_port(p), 'duty')))
 
-# ---------- 허브끼리 통신 (codebrix) — 같은 화면의 다른 가상 허브와 ----------
+# ---------- 허브끼리 통신 (cobricks · 예전 이름 codebrix) — 같은 화면의 다른 가상 허브와 ----------
 _cb = {'peer': '', 'last_rx': -99999}
 _CB_ME = '00:00:00:00:00:%02X' % (id(_cb) % 256)
 
@@ -537,6 +537,7 @@ async def _cb_send(text):
     return n > 0
 
 
-codebrix = _mod('codebrix', send=_cb_send, receive=_cb_receive, check=_cb_check, hang_up=lambda: None, keep_link=lambda on=True: None,
+cobricks = _mod('cobricks', send=_cb_send, receive=_cb_receive, check=_cb_check, hang_up=lambda: None, keep_link=lambda on=True: None,
                 set_peer=lambda a: _cb.__setitem__('peer', str(a).strip().upper()),
                 my_address=lambda: _CB_ME, peer=lambda: _cb['peer'])
+sys.modules['codebrix'] = cobricks   # 예전 이름

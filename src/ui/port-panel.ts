@@ -1,4 +1,4 @@
-// 포트 뷰 — 머리줄 'EV3 웹앱' 옆에 8칸 한 줄(모터 A~D · 센서 1~4, 2026-12-23 사용자). 예전엔 EV3 Lab 처럼 프로젝트 화면 오른쪽 아래. 브릭이 연결돼 있으면 모터 A~D · 센서 1~4 의 장치와 값을 되풀이해 읽음.
+// 포트 뷰 — 머리줄 'CoBricks' 옆에 8칸 한 줄(모터 A~D · 센서 1~4, 2026-12-23 사용자). 예전엔 EV3 Lab 처럼 프로젝트 화면 오른쪽 아래. 브릭이 연결돼 있으면 모터 A~D · 센서 1~4 의 장치와 값을 되풀이해 읽음.
 import { isConnected, type PortState } from '../protocol/brick';
 import { DEVICES, deviceName, isMotor, showValue } from '../protocol/devices';
 import { TYPE } from '../protocol/brick';

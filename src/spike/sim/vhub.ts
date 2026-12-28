@@ -12,7 +12,7 @@ export interface VirtualEvents {
 }
 
 export class VirtualHub {
-  /** 같은 화면의 가상 허브들 — 허브끼리 통신(codebrix)을 서로 전해 줌 */
+  /** 같은 화면의 가상 허브들 — 허브끼리 통신(cobricks)을 서로 전해 줌 */
   private static all = new Set<VirtualHub>();
   private w: Worker | null = null;
   running = false;

@@ -83,7 +83,7 @@ export function sb3Project(blocks: Record<string, unknown>, variables: Record<st
     ],
     monitors: [],
     extensions,
-    meta: { semver: '3.0.0', vm: '0.2.0', agent: 'codebrix' },
+    meta: { semver: '3.0.0', vm: '0.2.0', agent: 'cobricks' },
   };
 }
 

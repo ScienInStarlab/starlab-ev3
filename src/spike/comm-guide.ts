@@ -6,7 +6,7 @@ import { MAC_SLOT } from './hub';
 
 export function receiverCode(): string {
   return `# 받는 허브 — 'GO' 를 받으면 A 포트 모터를 한 바퀴 돌리고 'OK' 를 되돌려 보내요
-from codebrix import send, receive, my_address
+from cobricks import send, receive, my_address
 from hub import light_matrix, sound, port
 import runloop, motor
 
@@ -29,7 +29,7 @@ runloop.run(main())
 
 export function senderCode(peer: string): string {
   return `# 보내는 허브 — 왼쪽 버튼을 누르면 상대에게 'GO', 'OK' 가 오면 모터를 반 바퀴
-from codebrix import send, check, set_peer, my_address
+from cobricks import send, check, set_peer, my_address
 from hub import light_matrix, sound, button, port
 import runloop, motor
 
@@ -57,7 +57,7 @@ runloop.run(main())
 
 export function streamCode(peer: string): string {
   return `# 계속 보내기 — 1초마다 숫자를 보내요. keep_link() 로 연결을 끊지 않고 한 번만 연결해요 (받는 쪽은 받는 허브 예제 그대로)
-from codebrix import send, set_peer, keep_link
+from cobricks import send, set_peer, keep_link
 from hub import light_matrix
 import runloop
 
@@ -114,7 +114,7 @@ export function commGuide(o: { mine: string; put(code: string): void }): void {
     ),
     h('h3', {}, L('쓸 수 있는 것', 'Functions')),
     h('pre', { class: 'sp-cg-api' },
-      `from codebrix import send, receive, check, set_peer, my_address, hang_up, keep_link\n\n` +
+      `from cobricks import send, receive, check, set_peer, my_address, hang_up, keep_link\n\n` +
       L(`await send('GO')       상대에게 보내기 (보냈으면 True)\nmsg = await receive()  올 때까지 기다렸다가 받기\nmsg = check()          기다리지 않고 보기 (없으면 None)\nset_peer('E0:FF:…')    상대 허브 주소 정하기\nmy_address()           이 허브 주소\nhang_up()              연결 바로 끊기\nkeep_link()            프로그램이 끝날 때까지 연결 유지 (보내기만 하는 허브)\nkeep_link(5)           마지막으로 보낸 뒤 5초 지나면 저절로 끊기`,
         `await send('GO')       send to the other hub (True if sent)\nmsg = await receive()  wait for a message\nmsg = check()          look without waiting (None if none)\nset_peer('E0:FF:…')    set the other hub's address\nmy_address()           this hub's address\nhang_up()              drop the link now\nkeep_link()            keep the link until the program ends (sender-only)\nkeep_link(5)           drop 5 s after the last send`)),
     h('ul', { class: 'sp-cg-notes' },

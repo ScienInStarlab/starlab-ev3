@@ -23,7 +23,7 @@ export function header(toast?: (msg: string) => void): HTMLElement {
     { class: 'top' },
     h('div', { class: 'brand' },
       h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}app-logo.svg`, alt: '', width: '32', height: '32' }),
-      h('span', { class: 'brand-name' }, L('EV3 웹앱', 'EV3 Web App')),
+      h('span', { class: 'brand-name' }, 'CoBricks'),
     ),
     toast ? portPanel({ toast, bar: true }) : null,
     h('div', { class: 'top-right' },

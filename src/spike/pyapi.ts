@@ -15,7 +15,7 @@ export const API: Record<string, Item[]> = {
     F('sleep_ms', '(duration)', '밀리초만큼 기다림 (await 와 함께)', 'Wait for milliseconds (use with await)'),
     F('until', '(function, timeout=0)', 'function() 이 참이 될 때까지 기다림 (await)', 'Wait until function() returns True (await)'),
   ],
-  codebrix: [
+  cobricks: [
     F('send', '(text)', '상대 허브에 글자 보내기 (await) — 보냈으면 True. 계속 보내는 동안은 연결을 이어 두고 3초 안 보내면 끊어요. 받은 뒤 5초가 지나야 보내요', 'Send text to the other hub (await) — True if sent. Keeps the link while you keep sending; drops it after 3 s idle. Waits 5 s after receiving'),
     F('keep_link', '(on=True)', 'keep_link() = 프로그램이 끝날 때까지 연결 유지(보내기만 하는 허브) · keep_link(5) = 마지막으로 보낸 뒤 5초 지나면 끊음 · keep_link(False) = 처음대로 3초', 'keep_link() = keep the link until the program ends (sender-only hub) · keep_link(5) = drop 5 s after the last send · keep_link(False) = default 3 s'),
     F('hang_up', '()', '연결을 바로 끊기 — 상대가 곧 이쪽으로 보내야 할 때', 'Drop the link now — when the other hub needs to send back soon'),
@@ -137,8 +137,8 @@ export const API: Record<string, Item[]> = {
   ],
 };
 
-const MODULES = ['codebrix', 'runloop', 'hub', 'motor', 'motor_pair', 'color_sensor', 'color', 'distance_sensor', 'force_sensor', 'color_matrix', 'device', 'light_matrix', 'light', 'button', 'sound', 'motion_sensor', 'port'];
-const IMPORTABLE = ['codebrix', 'hub', 'runloop', 'motor', 'motor_pair', 'color_sensor', 'color', 'distance_sensor', 'force_sensor', 'color_matrix', 'device'];
+const MODULES = ['cobricks', 'runloop', 'hub', 'motor', 'motor_pair', 'color_sensor', 'color', 'distance_sensor', 'force_sensor', 'color_matrix', 'device', 'light_matrix', 'light', 'button', 'sound', 'motion_sensor', 'port'];
+const IMPORTABLE = ['cobricks', 'hub', 'runloop', 'motor', 'motor_pair', 'color_sensor', 'color', 'distance_sensor', 'force_sensor', 'color_matrix', 'device'];
 
 function opt([name, sig, ko, en]: Item): Completion {
   const fn = !!sig;
@@ -160,12 +160,12 @@ export function spikeComplete(ctx: CompletionContext): CompletionResult | null {
   if (/#/.test(before.replace(/(['"]).*?\1/g, ''))) return null;
   const dot = /([A-Za-z_][\w]*)\.(\w*)$/.exec(before);
   if (dot) {
-    const list = API[dot[1]];
+    const list = API[dot[1] === 'codebrix' ? 'cobricks' : dot[1]];
     if (!list) return null;
     return { from: ctx.pos - dot[2].length, options: list.map(opt), validFor: /^\w*$/ };
   }
-  const imp = /^\s*from\s+(hub|codebrix)\s+import\s+(?:[\w\s,]*,\s*)?(\w*)$/.exec(before);
-  if (imp) return { from: ctx.pos - imp[2].length, options: API[imp[1]].map(opt), validFor: /^\w*$/ };
+  const imp = /^\s*from\s+(hub|cobricks|codebrix)\s+import\s+(?:[\w\s,]*,\s*)?(\w*)$/.exec(before);
+  if (imp) return { from: ctx.pos - imp[2].length, options: API[imp[1] === 'codebrix' ? 'cobricks' : imp[1]].map(opt), validFor: /^\w*$/ };
   const imp2 = /^\s*(?:import|from)\s+(?:[\w\s,]*,\s*)?(\w*)$/.exec(before);
   if (imp2) return { from: ctx.pos - imp2[1].length, options: IMPORTABLE.map((m) => ({ label: m, type: 'namespace' })), validFor: /^\w*$/ };
   const word = ctx.matchBefore(/\w+/);

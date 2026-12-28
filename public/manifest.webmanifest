@@ -1,6 +1,6 @@
 {
-  "name": "EV3 Web App",
-  "short_name": "EV3 Web App",
+  "name": "CoBricks",
+  "short_name": "CoBricks",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
