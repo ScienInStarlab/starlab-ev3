@@ -13,6 +13,7 @@ import { home } from './ui/home';
 import { dropZone, pickFile } from './ui/open';
 import { projectView } from './ui/project-view';
 import { unsupported } from './ui/unsupported';
+import { askResume } from './ui/resume';
 
 const app = document.getElementById('app')!;
 const support = detectSupport();
@@ -126,12 +127,25 @@ async function toPython(proj: Ev3Project, file: string) {
 const actions = {
   openFile: () => pickFile(openFile),
   newProject: () => showProject(newProject()),
-  python: () => void showPython(),
+  python: () => void (async () => {
+    const v = await import('./python/view');
+    if (v.hasSavedWork() && !(await askResume(L('EV3 파이썬에서 만들던 프로그램이 남아 있어요.', 'An EV3 Python program you were working on is still here.')))) v.clearSavedWork();
+    await showPython();
+  })(),
   connect: () => show(brickView({ support, onBack: goHome, toast })),
-  spike: () => void showSpike(),
-  spikePython: () => void showSpike(undefined, 'python'),
-  spikeWords: () => void showSpike(undefined, 'words'),
+  spike: () => void newSpike(),
+  spikePython: () => void newSpike('python'),
+  spikeWords: () => void newSpike('words'),
 };
+
+/** 새 프로젝트 → 스파이크 — 지난 작업이 있으면 이어서 할지 물음 */
+async function newSpike(mode?: import('./spike/view').SpikeMode) {
+  try {
+    const v = await import('./spike/view');
+    if (v.spikeHasSavedWork() && !(await askResume(L('스파이크 프라임에서 만들던 프로그램이 남아 있어요.', 'A SPIKE Prime program you were working on is still here.')))) v.spikeClearSavedWork();
+  } catch { /* 화면을 못 불러오면 showSpike 가 알림 */ }
+  await showSpike(undefined, mode);
+}
 
 /** 스파이크 프라임 화면 — 열 때만 불러옴 */
 async function showSpike(file?: import('./spike/view').SpikeOpen, mode?: import('./spike/view').SpikeMode) {

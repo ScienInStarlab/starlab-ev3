@@ -790,3 +790,4 @@ html.side-dragging, html.side-dragging * { cursor: col-resize !important; user-s
 
 /* 블록 화면 도구 단추 — 줄바꿈 없이 */
 .editbar .btn, .runbar .btn { white-space: nowrap; }
+.resume-dlg { width: min(420px, 92vw); }

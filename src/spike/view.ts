@@ -427,6 +427,23 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
   return panel;
 }
 
+/** 새 프로젝트로 들어올 때 — 지난 작업(허브 칸 글 · 워드 블록)이 남아 있나 */
+export function spikeHasSavedWork(): boolean {
+  try {
+    for (const n of [1, 2]) {
+      const c = localStorage.getItem(`spike.code.${n}`);
+      if ((c !== null && c.trim() !== SAMPLE.trim()) || localStorage.getItem(`spike.words.${n}`)) return true;
+    }
+  } catch { /* 저장소 없음 */ }
+  return false;
+}
+export function spikeClearSavedWork(): void {
+  try {
+    for (const n of [1, 2]) for (const k of ['code', 'words', 'name']) localStorage.removeItem(`spike.${k}.${n}`);
+    localStorage.removeItem('spike.two');
+  } catch { /* 저장소 없음 */ }
+}
+
 export function spikeView(o: { toast(m: string): void; onBack(): void; file?: SpikeOpen; mode?: SpikeMode }): HTMLElement {
   const sup = spikeSupport();
   // 처음엔 허브 하나 — '허브 추가'를 누르면 두 번째 칸이 나옴 (두 대 따로 연결 · 실행)
