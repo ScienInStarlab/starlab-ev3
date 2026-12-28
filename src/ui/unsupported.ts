@@ -24,7 +24,7 @@ export function unsupported(s: Support, viewOnly?: () => void): HTMLElement {
       : h('h1', {}, L(`${NAME[s.browser]}에서는 EV3 브릭에 연결할 수 없어요`, `You can't connect to an EV3 brick in ${NAME[s.browser]}`)),
     insecure
       ? h('p', {}, L('브릭 연결(USB · 블루투스)은 https 주소에서만 켜져요. 주소창이 https:// 로 시작하는지 확인해 주세요.', 'Brick connection (USB · Bluetooth) only works on https addresses. Check that the address starts with https://.'))
-      : h('p', {}, L('EV3 웹앱은 USB(WebHID)와 블루투스(Web Serial)로 브릭과 연결해요. 이 기능은 크롬과 엣지(컴퓨터용)에만 있어요.', 'The EV3 web app connects to the brick over USB (WebHID) and Bluetooth (Web Serial). These are only available in desktop Chrome and Edge.')),
+      : h('p', {}, L('CoBricks 는 USB(WebHID)와 블루투스(Web Serial)로 브릭과 연결해요. 이 기능은 크롬과 엣지(컴퓨터용)에만 있어요.', 'The EV3 web app connects to the brick over USB (WebHID) and Bluetooth (Web Serial). These are only available in desktop Chrome and Edge.')),
     h('ol', { class: 'steps' },
       h('li', {}, L('크롬(Chrome) 또는 엣지(Edge)를 열어요.', 'Open Chrome or Edge.')),
       h('li', {}, L('이 주소를 그대로 붙여 넣어요.', 'Paste this address.')),

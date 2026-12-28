@@ -15,13 +15,13 @@ export interface AskInput {
   warnings: PyProblem[];
 }
 
-const SCOPE_KO = `이 코드는 "STARLAB EV3 웹앱"의 파이썬이에요. Pybricks(EV3 MicroPython)와 같은 이름의 API 를 쓰지만, 실제로는 파이썬을 LEGO EV3 의 원래 펌웨어가 알아듣는 명령(.rbf)으로 바꿔서 돌려요(펌웨어 교체 · SD 카드 없음). 그래서 되는 범위가 정해져 있어요.
+const SCOPE_KO = `이 코드는 "STARLAB CoBricks"의 파이썬이에요. Pybricks(EV3 MicroPython)와 같은 이름의 API 를 쓰지만, 실제로는 파이썬을 LEGO EV3 의 원래 펌웨어가 알아듣는 명령(.rbf)으로 바꿔서 돌려요(펌웨어 교체 · SD 카드 없음). 그래서 되는 범위가 정해져 있어요.
 - 되는 것: pybricks 의 EV3Brick(screen · speaker · light · buttons · battery), Motor, DriveBase, TouchSensor · ColorSensor · UltrasonicSensor · GyroSensor · InfraredSensor, wait · StopWatch · DataLog, pybricks.messaging(블루투스 메시지), Port · Stop · Direction · Button · Color, Font · ImageFile · SoundFile / 변수, if · while · for(else 포함), break · continue, 함수 · 재귀 · 함수 안의 함수 · nonlocal · global · lambda, class · 상속 · super(), 목록 · 튜플 · 사전 · 집합(안에 목록 · 튜플도), 리스트 컴프리헨션, f"…" · % · format, match/case, :=, import math · random · threading.Thread
 - 안 되는 것: try/except, yield, @데코레이터, *args · **kwargs, input(), say(말하기), NXT 센서, 브릭 화면에 한글
 - 제약: 변수 하나 · 목록 하나에는 한 종류의 값만(숫자와 글자를 섞지 않음), 모터 · 센서 같은 객체를 목록에 담지 않음, 함수 안에서 만든 객체는 돌려줄 수 없음, 서로를 부르는 두 함수의 재귀는 안 됨, 정수는 21억까지
 답할 때는 위 범위 안의 방법만 써 주세요.`;
 
-const SCOPE_EN = `This code is Python for the "STARLAB EV3 Web App". It uses the same API names as Pybricks (EV3 MicroPython), but the app actually turns Python into commands the original LEGO EV3 firmware understands (.rbf) — no firmware change, no SD card. So what works is limited.
+const SCOPE_EN = `This code is Python for the "STARLAB CoBricks". It uses the same API names as Pybricks (EV3 MicroPython), but the app actually turns Python into commands the original LEGO EV3 firmware understands (.rbf) — no firmware change, no SD card. So what works is limited.
 - Works: pybricks EV3Brick (screen, speaker, light, buttons, battery), Motor, DriveBase, TouchSensor, ColorSensor, UltrasonicSensor, GyroSensor, InfraredSensor, wait, StopWatch, DataLog, pybricks.messaging (Bluetooth messages), Port, Stop, Direction, Button, Color, Font, ImageFile, SoundFile / variables, if, while, for (with else), break, continue, functions, recursion, nested functions, nonlocal, global, lambda, class, inheritance, super(), lists, tuples, dicts, sets (also nested), list comprehensions, f"…", %, format, match/case, :=, import math, random, threading.Thread
 - Does not work: try/except, yield, @decorators, *args and **kwargs, input(), say (speech), NXT sensors, Korean text on the brick screen
 - Limits: one variable and one list hold only one kind of value (do not mix numbers and text), do not put objects like motors or sensors in a list, a function cannot return an object it made, two functions cannot call each other recursively, integers go up to about 2.1 billion

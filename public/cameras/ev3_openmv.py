@@ -1,5 +1,5 @@
 # ev3_openmv.py — OpenMV 카메라를 LEGO MINDSTORMS EV3 센서처럼 쓰게 하는 프로그램
-# (STARLAB EV3 웹앱 · https://scieninstarlab.github.io/starlab-ev3/cameras/)
+# (STARLAB CoBricks · https://scieninstarlab.github.io/starlab-ev3/cameras/)
 #
 # OpenMV IDE 에서 이 파일을 열고  Tools › Save open script to OpenMV Cam (as main.py)  로 넣으세요.
 # 그러면 전원을 켤 때마다 저절로 돌아요. EV3 브릭 펌웨어는 바꾸지 않아요.

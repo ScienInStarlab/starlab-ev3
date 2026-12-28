@@ -9,7 +9,7 @@ const MOTOR_MAX = '{48: 1110, 49: 1050, 65: 660, 75: 1110, 76: 1050}';
 const HEAD = `from hub import light_matrix, light, button, sound, port, motion_sensor
 import motor, motor_pair, color_sensor, distance_sensor, force_sensor, runloop, color, random, math, time
 
-# 워드 블록에서 만든 코드 (코드브릭스)
+# 워드 블록에서 만든 코드 (CoBricks)
 _spd = {}
 _stop = {}
 _vol = [100]
