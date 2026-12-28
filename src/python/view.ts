@@ -58,6 +58,15 @@ interface Saved {
   dirty: boolean;
 }
 
+/** 새 프로젝트로 들어올 때 — 처음 글과 다른 지난 작업이 남아 있나 */
+export function hasSavedWork(): boolean {
+  const s = load();
+  return s.src.trim() !== STARTER.trim();
+}
+export function clearSavedWork(): void {
+  try { localStorage.removeItem(KEY); } catch { /* 저장소 없음 */ }
+}
+
 function load(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
