@@ -18,7 +18,10 @@ async def main():
         print('받음:', msg)
         if msg == 'GO':
             await sound.beep(1000, 200)
-            await motor.run_for_degrees(port.A, 360, 500)
+            try:
+                await motor.run_for_degrees(port.A, 360, 500)
+            except Exception as e:     # A 포트에 모터가 없으면 건너뜀
+                print('A 포트 모터를 못 돌렸어요:', repr(e))
             await light_matrix.write('>')
             ok = await send('OK')      # 받은 뒤 5초가 지나야 보내요 (저절로 기다림)
             await light_matrix.write('K' if ok else 'F')
