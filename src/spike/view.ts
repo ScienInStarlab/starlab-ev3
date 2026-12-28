@@ -75,6 +75,9 @@ async function saveBlob(blob: Blob, file: string, desc: string, ext: string): Pr
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
+/** 화면에 열린 허브 칸마다 그 허브 — 통신 예제에 옆 칸 허브 주소를 넣으려고 */
+const panelHubs = new Map<number, SpikeHub>();
+
 function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, startMode?: SpikeMode, onRemove?: () => void): HTMLElement {
   const key = `spike.code.${no}`;
   const modeKey = `spike.mode.${no}`;
@@ -227,7 +230,7 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     out.scrollTop = out.scrollHeight;
   };
 
-  const hub = new SpikeHub({
+  const hub: SpikeHub = new SpikeHub({
     onConsole: log,
     onDevices: (st) => drawDevices(st),
     onProgram: (stopped) => {
@@ -236,6 +239,7 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     },
     onClose: () => refresh(),
   });
+  panelHubs.set(no, hub);
 
   // ---- 가상 허브 — 허브를 연결하지 않았을 때 ▶ 가 이것으로 돌림 ----
   let vh: VirtualHub | null = null;
@@ -415,11 +419,11 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
   panel = h('section', { class: 'sp-hub' },
     h('header', { class: 'sp-head' }, h('h2', {}, `${L('허브', 'Hub')} ${no}`), status, macBox, usbBtn, bleBtn, offBtn,
       h('span', { class: 'sp-run' }, slot, runBtn, matBtn, stopBtn, upBtn),
-      onRemove ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost sp-hub-x', title: L('이 허브 칸 닫기 (연결도 끊음)', 'Close this hub (disconnects too)'), onclick: async () => { await hub.disconnect().catch(() => {}); vh?.dispose(); vh = null; onRemove(); } }, '✕') : null),
+      onRemove ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost sp-hub-x', title: L('이 허브 칸 닫기 (연결도 끊음)', 'Close this hub (disconnects too)'), onclick: async () => { await hub.disconnect().catch(() => {}); vh?.dispose(); vh = null; panelHubs.delete(no); onRemove(); } }, '✕') : null),
     live,
     h('div', { class: 'sp-row sp-tools' }, modeBtns, nameIn, openBtn, saveSpike, savePy, pyBtn,
       h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('허브 두 대가 블루투스로 주고받기 — 사용법과 예제', 'Two hubs messaging over Bluetooth — how-to and examples'),
-        onclick: () => commGuide({ mine: hub.mac, put: (c) => void (async () => { if (mode !== 'python') await setMode('python'); setCode(c); })() }) }, L('📡 허브끼리 통신', '📡 Hub messages')),
+        onclick: () => commGuide({ mine: hub.mac, near: [...panelHubs].filter(([k]) => k !== no).map(([, x]) => x.mac).filter((m) => !!m), put: (c) => void (async () => { if (mode !== 'python') await setMode('python'); setCode(c); })() }) }, L('📡 허브끼리 통신', '📡 Hub messages')),
       fileIn),
     h('div', { class: 'sp-work' }, h('div', { class: 'sp-edit' }, host, wbBox, pyView), worldCol),
     h('div', { class: 'sp-con' }, conBar, conClear),

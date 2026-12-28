@@ -155,11 +155,13 @@ function otherMacs(mine: string): string[] {
   return out;
 }
 
-export function commGuide(o: { mine: string; put(code: string): void }): void {
+export function commGuide(o: { mine: string; near?: string[]; put(code: string): void }): void {
   const dlg = h('dialog', { class: 'mb-dialog sp-cg' }) as HTMLDialogElement;
   const close = () => { dlg.close(); dlg.remove(); };
   const others = otherMacs(o.mine);
-  const peer = others.length === 1 ? others[0] : '';
+  // 옆 칸에 연결해 둔 허브가 먼저, 없으면 기억해 둔 다른 허브가 하나뿐일 때 그 주소
+  const near = (o.near ?? []).filter((m) => m && m !== o.mine);
+  const peer = near[0] || (others.length === 1 ? others[0] : '');
   const use = (code: string) => {
     if (!confirm(L('지금 코드 칸의 글을 이 예제로 바꿀까요?', 'Replace the code with this example?'))) return;
     o.put(code);
