@@ -57,7 +57,10 @@ async def main():
         if msg == 'OK':
             await sound.beep(1500, 200)
             await light_matrix.write('K')
-            await motor.run_for_degrees(port.A, 180, 500)
+            try:
+                await motor.run_for_degrees(port.A, 180, 500)
+            except Exception as e:     # A 포트에 모터가 없으면 건너뜀
+                print('A 포트 모터를 못 돌렸어요:', repr(e))
         if button.pressed(button.LEFT):
             while button.pressed(button.LEFT):
                 await runloop.sleep_ms(50)
