@@ -296,8 +296,15 @@ export class SpikeHub {
       this.consoleBuf += this.td.decode(m.subarray(1, e), { stream: true });
       const k = this.consoleBuf.lastIndexOf('\n');
       if (k >= 0) {
-        this.ev.onConsole?.(this.consoleBuf.slice(0, k + 1));
+        let text = this.consoleBuf.slice(0, k + 1);
         this.consoleBuf = this.consoleBuf.slice(k + 1);
+        // 주소 읽기 줄은 가로채고 콘솔에는 안 보임
+        const mac = /CBMAC ([0-9A-F:]{17})/.exec(text);
+        if (mac) {
+          this.macWait?.(mac[1]);
+          text = text.replace(/.*CBMAC [0-9A-F:]{17}.*\n?/g, '');
+        }
+        if (text) this.ev.onConsole?.(text);
       }
     } else if (t === MSG.DeviceNotification) {
       this.noteWait?.();
@@ -341,11 +348,18 @@ export class SpikeHub {
   }
 
   /** 파이썬 프로그램을 슬롯(0~19)에 올림 — 허브 MicroPython 이 그대로 돌림(LEGO 문법) */
-  async upload(src: string, slot: number, progress?: (done: number, all: number) => void): Promise<void> {
+  async upload(src: string, slot: number, progress?: (done: number, all: number) => void, extra: { name: string; data: Uint8Array }[] = []): Promise<void> {
     if (!this.info) throw new Error('not connected');
-    const data = new TextEncoder().encode(src);
     SpikeHub.okStatus(await this.ask(req.clearSlot(slot), MSG.ClearSlotResponse), 'clear slot');
-    SpikeHub.okStatus(await this.ask(req.startUpload('program.py', slot, crcPadded(data)), MSG.StartFileUploadResponse), 'start upload');
+    // 함께 쓰는 파일(예: 통신 모듈) 먼저, 프로그램은 마지막에
+    for (const f of extra) await this.putFile(f.name, f.data, slot);
+    await this.putFile('program.py', new TextEncoder().encode(src), slot, progress);
+  }
+
+  /** 슬롯 폴더에 파일 하나 (슬롯은 비우지 않음) */
+  async putFile(name: string, data: Uint8Array, slot: number, progress?: (done: number, all: number) => void): Promise<void> {
+    if (!this.info) throw new Error('not connected');
+    SpikeHub.okStatus(await this.ask(req.startUpload(name, slot, crcPadded(data)), MSG.StartFileUploadResponse), 'start upload');
     // 조각은 4바이트 배수로 (마지막 조각만 0 채워 CRC)
     const max = Math.max(4, (this.info.maxChunk || 512) & ~3);
     let running = 0;
@@ -355,6 +369,27 @@ export class SpikeHub {
       SpikeHub.okStatus(await this.ask(req.chunk(running, part), MSG.TransferChunkResponse), 'transfer');
       progress?.(Math.min(i + max, data.length), data.length);
     }
+  }
+
+  /** 이 허브의 블루투스 주소 — 브라우저는 알려 주지 않아서 칸 19 에 짧은 프로그램을 넣어 허브에게 물음 (허브 이름마다 기억) */
+  mac = '';
+  private macWait: ((m: string) => void) | null = null;
+  async readMac(): Promise<string> {
+    const key = `spike.mac.${this.name}`;
+    try {
+      const k = this.name && localStorage.getItem(key);
+      if (k) return (this.mac = k);
+    } catch { /* 저장소 없음 */ }
+    const src = "import ubluetooth\nm = ubluetooth.BLE().config('mac')\nm = m[1] if isinstance(m, tuple) else m\nprint('CBMAC', ':'.join('%02X' % b for b in m))\n";
+    const got = new Promise<string>((ok, no) => {
+      const t = setTimeout(() => { this.macWait = null; no(new Error('no answer')); }, 6000);
+      this.macWait = (m) => { clearTimeout(t); this.macWait = null; ok(m); };
+    });
+    await this.upload(src, 19);
+    await this.run(19);
+    this.mac = await got;
+    try { if (this.name) localStorage.setItem(key, this.mac); } catch { /* 저장소 없음 */ }
+    return this.mac;
   }
 
   async run(slot: number): Promise<void> {

@@ -497,3 +497,44 @@ color_matrix = _mod('color_matrix', show=lambda p, pixels: None, set_pixel=lambd
                     get_pixel=lambda p, x, y: (0, 0), clear=lambda p: None)
 device = _mod('device', id=lambda p: int(_hw.dev_id(_port(p))), data=lambda p: (), ready=lambda p: True,
               set_duty_cycle=lambda p, d: _hw.mduty(_port(p), int(d)), get_duty_cycle=lambda p: int(_hw.mget(_port(p), 'duty')))
+
+# ---------- 허브끼리 통신 (codebrix) — 같은 화면의 다른 가상 허브와 ----------
+_cb = {'peer': '', 'last_rx': -99999}
+_CB_ME = '00:00:00:00:00:%02X' % (id(_cb) % 256)
+
+
+def _cb_check():
+    v = _hw.crecv()
+    if v is None:
+        return None
+    _cb['last_rx'] = _ms()
+    return str(v)
+
+
+async def _cb_receive():
+    while True:
+        v = _cb_check()
+        if v is not None:
+            return v
+        await asyncio.sleep(0.05)
+
+
+async def _cb_send(text):
+    left = 5000 - (_ms() - _cb['last_rx'])
+    if left > 0:                       # 진짜 허브처럼 받은 뒤 5초 쉬고 보냄
+        await asyncio.sleep(left / 1000)
+    await asyncio.sleep(0.6)           # 연결 · 보내기 시간
+    i = _hw.csend(str(text))
+    while True:
+        n = _hw.cack(i)
+        if n >= 0:
+            break
+        await asyncio.sleep(0.02)
+    if not n:
+        print('연결 실패 — 상대 블루투스가 켜져(깜박여) 있나요?')
+    return n > 0
+
+
+codebrix = _mod('codebrix', send=_cb_send, receive=_cb_receive, check=_cb_check,
+                set_peer=lambda a: _cb.__setitem__('peer', str(a).strip().upper()),
+                my_address=lambda: _CB_ME, peer=lambda: _cb['peer'])

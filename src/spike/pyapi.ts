@@ -15,6 +15,14 @@ export const API: Record<string, Item[]> = {
     F('sleep_ms', '(duration)', '밀리초만큼 기다림 (await 와 함께)', 'Wait for milliseconds (use with await)'),
     F('until', '(function, timeout=0)', 'function() 이 참이 될 때까지 기다림 (await)', 'Wait until function() returns True (await)'),
   ],
+  codebrix: [
+    F('send', '(text)', '상대 허브에 글자 보내기 (await) — 보냈으면 True. 받은 뒤 5초가 지나야 보내요', 'Send text to the other hub (await) — True if sent. Waits 5 s after receiving'),
+    F('receive', '()', '메시지가 올 때까지 기다렸다가 받음 (await) — 늘 글자', 'Wait for a message (await) — always text'),
+    F('check', '()', '기다리지 않고 온 메시지 보기 (없으면 None)', 'Look for a message without waiting (None if none)'),
+    F('set_peer', '(address)', "상대 허브 주소 정하기, 예: set_peer('E0:FF:F1:62:92:4F')", "Set the other hub's address"),
+    F('my_address', '()', '이 허브의 블루투스 주소', "This hub's Bluetooth address"),
+    F('peer', '()', "지금 상대 주소 (모르면 '')", "Current peer address ('' if unknown)"),
+  ],
   hub: [
     ...C('light_matrix light button sound motion_sensor port', '허브 안의 모듈', 'Module inside the hub'),
     F('device_uuid', '()', '허브 고유 번호', 'The hub UUID'),
@@ -127,8 +135,8 @@ export const API: Record<string, Item[]> = {
   ],
 };
 
-const MODULES = ['runloop', 'hub', 'motor', 'motor_pair', 'color_sensor', 'color', 'distance_sensor', 'force_sensor', 'color_matrix', 'device', 'light_matrix', 'light', 'button', 'sound', 'motion_sensor', 'port'];
-const IMPORTABLE = ['hub', 'runloop', 'motor', 'motor_pair', 'color_sensor', 'color', 'distance_sensor', 'force_sensor', 'color_matrix', 'device'];
+const MODULES = ['codebrix', 'runloop', 'hub', 'motor', 'motor_pair', 'color_sensor', 'color', 'distance_sensor', 'force_sensor', 'color_matrix', 'device', 'light_matrix', 'light', 'button', 'sound', 'motion_sensor', 'port'];
+const IMPORTABLE = ['codebrix', 'hub', 'runloop', 'motor', 'motor_pair', 'color_sensor', 'color', 'distance_sensor', 'force_sensor', 'color_matrix', 'device'];
 
 function opt([name, sig, ko, en]: Item): Completion {
   const fn = !!sig;
@@ -154,8 +162,8 @@ export function spikeComplete(ctx: CompletionContext): CompletionResult | null {
     if (!list) return null;
     return { from: ctx.pos - dot[2].length, options: list.map(opt), validFor: /^\w*$/ };
   }
-  const imp = /^\s*from\s+hub\s+import\s+(?:[\w\s,]*,\s*)?(\w*)$/.exec(before);
-  if (imp) return { from: ctx.pos - imp[1].length, options: API.hub.map(opt), validFor: /^\w*$/ };
+  const imp = /^\s*from\s+(hub|codebrix)\s+import\s+(?:[\w\s,]*,\s*)?(\w*)$/.exec(before);
+  if (imp) return { from: ctx.pos - imp[2].length, options: API[imp[1]].map(opt), validFor: /^\w*$/ };
   const imp2 = /^\s*(?:import|from)\s+(?:[\w\s,]*,\s*)?(\w*)$/.exec(before);
   if (imp2) return { from: ctx.pos - imp2[1].length, options: IMPORTABLE.map((m) => ({ label: m, type: 'namespace' })), validFor: /^\w*$/ };
   const word = ctx.matchBefore(/\w+/);

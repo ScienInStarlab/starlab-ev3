@@ -102,3 +102,6 @@ select.sp-vin { border: 1px solid var(--line); border-radius: 5px; background: #
   .sp-world { width: auto !important; margin: 8px 0 0; padding: 0; border: 0; }
   .sp-world .side-drag { display: none; }
 }
+.sp-mac { margin-left: 8px; padding: 2px 8px; border: 1px solid #b9e3d6; border-radius: 999px; background: #effaf6; color: #11624d; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.sp-mac[hidden] { display: none; }
+.sp-mac code { font: 12px ui-monospace, Menlo, monospace; }

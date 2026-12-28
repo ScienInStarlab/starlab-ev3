@@ -14,7 +14,9 @@ export type ToWorker =
   | { t: 'button'; b: number; down: boolean }
   | { t: 'tilt'; v: [number, number, number] }
   | { t: 'gesture'; g: number }
-  | { t: 'wheels' };
+  | { t: 'wheels' }
+  | { t: 'comm'; text: string }
+  | { t: 'commack'; id: number; n: number };
 export type FromWorker =
   | { t: 'ready' }
   | { t: 'loading'; what: string }
@@ -24,10 +26,14 @@ export type FromWorker =
   | { t: 'ended' }
   | { t: 'dev'; st: ReturnType<SimHub['state']>; light: [number, number]; kinds: PortKind[] }
   | { t: 'beep'; freq: number; ms: number; vol: number }
-  | { t: 'hush' };
+  | { t: 'hush' }
+  | { t: 'comm'; text: string; id: number };
 
 const post = (m: FromWorker) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m);
 const hub = new SimHub();
+const inbox: string[] = [];
+const acks = new Map<number, number>();
+let ackId = 0;
 
 // 파이썬이 부르는 것 (_hw)
 const hw = {
@@ -60,6 +66,21 @@ const hw = {
   sdist: (p: number) => hub.sdist(p),
   sforce: (p: number) => hub.sforce(p),
   dev_id: (p: number) => hub.dev_id(p),
+  // 허브끼리 통신 (같은 화면의 다른 가상 허브로)
+  csend: (text: string) => {
+    const id = ++ackId;
+    post({ t: 'comm', text: String(text), id });
+    return id;
+  },
+  /** 보낸 것을 받은 허브 수 (아직 모르면 -1) */
+  cack: (id: number) => {
+    const n = acks.get(id);
+    if (n === undefined) return -1;
+    acks.delete(id);
+    return n;
+  },
+  // null 은 파이썬에서 jsnull 이 되므로 undefined(→ None)
+  crecv: () => (inbox.length ? inbox.shift()! : undefined),
 };
 
 interface Py {
@@ -112,6 +133,8 @@ function startTick() {
 async function run(code: string) {
   const p = await boot();
   hub.reset();
+  inbox.length = 0;
+  acks.clear();
   // 모듈을 새로 — 지난 실행의 화면 · 작업 · 짝을 지움
   p.runPython(SIM);
   const g = (p.globals.get('dict') as () => unknown)();
@@ -134,6 +157,12 @@ async function run(code: string) {
 self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   switch (m.t) {
+    case 'comm':
+      if (running) inbox.push(m.text);
+      break;
+    case 'commack':
+      acks.set(m.id, m.n);
+      break;
     case 'run':
       startTick();
       if (!running) void run(m.code);
