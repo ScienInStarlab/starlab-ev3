@@ -12,13 +12,17 @@ export interface VirtualEvents {
 }
 
 export class VirtualHub {
+  /** 같은 화면의 가상 허브들 — 허브끼리 통신(codebrix)을 서로 전해 줌 */
+  private static all = new Set<VirtualHub>();
   private w: Worker | null = null;
   running = false;
   kinds: PortKind[] = ['none', 'none', 'none', 'none', 'none', 'none'];
   private stopTimer = 0;
   private ac: AudioContext | null = null;
   private osc: OscillatorNode | null = null;
-  constructor(private ev: VirtualEvents) {}
+  constructor(private ev: VirtualEvents) {
+    VirtualHub.all.add(this);
+  }
 
   private worker(): Worker {
     if (this.w) return this.w;
@@ -63,6 +67,13 @@ export class VirtualHub {
       case 'hush':
         this.hush();
         break;
+      case 'comm': {
+        let n = 0;
+        for (const o of VirtualHub.all) if (o !== this && o.running) { o.send({ t: 'comm', text: m.text }); n++; }
+        this.send({ t: 'commack', id: m.id, n });
+        if (!n) this.ev.onConsole('⚠ 받을 가상 허브가 없어요 — ＋ 허브 추가로 허브를 하나 더 넣고, 그쪽 프로그램을 먼저 실행해 두세요.\n');
+        break;
+      }
     }
   }
 
@@ -108,6 +119,7 @@ export class VirtualHub {
     this.send({ t: 'gesture', g });
   }
   dispose(): void {
+    VirtualHub.all.delete(this);
     this.w?.terminate();
     this.w = null;
     this.hush();

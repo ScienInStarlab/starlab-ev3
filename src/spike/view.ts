@@ -10,6 +10,7 @@ import { L } from '../i18n';
 import { readLlsp3, writeLlsp3, writeWordLlsp3, type Sb3Project } from './llsp3';
 import type { WordEditor } from './wb/editor';
 import { h, put, sideResizer } from '../ui/dom';
+import { COMM_SLOT, commModule, usesComm } from './comm';
 import { SpikeHub, spikeSupport } from './hub';
 import type { DeviceState, PortState } from './protocol';
 import type { VirtualHub } from './sim/vhub';
@@ -92,6 +93,11 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
   const sup = spikeSupport();
 
   const status = h('div', { class: 'sp-status' }, L('연결 안 됨', 'Not connected'));
+  // 허브 주소 — 허브끼리 통신(set_peer)에 씀, 누르면 복사
+  const macTxt = h('code', {}, '');
+  const macBox = h('button', { type: 'button', class: 'sp-mac', hidden: true, title: L('허브 블루투스 주소 — 누르면 복사 (다른 허브의 set_peer(…) 에 넣어요)', "Hub Bluetooth address — click to copy (use it in the other hub's set_peer(…))"),
+    onclick: () => { void navigator.clipboard?.writeText(hub.mac).then(() => toast(L(`주소 복사함: ${hub.mac}`, `Copied: ${hub.mac}`)), () => undefined); } },
+    L('주소 ', 'Address '), macTxt, ' 📋') as HTMLButtonElement;
   const ports = h('div', { class: 'sp-ports' });
   const imu = h('div', { class: 'sp-imu' });
   const matrix = h('div', { class: 'sp-matrix', 'aria-hidden': 'true' });
@@ -223,7 +229,7 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     onConsole: log,
     onDevices: (st) => drawDevices(st),
     onProgram: (stopped) => {
-      log(stopped ? L('■ 프로그램 끝\n', '■ Program ended\n') : L('▶ 프로그램 시작\n', '▶ Program started\n'));
+      if (!quietProgram) log(stopped ? L('■ 프로그램 끝\n', '■ Program ended\n') : L('▶ 프로그램 시작\n', '▶ Program started\n'));
       refresh();
     },
     onClose: () => refresh(),
@@ -320,13 +326,28 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
   if (!sup.usb) usbBtn.title = L('이 브라우저는 Web Serial 이 없어요 — 크롬 · 엣지에서 열어 주세요', 'This browser has no Web Serial — use Chrome or Edge');
   if (!sup.ble) bleBtn.title = L('이 브라우저는 Web Bluetooth 가 없어요 — 크롬 · 엣지에서 열어 주세요', 'This browser has no Web Bluetooth — use Chrome or Edge');
 
-  usbBtn.addEventListener('click', () => busy(usbBtn, () => hub.connectUsb()));
-  bleBtn.addEventListener('click', () => busy(bleBtn, () => hub.connectBle()));
+  let quietProgram = false;          // 주소 읽기 프로그램은 '▶ 시작 · ■ 끝' 을 콘솔에 안 씀
+  const afterConnect = async () => {
+    quietProgram = true;
+    try {
+      await hub.readMac();
+    } catch {
+      hub.mac = '';
+    } finally {
+      setTimeout(() => (quietProgram = false), 800);
+      refresh();
+    }
+  };
+  usbBtn.addEventListener('click', () => busy(usbBtn, async () => { await hub.connectUsb(); void afterConnect(); }));
+  bleBtn.addEventListener('click', () => busy(bleBtn, async () => { await hub.connectBle(); void afterConnect(); }));
   offBtn.addEventListener('click', () => busy(offBtn, () => hub.disconnect()));
   const upload = async () => {
     const n = Number(slot.value);
-    log(L(`⬆ 칸 ${n} 에 올리는 중…\n`, `⬆ Uploading to slot ${n}…\n`));
-    await hub.upload(getCode(), n);
+    const code = getCode();
+    const comm = usesComm(code);
+    if (comm && n === COMM_SLOT) throw new Error(L(`허브끼리 통신(codebrix)을 쓰는 프로그램은 칸 ${COMM_SLOT} 에 올릴 수 없어요 — 칸 ${COMM_SLOT} 은 메시지를 받는 자리예요. 다른 칸을 골라 주세요.`, `Programs using hub-to-hub messages (codebrix) cannot go in slot ${COMM_SLOT} — it holds incoming messages. Pick another slot.`));
+    log(L(`⬆ 칸 ${n} 에 올리는 중…${comm ? ' (허브끼리 통신 포함)' : ''}\n`, `⬆ Uploading to slot ${n}…${comm ? ' (with hub-to-hub messages)' : ''}\n`));
+    await hub.upload(code, n, undefined, comm ? [{ name: 'codebrix.mpy', data: commModule() }] : []);
   };
   upBtn.addEventListener('click', () => busy(upBtn, async () => { await upload(); log(L('✓ 올림\n', '✓ Uploaded\n')); }));
   const matBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('가상 허브의 로봇을 3D 매트 위에서 돌려요 — 짝 모터 A · B 가 바퀴, 컬러 · 거리 센서는 매트를 읽어요', 'Run the virtual hub robot on the 3D mat — paired motors A and B are the wheels; color and distance sensors read the mat') }, L('🤖 매트', '🤖 Mat')) as HTMLButtonElement;
@@ -369,6 +390,8 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     status.textContent = c
       ? `${hub.name || L('이름 없음', 'No name')} · ${hub.via === 'usb' ? 'USB' : L('블루투스', 'Bluetooth')} · ${L('펌웨어', 'firmware')} ${hub.info?.firmware ?? '?'}`
       : L('연결 안 됨 — ▶ 는 가상 허브에서 돌아요', 'Not connected — ▶ runs on the virtual hub');
+    macBox.hidden = !c || !hub.mac;
+    macTxt.textContent = hub.mac;
     if (!c && !vh) drawDevices({ ports: {} });
   }
   refresh();
@@ -387,9 +410,9 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
   new MutationObserver(() => { if (out.textContent && out.hidden) conOpen(true); }).observe(out, { childList: true, characterData: true, subtree: true });
 
   panel = h('section', { class: 'sp-hub' },
-    h('header', { class: 'sp-head' }, h('h2', {}, `${L('허브', 'Hub')} ${no}`), status, usbBtn, bleBtn, offBtn,
+    h('header', { class: 'sp-head' }, h('h2', {}, `${L('허브', 'Hub')} ${no}`), status, macBox, usbBtn, bleBtn, offBtn,
       h('span', { class: 'sp-run' }, slot, runBtn, matBtn, stopBtn, upBtn),
-      onRemove ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost sp-hub-x', title: L('이 허브 칸 닫기 (연결도 끊음)', 'Close this hub (disconnects too)'), onclick: async () => { await hub.disconnect().catch(() => {}); onRemove(); } }, '✕') : null),
+      onRemove ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost sp-hub-x', title: L('이 허브 칸 닫기 (연결도 끊음)', 'Close this hub (disconnects too)'), onclick: async () => { await hub.disconnect().catch(() => {}); vh?.dispose(); vh = null; onRemove(); } }, '✕') : null),
     live,
     h('div', { class: 'sp-row sp-tools' }, modeBtns, nameIn, openBtn, saveSpike, savePy, pyBtn, fileIn),
     h('div', { class: 'sp-work' }, h('div', { class: 'sp-edit' }, host, wbBox, pyView), worldCol),
@@ -443,6 +466,10 @@ export function spikeView(o: { toast(m: string): void; onBack(): void; file?: Sp
       h('p', {}, L(
         '허브가 없으면 ▶ 가 이 화면의 가상 허브에서 돌아요 — 포트마다 모터 · 센서를 고르고, 센서 값 · 허브 단추 · 기울기를 손으로 바꿔 볼 수 있어요. 🤖 매트를 누르면 짝 모터(처음 A · B)가 바퀴인 로봇이 3D 매트 위를 달리고, 컬러 · 거리 센서와 회전(요)은 매트에서 읽어요. 가상 허브는 브라우저 안 파이썬(Pyodide, MPL-2.0)으로 돌고, 처음 한 번 약 10MB 를 받아요.',
         'Without a hub, ▶ runs on the virtual hub on this screen: choose a motor or sensor for each port and change sensor values, hub buttons and tilt by hand. 🤖 Mat drives a robot whose paired motors (A and B at first) are the wheels on the 3D mat; color and distance sensors and yaw read the mat. The virtual hub runs on Python in the browser (Pyodide, MPL-2.0) and downloads about 10 MB once.',
+      )),
+      h('p', {}, L(
+        '허브끼리 블루투스로 주고받기: 파이썬에서 from codebrix import send, receive, check, set_peer, my_address 를 쓰면 ⬆ · ▶ 할 때 통신 모듈이 함께 들어가요(칸 19 는 메시지 자리라 비워 두세요). 두 허브 모두 블루투스 단추를 켜 깜박이게 하고, 한쪽에서 set_peer(\'상대 주소\') 로 상대를 정하면 다른 쪽은 처음 받을 때 저절로 기억해요. 받은 메시지는 늘 글자이고, 받은 뒤 5초가 지나야 보낼 수 있어요. 가상 허브도 ＋ 허브 추가로 두 대를 띄우면 서로 주고받아요.',
+        "Hub-to-hub Bluetooth messages: in Python, from codebrix import send, receive, check, set_peer, my_address — the message module goes onto the hub with ⬆ / ▶ (keep slot 19 free for incoming messages). Turn on both hubs' Bluetooth so they blink; call set_peer('address') on one hub and the other learns it from the first message. Messages are always text, and a hub can send only 5 s after receiving. Two virtual hubs (＋ Add a hub) can message each other too.",
       )),
       h('p', { class: 'sp-small' }, L(
         'LEGO, SPIKE 는 LEGO Group 의 상표이며, 이 앱은 LEGO Group 과 관계없어요. 통신은 LEGO 가 공개한 SPIKE Prime 프로토콜 문서를 따라요.',
