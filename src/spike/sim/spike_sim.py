@@ -523,7 +523,9 @@ async def _cb_send(text):
     left = 5000 - (_ms() - _cb['last_rx'])
     if left > 0:                       # 진짜 허브처럼 받은 뒤 5초 쉬고 보냄
         await asyncio.sleep(left / 1000)
-    await asyncio.sleep(0.6)           # 연결 · 보내기 시간
+    now = _ms()
+    await asyncio.sleep(0.05 if now - _cb.get('last_tx', -99999) < 3000 else 0.6)   # 이어진 연결이면 빠르게
+    _cb['last_tx'] = _ms()
     i = _hw.csend(str(text))
     while True:
         n = _hw.cack(i)
@@ -535,6 +537,6 @@ async def _cb_send(text):
     return n > 0
 
 
-codebrix = _mod('codebrix', send=_cb_send, receive=_cb_receive, check=_cb_check,
+codebrix = _mod('codebrix', send=_cb_send, receive=_cb_receive, check=_cb_check, hang_up=lambda: None, keep_link=lambda on=True: None,
                 set_peer=lambda a: _cb.__setitem__('peer', str(a).strip().upper()),
                 my_address=lambda: _CB_ME, peer=lambda: _cb['peer'])
