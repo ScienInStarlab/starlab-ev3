@@ -55,8 +55,29 @@ runloop.run(main())
 `;
 }
 
+export function listenCode(): string {
+  return `# 계속 받기만 — 보내는 허브(계속 보내기 예제)가 보낸 숫자를 받는 대로 화면에 보여 줘요. 답장은 보내지 않아요
+from cobricks import receive, my_address
+from hub import light_matrix, sound
+import runloop
+
+async def main():
+    print('내 주소:', my_address())   # 이 주소를 보내는 허브의 set_peer(...) 에 넣어요
+    await light_matrix.write('R')
+    n = 0
+    while True:
+        msg = await receive()          # 메시지가 올 때까지 기다림 (늘 글자)
+        n += 1
+        print(n, '번째 받음:', msg)
+        await sound.beep(1200, 60)
+        await light_matrix.write(msg[-1:])   # 받은 글자의 끝 한 자를 보여 줌
+
+runloop.run(main())
+`;
+}
+
 export function streamCode(peer: string): string {
-  return `# 계속 보내기 — 1초마다 숫자를 보내요. keep_link() 로 연결을 끊지 않고 한 번만 연결해요 (받는 쪽은 받는 허브 예제 그대로)
+  return `# 계속 보내기 — 1초마다 숫자를 보내요. keep_link() 로 연결을 끊지 않고 한 번만 연결해요 (받는 쪽은 '계속 받기' 예제)
 from cobricks import send, set_peer, keep_link
 from hub import light_matrix
 import runloop
@@ -103,11 +124,14 @@ export function commGuide(o: { mine: string; put(code: string): void }): void {
   const li = (ko: string, en: string) => h('li', {}, L(ko, en));
   dlg.append(
     h('h2', {}, L('📡 허브끼리 통신', '📡 Hub-to-hub messages')),
+    h('div', { class: 'sp-cg-warn' },
+      h('b', {}, L(`⚠ 칸 ${COMM_SLOT} 에는 아무것도 넣지 마세요`, `⚠ Keep slot ${COMM_SLOT} empty`)),
+      h('div', {}, L(`허브끼리 통신은 칸 ${COMM_SLOT} 을 메시지 받는 자리로 써요. 연결할 때마다 상대 허브의 칸 ${COMM_SLOT} 을 비우기 때문에, 거기 넣은 프로그램은 지워져요(스파이크 앱에서 넣은 것도). 칸 ${MAC_SLOT} 도 허브 주소를 읽을 때 쓰니 비워 두세요.`, `Hub-to-hub messages use slot ${COMM_SLOT} as the inbox. Each connection clears slot ${COMM_SLOT} on the other hub, so any program there is erased (including ones from the SPIKE app). Slot ${MAC_SLOT} is used to read the hub address — keep it empty too.`))),
     h('p', { class: 'muted small' }, L('스파이크 허브 두 대가 블루투스로 직접 글자를 주고받아요. 펌웨어는 그대로, 웹앱은 프로그램을 넣을 때만 써요.', 'Two SPIKE hubs send text to each other directly over Bluetooth. Same firmware; the web app is only used to load the programs.')),
     h('h3', {}, L('순서', 'Steps')),
     h('ol', { class: 'sp-cg-steps' },
       li('＋ 허브 추가로 칸을 두 개 만들고, 두 허브를 각각 연결해요. 연결하면 칸 위에 허브 주소가 보여요(누르면 복사).', '＋ Add a hub, then connect each hub. Its address appears at the top (click to copy).'),
-      li('한 칸에 받는 허브 예제, 다른 칸에 보내는 허브 예제를 넣어요. 보내는 쪽 set_peer(…) 에 받는 허브의 주소를 넣어요.', "Put the receiver example in one panel and the sender example in the other. In the sender's set_peer(…), put the receiver's address."),
+      li('아래 짝 하나를 골라 한 칸에 앞 단추(주고받기 A · 계속 보내기), 다른 칸에 뒤 단추(주고받기 B · 계속 받기) 예제를 넣어요. 앞쪽의 set_peer(…) 에 상대 허브 주소를 넣어요.', "Pick a pair below: the first button's example in one panel (Two-way A / Keep sending), the second in the other (Two-way B / Keep listening). Put the other hub's address in the first one's set_peer(…)."),
       li(`▶ 로 두 허브에 넣어 실행해요. 칸 ${COMM_SLOT}(메시지 자리) · 칸 ${MAC_SLOT}(주소 읽기)는 쓰지 마세요.`, `Press ▶ on both. Don't use slot ${COMM_SLOT} (messages) or slot ${MAC_SLOT} (address check).`),
       li('끊기를 눌러 웹앱 연결을 끊고, 두 허브의 블루투스 단추를 눌러 불이 깜박이게 해요. (웹앱에 연결돼 있으면 허브끼리 연결이 안 돼요)', "Press Disconnect, then press both hubs' Bluetooth buttons so they blink. (Hubs can't link while connected to the web app.)"),
       li('보내는 허브의 왼쪽 단추 → 받는 허브 모터가 한 바퀴 → 몇 초 뒤 보내는 허브에 K, 모터 반 바퀴.', "Sender's left button → receiver's motor turns once → a few seconds later the sender shows K and turns half."),
@@ -124,13 +148,22 @@ export function commGuide(o: { mine: string; put(code: string): void }): void {
       li('받은 뒤 5초가 지나야 보낼 수 있어요(send 가 저절로 기다림).', 'A hub can send 5 s after receiving (send waits by itself).'),
       li('허브가 없으면 가상 허브 두 대(＋ 허브 추가)끼리도 주고받아요 — 받는 쪽을 먼저 ▶ 해요.', 'Without hubs, two virtual hubs (＋ Add a hub) can message each other — start the receiver first.'),
     ),
+    h('div', { class: 'sp-cg-pairs' },
+      h('div', { class: 'sp-cg-pair' },
+        h('div', { class: 'sp-cg-ptitle' }, L('서로 주고받기', 'Two-way'), h('span', { class: 'muted small' }, L(' — A 가 GO 를 보내면 B 가 모터를 돌리고 OK 로 답해요', ' — A sends GO, B turns a motor and answers OK'))),
+        h('div', { class: 'sp-cg-pbtns' },
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => use(senderCode(peer)) }, L('주고받기 A', 'Two-way A')),
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => use(receiverCode()) }, L('주고받기 B', 'Two-way B')))),
+      h('div', { class: 'sp-cg-pair' },
+        h('div', { class: 'sp-cg-ptitle' }, L('한쪽으로만', 'One-way'), h('span', { class: 'muted small' }, L(' — 마스터는 계속 보내고 슬레이브는 계속 받기만 해요', ' — the master keeps sending, the slave only listens'))),
+        h('div', { class: 'sp-cg-pbtns' },
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => use(streamCode(peer)) }, L('계속 보내기', 'Keep sending')),
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => use(listenCode()) }, L('계속 받기', 'Keep listening')))),
+    ),
     h('div', { class: 'mb-btns sp-cg-btns' },
       h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: close }, L('닫기', 'Close')),
-      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => use(receiverCode()) }, L('받는 허브 예제 넣기', 'Use receiver example')),
-      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => use(senderCode(peer)) }, L('보내는 허브 예제 넣기', 'Use sender example')),
-      h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => use(streamCode(peer)) }, L('계속 보내기 예제 넣기', 'Use streaming example')),
     ),
-    peer ? h('p', { class: 'hint' }, L(`보내는 허브 예제에는 기억해 둔 다른 허브 주소(${peer})를 넣어요.`, `The sender example uses the other hub's address (${peer}).`)) : h('p', { class: 'hint' }, L('다른 허브를 한 번 연결하면 그 주소를 보내는 허브 예제에 저절로 넣어요.', 'Connect the other hub once and its address fills the sender example.')),
+    peer ? h('p', { class: 'hint' }, L(`주고받기 A · 계속 보내기 예제에는 기억해 둔 다른 허브 주소(${peer})를 넣어요.`, `Two-way A and Keep sending use the other hub's address (${peer}).`)) : h('p', { class: 'hint' }, L('다른 허브를 한 번 연결하면 그 주소를 주고받기 A · 계속 보내기 예제에 저절로 넣어요.', 'Connect the other hub once and its address fills Two-way A and Keep sending.')),
   );
   document.body.append(dlg);
   dlg.showModal();

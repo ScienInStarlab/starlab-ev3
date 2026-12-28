@@ -11,6 +11,7 @@ import { readLlsp3, writeLlsp3, writeWordLlsp3, type Sb3Project } from './llsp3'
 import type { WordEditor } from './wb/editor';
 import { h, put, sideResizer } from '../ui/dom';
 import { COMM_SLOT, commModule, commName } from './comm';
+import { MAC_SLOT } from './hub';
 import { commGuide } from './comm-guide';
 import { SpikeHub, spikeSupport } from './hub';
 import type { DeviceState, PortState } from './protocol';
@@ -347,6 +348,7 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
     const code = getCode();
     const comm = commName(code);
     if (comm && n === COMM_SLOT) throw new Error(L(`허브끼리 통신(cobricks)을 쓰는 프로그램은 칸 ${COMM_SLOT} 에 올릴 수 없어요 — 칸 ${COMM_SLOT} 은 메시지를 받는 자리예요. 다른 칸을 골라 주세요.`, `Programs using hub-to-hub messages (cobricks) cannot go in slot ${COMM_SLOT} — it holds incoming messages. Pick another slot.`));
+    if (n === COMM_SLOT || n === MAC_SLOT) log(L(`⚠ 칸 ${n} 은 ${n === COMM_SLOT ? '허브끼리 통신이 메시지를 받는 자리' : '허브 주소를 읽는 자리'}예요. 통신을 쓰거나 허브를 연결할 때 이 칸이 지워질 수 있어요 — 다른 칸을 쓰세요.\n`, `⚠ Slot ${n} is ${n === COMM_SLOT ? 'where hub-to-hub messages arrive' : 'used to read the hub address'}. It can be erased when messages are used or a hub connects — use another slot.\n`));
     log(L(`⬆ 칸 ${n} 에 올리는 중…${comm ? ' (허브끼리 통신 포함)' : ''}\n`, `⬆ Uploading to slot ${n}…${comm ? ' (with hub-to-hub messages)' : ''}\n`));
     await hub.upload(code, n, undefined, comm ? [{ name: `${comm}.mpy`, data: commModule() }] : []);
   };

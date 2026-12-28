@@ -113,3 +113,10 @@ select.sp-vin { border: 1px solid var(--line); border-radius: 5px; background: #
 .sp-cg-api { margin: 0; padding: 10px; background: #0f172a; color: #e2e8f0; border-radius: 8px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
 .sp-cg-btns { flex-wrap: wrap; }
 .sp-cg-btns .btn { margin: 4px 0 0 6px; }
+.sp-cg-pairs { margin-top: 10px; }
+.sp-cg-pair { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
+.sp-cg-ptitle { font-weight: 600; }
+.sp-cg-pbtns { display: flex; flex-wrap: wrap; margin: 2px 0 0 -6px; }
+.sp-cg-pbtns .btn { margin: 6px 0 0 6px; flex: 1 1 140px; }
+.sp-cg-warn { background: #FFF4E5; border: 1px solid #F5B451; border-radius: 10px; padding: 8px 10px; margin: 6px 0 4px; color: #7A4A00; }
+.sp-cg-warn b { display: block; margin-bottom: 2px; }
