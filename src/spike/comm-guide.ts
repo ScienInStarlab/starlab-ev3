@@ -55,6 +55,27 @@ runloop.run(main())
 `;
 }
 
+export function streamCode(peer: string): string {
+  return `# 계속 보내기 — 1초마다 숫자를 보내요. keep_link() 로 연결을 끊지 않고 한 번만 연결해요 (받는 쪽은 받는 허브 예제 그대로)
+from codebrix import send, set_peer, keep_link
+from hub import light_matrix
+import runloop
+
+set_peer('${peer || '여기에 상대 허브 주소'}')     # 상대(받는 허브) 주소
+keep_link()          # 보내기만 하니까 연결을 계속 이어 둠
+
+async def main():
+    n = 0
+    while True:
+        n += 1
+        await light_matrix.write(str(n % 10))
+        await send(str(n))
+        await runloop.sleep_ms(1000)
+
+runloop.run(main())
+`;
+}
+
 /** 기억해 둔 허브 주소들 (이 허브 것 빼고) */
 function otherMacs(mine: string): string[] {
   const out: string[] = [];
@@ -93,19 +114,21 @@ export function commGuide(o: { mine: string; put(code: string): void }): void {
     ),
     h('h3', {}, L('쓸 수 있는 것', 'Functions')),
     h('pre', { class: 'sp-cg-api' },
-      `from codebrix import send, receive, check, set_peer, my_address\n\n` +
-      L(`await send('GO')       상대에게 보내기 (보냈으면 True)\nmsg = await receive()  올 때까지 기다렸다가 받기\nmsg = check()          기다리지 않고 보기 (없으면 None)\nset_peer('E0:FF:…')    상대 허브 주소 정하기\nmy_address()           이 허브 주소`,
-        `await send('GO')       send to the other hub (True if sent)\nmsg = await receive()  wait for a message\nmsg = check()          look without waiting (None if none)\nset_peer('E0:FF:…')    set the other hub's address\nmy_address()           this hub's address`)),
+      `from codebrix import send, receive, check, set_peer, my_address, hang_up, keep_link\n\n` +
+      L(`await send('GO')       상대에게 보내기 (보냈으면 True)\nmsg = await receive()  올 때까지 기다렸다가 받기\nmsg = check()          기다리지 않고 보기 (없으면 None)\nset_peer('E0:FF:…')    상대 허브 주소 정하기\nmy_address()           이 허브 주소\nhang_up()              연결 바로 끊기\nkeep_link()            보내기만 하는 허브 — 연결 계속 유지`,
+        `await send('GO')       send to the other hub (True if sent)\nmsg = await receive()  wait for a message\nmsg = check()          look without waiting (None if none)\nset_peer('E0:FF:…')    set the other hub's address\nmy_address()           this hub's address\nhang_up()              drop the link now\nkeep_link()            sender-only hub — keep the link`)),
     h('ul', { class: 'sp-cg-notes' },
       li('받는 쪽은 상대 주소를 몰라도 돼요 — 처음 받을 때 보낸 허브 주소를 기억해서 답장해요.', "The receiver doesn't need an address — it remembers the sender from the first message."),
       li('메시지는 늘 글자예요. 숫자는 int(msg) 로 바꿔 써요. 짧게 보내요.', 'Messages are always text — use int(msg) for numbers. Keep them short.'),
-      li('받은 뒤 5초가 지나야 보낼 수 있어요(send 가 저절로 기다림). 받는 쪽이 바쁜 동안 연달아 보내면 앞 메시지가 사라질 수 있어요.', 'A hub can send 5 s after receiving (send waits by itself). Sending again while the receiver is busy can drop the earlier message.'),
+      li('계속 보내는 동안은 연결을 이어 둬서 빨라요. 3초 동안 안 보내면 연결을 끊는데, 끊어야 상대가 이쪽으로 보낼 수 있어요. 보내기만 하는 허브는 keep_link() 로 끊지 않게, 바로 끊으려면 hang_up().', "While you keep sending, the link stays up and it's fast. After 3 s without sending it drops — the other hub can only send back then. hang_up() drops it at once."),
+      li('받은 뒤 5초가 지나야 보낼 수 있어요(send 가 저절로 기다림).', 'A hub can send 5 s after receiving (send waits by itself).'),
       li('허브가 없으면 가상 허브 두 대(＋ 허브 추가)끼리도 주고받아요 — 받는 쪽을 먼저 ▶ 해요.', 'Without hubs, two virtual hubs (＋ Add a hub) can message each other — start the receiver first.'),
     ),
     h('div', { class: 'mb-btns sp-cg-btns' },
       h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: close }, L('닫기', 'Close')),
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => use(receiverCode()) }, L('받는 허브 예제 넣기', 'Use receiver example')),
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => use(senderCode(peer)) }, L('보내는 허브 예제 넣기', 'Use sender example')),
+      h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => use(streamCode(peer)) }, L('계속 보내기 예제 넣기', 'Use streaming example')),
     ),
     peer ? h('p', { class: 'hint' }, L(`보내는 허브 예제에는 기억해 둔 다른 허브 주소(${peer})를 넣어요.`, `The sender example uses the other hub's address (${peer}).`)) : h('p', { class: 'hint' }, L('다른 허브를 한 번 연결하면 그 주소를 보내는 허브 예제에 저절로 넣어요.', 'Connect the other hub once and its address fills the sender example.')),
   );

@@ -489,7 +489,7 @@ export function spikeView(o: { toast(m: string): void; onBack(): void; file?: Sp
         'Without a hub, ▶ runs on the virtual hub on this screen: choose a motor or sensor for each port and change sensor values, hub buttons and tilt by hand. 🤖 Mat drives a robot whose paired motors (A and B at first) are the wheels on the 3D mat; color and distance sensors and yaw read the mat. The virtual hub runs on Python in the browser (Pyodide, MPL-2.0) and downloads about 10 MB once.',
       )),
       h('p', {}, L(
-        '허브끼리 블루투스로 주고받기: 파이썬에서 from codebrix import send, receive, check, set_peer, my_address 를 쓰면 ⬆ · ▶ 할 때 통신 모듈이 함께 들어가요(칸 19 는 메시지 자리라 비워 두세요). 두 허브 모두 블루투스 단추를 켜 깜박이게 하고, 한쪽에서 set_peer(\'상대 주소\') 로 상대를 정하면 다른 쪽은 처음 받을 때 저절로 기억해요. 받은 메시지는 늘 글자이고, 받은 뒤 5초가 지나야 보낼 수 있어요. 가상 허브도 ＋ 허브 추가로 두 대를 띄우면 서로 주고받아요.',
+        '허브끼리 블루투스로 주고받기: 파이썬에서 from codebrix import send, receive, check, set_peer, my_address, hang_up, keep_link 를 쓰면 (자세한 건 📡 허브끼리 통신 단추) ⬆ · ▶ 할 때 통신 모듈이 함께 들어가요(칸 19 는 메시지 자리라 비워 두세요). 두 허브 모두 블루투스 단추를 켜 깜박이게 하고, 한쪽에서 set_peer(\'상대 주소\') 로 상대를 정하면 다른 쪽은 처음 받을 때 저절로 기억해요. 받은 메시지는 늘 글자이고, 받은 뒤 5초가 지나야 보낼 수 있어요. 가상 허브도 ＋ 허브 추가로 두 대를 띄우면 서로 주고받아요.',
         "Hub-to-hub Bluetooth messages: in Python, from codebrix import send, receive, check, set_peer, my_address — the message module goes onto the hub with ⬆ / ▶ (keep slot 19 free for incoming messages). Turn on both hubs' Bluetooth so they blink; call set_peer('address') on one hub and the other learns it from the first message. Messages are always text, and a hub can send only 5 s after receiving. Two virtual hubs (＋ Add a hub) can message each other too.",
       )),
       h('p', { class: 'sp-small' }, L(

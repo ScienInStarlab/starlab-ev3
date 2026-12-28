@@ -16,7 +16,9 @@ export const API: Record<string, Item[]> = {
     F('until', '(function, timeout=0)', 'function() 이 참이 될 때까지 기다림 (await)', 'Wait until function() returns True (await)'),
   ],
   codebrix: [
-    F('send', '(text)', '상대 허브에 글자 보내기 (await) — 보냈으면 True. 받은 뒤 5초가 지나야 보내요', 'Send text to the other hub (await) — True if sent. Waits 5 s after receiving'),
+    F('send', '(text)', '상대 허브에 글자 보내기 (await) — 보냈으면 True. 계속 보내는 동안은 연결을 이어 두고 3초 안 보내면 끊어요. 받은 뒤 5초가 지나야 보내요', 'Send text to the other hub (await) — True if sent. Keeps the link while you keep sending; drops it after 3 s idle. Waits 5 s after receiving'),
+    F('keep_link', '(on=True)', '보내기만 하는 허브 — 안 보내는 동안에도 연결을 끊지 않음 (그동안 상대는 이쪽으로 못 보냄)', 'Sender-only hub — keep the link even when idle (the other hub cannot send back meanwhile)'),
+    F('hang_up', '()', '연결을 바로 끊기 — 상대가 곧 이쪽으로 보내야 할 때', 'Drop the link now — when the other hub needs to send back soon'),
     F('receive', '()', '메시지가 올 때까지 기다렸다가 받음 (await) — 늘 글자', 'Wait for a message (await) — always text'),
     F('check', '()', '기다리지 않고 온 메시지 보기 (없으면 None)', 'Look for a message without waiting (None if none)'),
     F('set_peer', '(address)', "상대 허브 주소 정하기, 예: set_peer('E0:FF:F1:62:92:4F')", "Set the other hub's address"),
