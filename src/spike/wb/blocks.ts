@@ -251,6 +251,10 @@ export function procParts(code: string): (string | { t: 's' | 'n' | 'b'; i: numb
   return out;
 }
 
+/** 정의 블록의 ✎ · 오른쪽 단추 '바꾸기' 를 누르면 (편집기가 정함) */
+export const procHooks: { edit: ((b: Blockly.Block) => void) | null } = { edit: null };
+const PENCIL = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#fff" fill-opacity=".25"/><path d="M7 17l1-4 7-7 3 3-7 7-4 1z" fill="#fff"/></svg>');
+
 function registerProcedures() {
   const mutMixin = {
     mut: null as ProcMut | null,
@@ -273,6 +277,11 @@ function registerProcedures() {
         if (typeof p === 'string') head.appendField(p);
         else head.appendField(new Blockly.FieldLabel(`(${m.argumentnames[p.i] ?? '?'})`, 'wb-arg'));
       }
+      head.appendField(new Blockly.FieldImage(PENCIL, 22, 22, L('바꾸기', 'Edit'), () => procHooks.edit?.(this)));
+    },
+    customContextMenu(this: Blockly.Block, items: unknown[]) {
+      if (this.isInFlyout) return;
+      items.unshift({ text: L('✎ 이 블록 바꾸기 (이름 · 입력)', '✎ Edit this block (name · inputs)'), enabled: true, callback: () => procHooks.edit?.(this) });
     },
   };
   Blockly.Blocks.procedures_call = {
@@ -284,6 +293,23 @@ function registerProcedures() {
       this.setInputsInline(true);
     },
     loadExtraState(this: Blockly.Block & { mut: ProcMut | null }, m: ProcMut) {
+      // 다시 불러도 (바꾸기 · 되돌리기) 이어 둔 블록은 그대로
+      const kept = new Map<string, Blockly.Block>();
+      const shadows = new Map<string, Blockly.serialization.blocks.State>();
+      for (const inp of [...this.inputList]) {
+        const c = inp.connection;
+        if (c && m.argumentids.includes(inp.name)) {
+          const st = c.getShadowState(true);
+          if (st) shadows.set(inp.name, st);
+        }
+        const t = c?.targetBlock();
+        if (t && !t.isShadow() && m.argumentids.includes(inp.name)) kept.set(inp.name, t);
+        if (c) {
+          c.setShadowState(null);
+          if (t && !t.isShadow()) t.unplug();
+        }
+        this.removeInput(inp.name, true);
+      }
       this.mut = m;
       let n = 0;
       for (const p of procParts(m.proccode)) {
@@ -292,6 +318,12 @@ function registerProcedures() {
           const id = m.argumentids[p.i];
           const inp = this.appendValueInput(id);
           if (p.t === 'b') inp.setCheck('Boolean');
+          const sh = shadows.get(id);
+          if (sh && inp.connection && p.t !== 'b') inp.connection.setShadowState(sh);
+          const t = kept.get(id);
+          if (t?.outputConnection && inp.connection) {
+            try { inp.connection.connect(t.outputConnection); } catch { /* 종류가 바뀌면 놓아 둠 */ }
+          }
         }
       }
     },

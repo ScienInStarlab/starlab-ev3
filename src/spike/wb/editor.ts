@@ -1,8 +1,9 @@
 // 워드 블록 편집기 — Blockly 작업판 하나 (허브 칸마다 하나씩)
 import * as Blockly from 'blockly/core';
+import { procDialog } from './procdlg';
 import { L } from '../../i18n';
 import { sb3Project, type Sb3Project } from '../llsp3';
-import { registerSpikeBlocks, spikeTheme, spikeToolbox, type ProcMut } from './blocks';
+import { procHooks, registerSpikeBlocks, spikeTheme, spikeToolbox, type ProcMut } from './blocks';
 import { blocklyToSb, sbToBlockly, usedExtensions, type SBlocks } from './sb3';
 import { blocksToPython } from './python';
 import './wb.css';
@@ -70,13 +71,20 @@ export function wordEditor(onChange: () => void): WordEditor {
     return out;
   }
 
+  /** 숫자 · 글자 입력 칸에는 바로 칠 수 있게 흰 칸 */
+  function callShadows(m: ProcMut): Record<string, unknown> {
+    const parts = m.proccode.match(/%[snb]/g) ?? [];
+    const out: Record<string, unknown> = {};
+    m.argumentids.forEach((id, i) => { if (parts[i] !== '%b') out[id] = { shadow: { type: 'text', fields: { TEXT: '' } } }; });
+    return out;
+  }
   function procs(w: Blockly.Workspace): ProcMut[] {
     return w.getBlocksByType('procedures_definition', false).map((b) => (b as unknown as { mut: ProcMut }).mut).filter(Boolean);
   }
   function procFlyout(w: Blockly.WorkspaceSvg): Blockly.utils.toolbox.FlyoutItemInfoArray {
     const out: Blockly.utils.toolbox.FlyoutItemInfoArray = [{ kind: 'button', text: L('블록 만들기', 'Make a Block'), callbackkey: 'WB_NEWPROC' }];
     for (const m of procs(w)) {
-      out.push({ kind: 'block', type: 'procedures_call', extraState: m } as never);
+      out.push({ kind: 'block', type: 'procedures_call', extraState: m, inputs: callShadows(m) } as never);
       const parts = m.proccode.match(/%[snb]/g) ?? [];
       m.argumentnames.forEach((n, i) => out.push({ kind: 'block', type: parts[i] === '%b' ? 'argument_reporter_boolean' : 'argument_reporter_string_number', fields: { VALUE: n } } as never));
     }
@@ -84,19 +92,67 @@ export function wordEditor(onChange: () => void): WordEditor {
   }
   function newProc() {
     if (!ws) return;
-    const name = prompt(L('새 블록 이름 (인자는 %s 숫자·글, %b 참거짓 — 예: jump %s times)', 'New block name (%s number/text, %b boolean — e.g. jump %s times)'), 'my block');
-    if (!name?.trim()) return;
-    const code = name.trim();
-    const parts = code.match(/%[snb]/g) ?? [];
-    const m: ProcMut = { proccode: code, argumentids: parts.map((_, i) => `arg${Date.now().toString(36)}${i}`), argumentnames: parts.map((p, i) => (p === '%b' ? `bool${i + 1}` : `input${i + 1}`)), argumentdefaults: parts.map((p) => (p === '%b' ? 'false' : '')), warp: false };
-    const b = ws.newBlock('procedures_definition');
-    (b as unknown as { loadExtraState(m: ProcMut): void }).loadExtraState(m);
-    b.initSvg();
-    b.render();
-    const c = ws.getMetricsManager().getViewMetrics(true);
-    b.moveBy(c.left + 40, c.top + 40);
-    ws.getToolbox()?.refreshSelection();
+    procDialog(null, procs(ws).map((m) => m.proccode), (m) => {
+      if (!ws) return;
+      const b = ws.newBlock('procedures_definition');
+      (b as unknown as { loadExtraState(m: ProcMut): void }).loadExtraState(m);
+      b.initSvg();
+      b.render();
+      const c = ws.getMetricsManager().getViewMetrics(true);
+      // 열린 블록 서랍에 가리지 않게 — 보이는 칸 왼쪽 위에서 조금 안쪽, 다른 블록과 안 겹치게 아래로
+      let y = c.top + 30;
+      const x = c.left + Math.max(240, c.width * 0.3);
+      for (const t of ws.getTopBlocks(false)) {
+        if (t === b) continue;
+        const r = t.getBoundingRectangle();
+        if (r.right > x && r.left < x + 260 && r.bottom > y - 10 && r.top < y + 70) y = r.bottom + 24;
+      }
+      b.moveBy(x, y);
+      b.select();
+      ws.getToolbox()?.refreshSelection();
+    });
   }
+  /** 정의 블록 바꾸기 — 같은 블록을 부르는 곳 · 입력 이름 블록도 함께 */
+  procHooks.edit = (def) => {
+    const w = def.workspace as Blockly.WorkspaceSvg;
+    if (w !== ws) return;
+    const old = (def as unknown as { mut: ProcMut }).mut;
+    if (!old) return;
+    procDialog(old, procs(w).map((m) => m.proccode), (m) => {
+      const rename = new Map<string, string>();
+      old.argumentids.forEach((id, i) => {
+        const j = m.argumentids.indexOf(id);
+        if (j >= 0 && old.argumentnames[i] !== m.argumentnames[j]) rename.set(old.argumentnames[i], m.argumentnames[j]);
+      });
+      Blockly.Events.setGroup(true);
+      try {
+        const change = (b: Blockly.Block) => {
+          const before = JSON.stringify((b as unknown as { mut: ProcMut }).mut);
+          (b as unknown as { loadExtraState(m: ProcMut): void }).loadExtraState(m);
+          if (b.type === 'procedures_call') {
+            for (const [id, st] of Object.entries(callShadows(m))) {
+              const inp = b.getInput(id);
+              if (inp?.connection && !inp.connection.targetBlock()) inp.connection.setShadowState((st as { shadow: Blockly.serialization.blocks.State }).shadow);
+            }
+            (b as Blockly.BlockSvg).initSvg?.();
+          }
+          (b as Blockly.BlockSvg).render?.();
+          Blockly.Events.fire(new (Blockly.Events.get(Blockly.Events.BLOCK_CHANGE))(b, 'mutation', null, before, JSON.stringify(m)));
+        };
+        change(def);
+        for (const c of w.getBlocksByType('procedures_call', false)) if ((c as unknown as { mut: ProcMut }).mut?.proccode === old.proccode) change(c);
+        // 정의 아래 입력 이름 블록
+        for (const b of def.getDescendants(false)) {
+          if (!/^argument_reporter_/.test(b.type)) continue;
+          const v = String(b.getFieldValue('VALUE'));
+          if (rename.has(v)) b.setFieldValue(rename.get(v)!, 'VALUE');
+        }
+      } finally {
+        Blockly.Events.setGroup(false);
+      }
+      w.getToolbox()?.refreshSelection();
+    });
+  };
 
   function load(p: Sb3Project) {
     if (!ws) {
