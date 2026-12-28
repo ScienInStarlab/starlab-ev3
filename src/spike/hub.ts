@@ -50,6 +50,9 @@ export interface HubEvents {
   onLog?(dir: '>' | '<', msg: Uint8Array): void;
 }
 
+/** 허브 주소를 읽는 짧은 프로그램을 잠깐 넣는 칸 */
+export const MAC_SLOT = 18;
+
 export class SpikeHub {
   via: Via | null = null;
   name = '';
@@ -371,10 +374,16 @@ export class SpikeHub {
     }
   }
 
-  /** 이 허브의 블루투스 주소 — 브라우저는 알려 주지 않아서 칸 19 에 짧은 프로그램을 넣어 허브에게 물음 (허브 이름마다 기억) */
+  /** 이 허브의 블루투스 주소 — 브라우저는 알려 주지 않아서 칸 18 에 짧은 프로그램을 넣어 허브에게 물음 (허브 이름마다 기억) */
   mac = '';
   private macWait: ((m: string) => void) | null = null;
-  async readMac(): Promise<string> {
+  private macBusy: Promise<string> | null = null;
+  readMac(): Promise<string> {
+    // 한 연결에 한 번만 (두 번 눌려도 같은 일을 기다림)
+    if (!this.macBusy) this.macBusy = this.readMacOnce().finally(() => (this.macBusy = null));
+    return this.macBusy;
+  }
+  private async readMacOnce(): Promise<string> {
     const key = `spike.mac.${this.name}`;
     try {
       const k = this.name && localStorage.getItem(key);
@@ -385,9 +394,15 @@ export class SpikeHub {
       const t = setTimeout(() => { this.macWait = null; no(new Error('no answer')); }, 6000);
       this.macWait = (m) => { clearTimeout(t); this.macWait = null; ok(m); };
     });
-    await this.upload(src, 19);
-    await this.run(19);
-    this.mac = await got;
+    // 칸 18 에서 — 칸 19 는 허브끼리 통신의 메시지 자리라 겹치지 않게. 다 읽으면 비움
+    await this.upload(src, MAC_SLOT);
+    await this.run(MAC_SLOT);
+    try {
+      this.mac = await got;
+    } finally {
+      await new Promise((r) => setTimeout(r, 300));
+      await this.ask(req.clearSlot(MAC_SLOT), MSG.ClearSlotResponse).catch(() => undefined);
+    }
     try { if (this.name) localStorage.setItem(key, this.mac); } catch { /* 저장소 없음 */ }
     return this.mac;
   }

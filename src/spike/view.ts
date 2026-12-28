@@ -11,6 +11,7 @@ import { readLlsp3, writeLlsp3, writeWordLlsp3, type Sb3Project } from './llsp3'
 import type { WordEditor } from './wb/editor';
 import { h, put, sideResizer } from '../ui/dom';
 import { COMM_SLOT, commModule, usesComm } from './comm';
+import { commGuide } from './comm-guide';
 import { SpikeHub, spikeSupport } from './hub';
 import type { DeviceState, PortState } from './protocol';
 import type { VirtualHub } from './sim/vhub';
@@ -414,7 +415,10 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
       h('span', { class: 'sp-run' }, slot, runBtn, matBtn, stopBtn, upBtn),
       onRemove ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost sp-hub-x', title: L('이 허브 칸 닫기 (연결도 끊음)', 'Close this hub (disconnects too)'), onclick: async () => { await hub.disconnect().catch(() => {}); vh?.dispose(); vh = null; onRemove(); } }, '✕') : null),
     live,
-    h('div', { class: 'sp-row sp-tools' }, modeBtns, nameIn, openBtn, saveSpike, savePy, pyBtn, fileIn),
+    h('div', { class: 'sp-row sp-tools' }, modeBtns, nameIn, openBtn, saveSpike, savePy, pyBtn,
+      h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: L('허브 두 대가 블루투스로 주고받기 — 사용법과 예제', 'Two hubs messaging over Bluetooth — how-to and examples'),
+        onclick: () => commGuide({ mine: hub.mac, put: (c) => void (async () => { if (mode !== 'python') await setMode('python'); setCode(c); })() }) }, L('📡 허브끼리 통신', '📡 Hub messages')),
+      fileIn),
     h('div', { class: 'sp-work' }, h('div', { class: 'sp-edit' }, host, wbBox, pyView), worldCol),
     h('div', { class: 'sp-con' }, conBar, conClear),
     out,
