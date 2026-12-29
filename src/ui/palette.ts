@@ -17,9 +17,14 @@ document.addEventListener('dragend', () => {
   paletteDrag = null;
 });
 
+/** 팔레트 탭 — 블록 무리 + 추가 블록(다른 회사 · 개인이 만든 것을 한곳에, 블록 색은 원래 무리 그대로) */
+export type PaletteTab = Family | 'Addon';
+const TAB_COLOR: Record<PaletteTab, string> = { ...FAMILY_COLOR, Addon: '#0f9f8f' };
+const tabName = (t: PaletteTab): string => (t === 'Addon' ? L('추가 블록', 'Add-ons') : familyKo(t));
+
 export interface PaletteItem {
   thing: NewThing;
-  family: Family;
+  family: PaletteTab;
   group: string;
   label: string;
   mode: string;
@@ -30,7 +35,7 @@ export function paletteItems(): PaletteItem[] {
   const out: PaletteItem[] = [];
   const defs = allStdBlocks();
   const seen = new Set<string>();
-  const add = (thing: NewThing, d: StdBlockDef, family: Family, group: string) => {
+  const add = (thing: NewThing, d: StdBlockDef, family: PaletteTab, group: string) => {
     const k = thing.kind + ':' + thing.vix;
     if (seen.has(k)) return;
     seen.add(k);
@@ -40,7 +45,7 @@ export function paletteItems(): PaletteItem[] {
     if (SKIP_GROUP.has(d.group)) continue;
     if (d.interface === 'Change') continue;
     if (d.family === 'FlowControl' && d.group !== 'StopBlock' && d.group !== 'Interrupt') continue;
-    add({ kind: 'block', vix: d.vix }, d, d.family, d.group);
+    add({ kind: 'block', vix: d.vix }, d, isAddonGroup(d.group) ? 'Addon' : d.family, d.group);
   }
   // 흐름: 시작 블록 하나 더(동시에 실행)
   const st = defs.find((d) => d.group === 'StartBlock');
@@ -61,7 +66,7 @@ export function paletteItems(): PaletteItem[] {
 }
 
 const FLOW_KO: Record<string, string> = { Wait: L('기다리기', 'Wait'), LoopCondition: L('반복', 'Loop'), CaseSelector: L('스위치', 'Switch') };
-const ORDER: Family[] = ['Action', 'FlowControl', 'Sensor', 'DataOperations', 'Advanced', 'Camera'];
+const ORDER: PaletteTab[] = ['Action', 'FlowControl', 'Sensor', 'DataOperations', 'Advanced', 'Camera', 'Addon'];
 
 /** 팔레트 창 — 닫으면 null 로 끝 */
 export function openPalette(title: string, onPick: (t: NewThing) => void): void {
@@ -84,7 +89,7 @@ export function openPalette(title: string, onPick: (t: NewThing) => void): void 
     for (const fam of ORDER) {
       const mine = items.filter((it) => it.family === fam && (!s || `${it.label} ${it.mode} ${FLOW_KO[it.group] ?? ''} ${it.thing.vix}`.toLowerCase().includes(s)));
       if (!mine.length) continue;
-      list.append(h('h3', { class: 'pal-fam', style: `border-color:${FAMILY_COLOR[fam]}` }, familyKo(fam)));
+      list.append(h('h3', { class: 'pal-fam', style: `border-color:${TAB_COLOR[fam]}` }, tabName(fam)));
       // 무리(그룹)마다
       const groups = new Map<string, PaletteItem[]>();
       for (const it of mine) {
@@ -101,7 +106,7 @@ export function openPalette(title: string, onPick: (t: NewThing) => void): void 
             h('button', {
               type: 'button',
               class: 'pal-item',
-              style: `border-left-color:${FAMILY_COLOR[fam]}`,
+              style: `border-left-color:${TAB_COLOR[fam]}`,
               title: it.thing.vix,
               onclick: () => {
                 close();
@@ -141,13 +146,14 @@ export interface PaletteTile {
 }
 
 /** 탭 순서 · 탭 안 무리 순서 = EV3 Lab 과 같게 */
-export const TABS: { fam: Family; name: string }[] = [
+export const TABS: { fam: PaletteTab; name: string }[] = [
   { fam: 'Action', name: L('동작', 'Action') },
   { fam: 'FlowControl', name: L('흐름', 'Flow') },
   { fam: 'Sensor', name: L('센서', 'Sensor') },
   { fam: 'DataOperations', name: L('데이터', 'Data') },
   { fam: 'Advanced', name: L('고급', 'Advanced') },
   { fam: 'Camera', name: L('카메라', 'Camera') },
+  { fam: 'Addon', name: tabName('Addon') },
   { fam: 'MyBlock', name: L('내 블록', 'My Blocks') },
 ];
 
@@ -160,7 +166,7 @@ const FIRST: Record<string, string> = {
   CaseSelector: 'TouchCompare.vix',
 };
 
-export function tilesOf(fam: Family): PaletteTile[] {
+export function tilesOf(fam: PaletteTab): PaletteTile[] {
   const defs = allStdBlocks().filter((d) => !/^neverUsed/.test(d.vix));
   if (fam === 'FlowControl') {
     const out: PaletteTile[] = [];
@@ -176,7 +182,7 @@ export function tilesOf(fam: Family): PaletteTile[] {
     return out;
   }
   const groups: string[] = [];
-  for (const d of defs) if (d.family === fam && !SKIP_GROUP.has(d.group) && d.group !== 'Interrupt' && !groups.includes(d.group)) groups.push(d.group);
+  for (const d of defs) if ((isAddonGroup(d.group) ? 'Addon' : d.family) === fam && !SKIP_GROUP.has(d.group) && d.group !== 'Interrupt' && !groups.includes(d.group)) groups.push(d.group);
   return groups.map((g) => {
     const mine = defs.filter((d) => d.group === g && d.interface !== 'Change');
     const pick = mine.find((d) => d.vix === FIRST[g]) ?? mine.find((d) => /Rotations/.test(d.mode)) ?? mine.find((d) => d.interface === 'Measure' || !d.interface) ?? mine[0];
@@ -185,8 +191,8 @@ export function tilesOf(fam: Family): PaletteTile[] {
 }
 
 /** 타일 그림 색 — 무리 색의 진한 쪽(회색 타일 위) */
-const TILE_INK: Record<Family, string> = {
-  Action: '#2b7d33', FlowControl: '#c2730c', Sensor: '#9a7f00', DataOperations: '#b32b25', Advanced: '#1d4f87', Camera: '#6d28d9', MyBlock: '#1f8bb0', Unknown: '#6b7280',
+const TILE_INK: Record<PaletteTab, string> = {
+  Addon: '#0b7468',   Action: '#2b7d33', FlowControl: '#c2730c', Sensor: '#9a7f00', DataOperations: '#b32b25', Advanced: '#1d4f87', Camera: '#6d28d9', MyBlock: '#1f8bb0', Unknown: '#6b7280',
 };
 
 export interface PaletteBarOptions {
@@ -203,12 +209,12 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
   const tabsEl = h('div', { class: 'pb-tabs', role: 'tablist' });
   const row = h('div', { class: 'pb-row' });
   const bar = h('div', { class: 'pbar' }, row, tabsEl);
-  let cur: Family = (sessionStorage.getItem('pb-tab') as Family) || 'Action';
+  let cur: PaletteTab = (sessionStorage.getItem('pb-tab') as PaletteTab) || 'Action';
   const show = () => {
     sessionStorage.setItem('pb-tab', cur);
     tabsEl.querySelectorAll('.pb-tab').forEach((t) => t.classList.toggle('on', t.getAttribute('data-fam') === cur));
     row.textContent = '';
-    row.style.setProperty('--fc', FAMILY_COLOR[cur]);
+    row.style.setProperty('--fc', TAB_COLOR[cur]);
     row.classList.toggle('dark-ink', cur === 'Sensor');
     if (cur === 'MyBlock') {
       if (!o.myBlocks.length) row.append(h('p', { class: 'pb-note' }, L('이 프로젝트에는 내 블록이 없어요.', 'This project has no My Blocks.')));
@@ -232,7 +238,6 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
         h('a', { href: import.meta.env.BASE_URL + 'cameras/' + (L('', 'en') ? '?lang=en' : ''), target: '_blank', rel: 'noopener' }, L('연결 안내', 'Setup guide'))));
     for (const tile of tilesOf(cur)) {
       const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: L(`${tile.name} — 누르면 마우스를 따라와요, 캔버스를 누르면 그 자리에 놓여요(끌어 놓아도 돼요)`, `${tile.name} — click to pick up, then click the canvas to place it (or drag and drop)`) }) as HTMLButtonElement;
-      if (isAddonGroup(tile.group)) t.title += L('\n추가 블록 — EV3 Lab 에서 열려면 거기에도 이 블록을 가져와야 해요', '\nAdd-on block: to open the program in EV3 Lab, import this block there too');
       t.innerHTML = iconSvg(tile.group, TILE_INK[cur], 30);
       t.append(h('span', {}, tile.name));
       t.addEventListener('click', () => o.onPick(tile.thing, t));
@@ -243,10 +248,12 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
       });
       row.append(t);
     }
+    if (cur === 'Addon')
+      row.append(h('p', { class: 'pb-note' }, L('LEGO 기본 블록이 아닌, 따로 설치하던 블록이에요. 넣은 프로그램을 EV3 Lab 에서 열려면 거기에도 그 블록을 가져와야 해요.', 'Add-on blocks that are not part of the standard LEGO set. To open a program that uses them in EV3 Lab, import the same block there too.')));
   };
   for (const tb of TABS) {
-    const b = h('button', { type: 'button', class: 'pb-tab', role: 'tab', 'data-fam': tb.fam, style: `--fc:${FAMILY_COLOR[tb.fam]}`, title: tb.name }) as HTMLButtonElement;
-    b.innerHTML = iconSvg(tb.fam === 'Action' ? 'Motor' : tb.fam === 'FlowControl' ? 'LoopCondition' : tb.fam === 'Sensor' ? 'TouchSensor' : tb.fam === 'DataOperations' ? 'Math' : tb.fam === 'Advanced' ? 'FileAccess' : tb.fam === 'Camera' ? 'Pixy2Camera' : 'MyBlock', tb.fam === 'Sensor' ? '#3f3500' : '#fff', 18);
+    const b = h('button', { type: 'button', class: 'pb-tab', role: 'tab', 'data-fam': tb.fam, style: `--fc:${TAB_COLOR[tb.fam]}`, title: tb.name }) as HTMLButtonElement;
+    b.innerHTML = iconSvg(tb.fam === 'Action' ? 'Motor' : tb.fam === 'FlowControl' ? 'LoopCondition' : tb.fam === 'Sensor' ? 'TouchSensor' : tb.fam === 'DataOperations' ? 'Math' : tb.fam === 'Advanced' ? 'FileAccess' : tb.fam === 'Camera' ? 'Pixy2Camera' : tb.fam === 'Addon' ? 'Addon' : 'MyBlock', tb.fam === 'Sensor' ? '#3f3500' : '#fff', 18);
     b.append(h('span', {}, tb.name));
     b.addEventListener('click', () => {
       cur = tb.fam;
