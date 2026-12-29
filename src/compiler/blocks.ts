@@ -135,6 +135,13 @@ function readSI(u: Unit, n: BlockNode, mode: number, count = 1): Var[] {
   return vs;
 }
 
+/** 컬러 센서 RGB(모드 4) — 이어진 칸에 넣고 세 값을 돌려줌 */
+function rgbRead(u: Unit, n: BlockNode): Var[] {
+  const v = readSI(u, n, 4, 3);
+  outs(u, n, [['Red', v[0]], ['Green', v[1]], ['Blue', v[2]]]);
+  return v;
+}
+
 // ── 카메라(이 웹앱이 더한 블록) ─────────────────────────────
 
 /** Pixy2(레고판) — I2C 주소 1 에 명령을 쓰고 cnt 바이트를 읽어 숫자(F)로. signed 자리는 −128 ~ 127, 나머지 0 ~ 255 */
@@ -1230,6 +1237,38 @@ export const BLOCKS: Record<string, Emitter> = {
     };
     return { emit: (u: Unit, n: BlockNode) => void cond(u, n), cond, wait: (u: Unit, n: BlockNode) => waitFor(u, () => cond(u, n)) };
   })(),
+
+  // 추가 블록: RGB 컬러 센서(모드 4 빨강 · 초록 · 파랑 센서 값 그대로, 모드 3 반사광 원래 값)
+  ColorSensorRGBValue: { emit: (u, n) => void rgbRead(u, n) },
+  ColorSensorRGBDect: {
+    emit(u, n) {
+      const v = rgbRead(u, n);
+      const err = u.inF(n, 'Error_Amount');
+      const o = u.out(n, 'Result', 'B');
+      const c = u.c;
+      const end = c.label();
+      c.op('MOVE8_8', 0, o);
+      ['Red_Range', 'Green_Range', 'Blue_Range'].forEach((k, i) => {
+        // 기준 − 차이 ≤ 값 ≤ 기준 + 차이
+        const ref = u.inF(n, k);
+        const t = u.tmp('F');
+        c.op('SUBF', ref, err, t);
+        c.op('JR_LTF', v[i], t, { lab: end });
+        c.op('ADDF', ref, err, t);
+        c.op('JR_GTF', v[i], t, { lab: end });
+      });
+      c.op('MOVE8_8', 1, o);
+      c.mark(end);
+    },
+  },
+  ColorSensorRawValue: {
+    emit(u, n) {
+      const p = u.port(n, 'Port');
+      const x = u.tmp('W');
+      u.c.op('INPUT_DEVICE.READY_RAW', p.layer, p.no, 0, 3, x);
+      u.c.op('MOVE32_F', x, u.out(n, 'RawValue', 'F'));
+    },
+  },
 
   // 자이로(모드 0 각도 · 1 속도 · 3 각도와 속도)
   GyroDegrees: measure(0, 'Angle'),

@@ -1029,6 +1029,25 @@ class ToPy {
     const outB = (name: string, e: E) => this.out(c, n, name, 'B', e);
     const outS = (name: string, e: E) => this.out(c, n, name, 'S', e);
 
+    // 추가 블록: RGB 컬러 센서 — 파이썬 rgb() 는 0 ~ 100 이라 센서 값(4.4 배)으로 되돌림
+    if (key === 'ColorSensorRGBValue' || key === 'ColorSensorRGBDect') {
+      const d = this.sensorOf(c, n, 'ColorSensor');
+      if (!d) return false;
+      const names = ['Red', 'Green', 'Blue'];
+      const dect = key === 'ColorSensorRGBDect';
+      if (!dect && !names.some((nm) => this.outWired(c, n, nm))) return true;
+      const v = this.tmp(c, 'rgb_data');
+      this.assign(c, v, atom(`${d}.rgb()`));
+      const val = (i: number): E => ({ s: `${v}[${i}] * 4.4`, p: P.mul });
+      names.forEach((nm, i) => this.outWired(c, n, nm) && outF(nm, val(i)));
+      if (dect && this.outWired(c, n, 'Result')) {
+        const err = this.inF(c, n, 'Error_Amount');
+        outB('Result', names.map((nm, i) => cmpE('<=', call('abs', atom(`${v}[${i}] * 4.4 - (${this.inF(c, n, nm + '_Range').s})`)), err)).reduce((a, b) => andOr('and', a, b)));
+      }
+      this.note(n, L('RGB 값은 파이썬에서 0 ~ 100 으로 읽어 4.4 를 곱했어요 — EV3 블록 값과 조금 다를 수 있어요', 'Python reads RGB as 0 to 100, so it is multiplied by 4.4; values may differ slightly from the EV3 block'));
+      return true;
+    }
+
     // 카메라(이 웹앱의 블록)
     const CAM: Record<string, [string, string[]]> = {
       Pixy2Signature: ['signature', ['Count', 'X', 'Y', 'Width', 'Height']],
