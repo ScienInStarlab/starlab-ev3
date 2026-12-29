@@ -43,7 +43,15 @@ const LDRAW = 'https://cdn.jsdelivr.net/gh/gkjohnson/ldraw-parts-library@master/
 let MAT_W = 180;
 let MAT_D = 120;
 const PX = 10; // 매트 그림 1 cm = 10 px
-const SENSOR_PART: Record<string, Kind> = { '95650.dat': 'color', '95652.dat': 'ultra', '95648.dat': 'touch', '99380.dat': 'gyro', '95654.dat': 'ir' };
+const SENSOR_PART: Record<string, Kind> = {
+  '95650.dat': 'color', '95652.dat': 'ultra', '95648.dat': 'touch', '99380.dat': 'gyro', '95654.dat': 'ir',
+  // 스파이크 프라임 — 컬러 · 거리 · 힘 센서
+  '37308c01.dat': 'color', '37308.dat': 'color', '37316c01.dat': 'ultra', '37316.dat': 'ultra', '37312c01.dat': 'touch', '37312.dat': 'touch',
+};
+/** 바퀴 모터(EV3 큰 모터 · 스파이크 큰 · 중간 모터) */
+const MOTOR_PART = new Set(['95658.dat', '54696c01.dat', '54696.dat', '54675c01.dat', '54675.dat']);
+/** 구동 바퀴(옴니휠 빼고) — 있으면 두 바퀴 가운데를 회전 중심, 두 바퀴 사이를 바퀴 사이로 */
+const WHEEL_PART = new Set(['39367pb01.dat', '39367p01.dat', '39367.dat', '86652c01.dat', '56908c01.dat', '41897c01.dat']);
 const DEFAULT_MOUNT: Record<Kind, Mount> = { color: { fwd: 8, side: 0 }, ultra: { fwd: 9, side: 0 }, touch: { fwd: 10, side: 0 }, gyro: { fwd: 0, side: 0 }, ir: { fwd: 9, side: 0 } };
 
 type MatKind = 'line' | 'blank' | 'colors' | 'custom' | 'rescue' | 'maze' | 'rline' | 'rmaze';
@@ -269,6 +277,8 @@ interface Robot {
   /** 미리 만든 로봇(robots.ts)의 이름 */
   preset?: string;
   wheel?: number;
+  /** 불러온 모형에 모터가 셋 넘게 있음 = 자기 집게 · 우리가 있음 → 기본 집게발을 그리지 않음 */
+  ownGrip?: boolean;
   /** 집게 모터 각도로 모형의 집게 · 우리를 움직임 — 있으면 기본 집게발은 안 그림 */
   grip?: (deg: number) => void;
   /** 잡은 캔 가운데가 로봇 가운데에서 앞으로 몇 cm(없으면 몸 반지름 + 캔 반지름) */
@@ -355,10 +365,18 @@ function ldrawRobot(group: THREE.Group, text: string, name: string, flip: boolea
   holder.add(group);
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder);
-  const motors = parts.filter((p) => p.file === '95658.dat');
+  const motors = parts.filter((p) => MOTOR_PART.has(p.file));
+  const wheels = parts.filter((p) => WHEEL_PART.has(p.file));
   let axle: 'x' | 'z' = 'z';
   const c = box.getCenter(new THREE.Vector3());
-  if (motors.length >= 2) {
+  let wheelGap = 0;
+  if (wheels.length === 2) {
+    const a = wheels[0].v, b = wheels[1].v;
+    axle = Math.abs(a.x - b.x) > Math.abs(a.z - b.z) ? 'x' : 'z';
+    c.x = (a.x + b.x) / 2;
+    c.z = (a.z + b.z) / 2;
+    wheelGap = Math.round(Math.abs(axle === 'x' ? a.x - b.x : a.z - b.z) * 10) / 10;
+  } else if (motors.length >= 2) {
     const a = motors[0].v, b = motors[1].v;
     axle = Math.abs(a.x - b.x) > Math.abs(a.z - b.z) ? 'x' : 'z';
     c.x = (a.x + b.x) / 2;
@@ -393,7 +411,8 @@ function ldrawRobot(group: THREE.Group, text: string, name: string, flip: boolea
   const width = Math.max(4, rb.max.z - rb.min.z);
   // 부딪힘 반지름 = 몸 폭의 절반(출입문 19 cm 를 지날 수 있게)
   const radius = Math.max(4, Math.min(30, width / 2));
-  return { obj: root, mounts, track: Math.max(6, Math.min(30, Math.round((width - 2.5) * 10) / 10)), radius, name };
+  const track = wheelGap >= 4 ? wheelGap : Math.max(6, Math.min(30, Math.round((width - 2.5) * 10) / 10));
+  return { obj: root, mounts, track, radius, name, ownGrip: motors.length >= 3 };
 }
 
 /** 위에서 본 로봇 그림(2D 보기) — 삼각형을 아래에서 위 순서로 칠함, 1 cm = 10 px */
@@ -1401,7 +1420,7 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
       robot.grip(rescue() ? gripDeg : 0);
       return;
     }
-    jaws.visible = rescue() || !!zn();
+    jaws.visible = rescue() ? !robot.ownGrip : !!zn();
     basketG.visible = !!zn();
     if (!jaws.visible) return;
     const f = robot.radius;
