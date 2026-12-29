@@ -47,7 +47,7 @@ export const RB_STRAIGHT: TileKind[] = ['hill', 'box', 'snake', 'rhombus', 'ring
 export const RB_TURN: TileKind[] = ['hook', 'ladderc', 'hillc', 'arc'];
 export const OBSTACLES: Record<Obstacle, { ko: string; en: string }> = {
   gate: { ko: '출입문 (첫 방만)', en: 'Gate (first room only)' },
-  ramp: { ko: '언덕', en: 'Ramp' },
+  ramp: { ko: '언덕 (네모 타일만)', en: 'Ramp (box tile only)' },
   bumps: { ko: '과속방지턱', en: 'Speed bumps' },
 };
 
@@ -153,8 +153,8 @@ export function things(c: Course): Things {
       // 기둥 3 × 3 cm 둘, 안쪽 사이 19 cm
       o.boxes.push(boxOf(c, i, p, u - 1.5, 30 - 12.5, u + 1.5, 30 - 9.5), boxOf(c, i, p, u - 1.5, 30 + 9.5, u + 1.5, 30 + 12.5));
       o.gates.push({ i, p, u });
-    } else if (p.ob === 'ramp') o.ramps.push({ i, p });
-    else o.bumps.push({ i, p });
+    } else if (p.ob === 'bumps') o.bumps.push({ i, p });
+    // 언덕은 네모 타일에만 — 다른 타일에 적힌 언덕(예전에 저장한 코스)은 놓지 않음
   });
   return o;
 }
@@ -204,14 +204,14 @@ export function inGreen(c: Course, x: number, z: number): boolean {
 
 /** 선 이탈을 따지지 않는 방 — 장애물(페트병) · 언덕이 있는 방(규정 3.6.3), 선 끊김, 조난자 방 */
 export function freeRoom(p: Place | null): boolean {
-  return !p || p.k === 'square' || p.k === 'box' || p.k === 'gap' || p.k === 'victim' || p.ob === 'ramp';
+  return !p || p.k === 'square' || p.k === 'box' || p.k === 'gap' || p.k === 'victim';
 }
 
 /** 언덕 밖으로 떨어졌는지 — 언덕 길이 안에서 폭(30 cm) 밖 */
 export function offRamp(c: Course, x: number, z: number): boolean {
   const i = tileIndexAt(c, x, z);
   const p = i >= 0 ? c.tiles[i] : null;
-  if (!p || p.ob !== 'ramp') return false;
+  if (!p || p.ob !== 'ramp' || p.k !== 'box') return false;
   const [ox, oz] = origin(c, i);
   const [u, v] = fromTile(rampPlace(p), x - ox, z - oz);
   return u > 18 && u < 42 && (v < 15 || v > 45);
@@ -343,7 +343,7 @@ export const COURSES: { id: string; ko: string; en: string; c: Course }[] = [
     id: 'b', ko: '연습 코스 2 (4 × 3 타일)', en: 'Practice course 2 (4 × 3 tiles)',
     c: { cols: 4, rows: 3, tiles: [
       P('curve', 'ES'), P('diamond', 'WE'), P('circle', 'WE'), P('curve', 'WS'),
-      P('deadend', 'NE'), P('square', 'WE'), P('victim', 'W'), P('straight', 'NS', 'ramp'),
+      P('deadend', 'NE'), P('square', 'WE'), P('victim', 'W'), P('box', 'NS', 'ramp'),
       P('start', 'E', 'gate'), P('straight', 'WE', 'bumps'), P('straight', 'WE'), P('curve', 'WN'),
     ] },
   },

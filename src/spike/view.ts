@@ -284,6 +284,13 @@ function hubPanel(no: number, toast: (m: string) => void, first?: SpikeOpen, sta
   };
   async function openMat(): Promise<void> {
     const v = await virtual();
+    // 코드 맨 위 '# mat: rescue' · '# robot: rescue-large' 이면 그 매트 · 로봇으로
+    if (mode === 'python') {
+      const { wantWorld, matFromText, robotFromText } = await import('../sim/virtual-brick');
+      const c = getCode();
+      const m = matFromText(c), r = robotFromText(c);
+      if (m || r) wantWorld(m, r);
+    }
     if (!wh) {
       const [{ SpikeWorldHost: WH }, m] = await Promise.all([import('./sim/world-host'), import('../sim/robot-world')]);
       wh = new WH(v, () => void runVirtual());

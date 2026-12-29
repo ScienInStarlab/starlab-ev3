@@ -27,6 +27,8 @@ export interface SensorIn {
   refl: number; // 0 ~ 100
   mm: number; // −1 = 못 잼
   force: number; // 0 ~ 100
+  /** 실제 바닥 빛(빨강 · 초록 · 파랑, 0 ~ 1024) — 시뮬레이터 바닥에서 읽을 때만, 없으면 색 번호로 */
+  rgb?: [number, number, number];
 }
 
 /** 색 번호 → 대략의 반사광 · RGB (화면에서 색만 골랐을 때) */
@@ -180,7 +182,7 @@ export class SimHub {
   srgbi(p: number): string {
     this.ensure(p, 'color');
     const c = this.sensors[p].color;
-    const [r, g, b] = c >= 0 && c <= 10 ? RGB[c] : [0, 0, 0];
+    const [r, g, b] = this.sensors[p].rgb ?? (c >= 0 && c <= 10 ? RGB[c] : [0, 0, 0]);
     return `${r},${g},${b},${Math.round((this.sensors[p].refl / 100) * 1024)}`;
   }
   sdist(p: number): number {
@@ -198,6 +200,8 @@ export class SimHub {
   setSensor(p: number, s: Partial<SensorIn>): void {
     const cur = this.sensors[p];
     if (s.color !== undefined && s.refl === undefined && s.color !== cur.color) cur.refl = s.color >= 0 ? REFL[s.color] : 0;
+    // 화면에서 색만 고르면 바닥 RGB 는 버리고 색 번호로
+    if (s.color !== undefined && s.rgb === undefined) cur.rgb = undefined;
     Object.assign(cur, s);
   }
 

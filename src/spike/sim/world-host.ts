@@ -66,7 +66,9 @@ export class SpikeWorldHost implements WorldHost {
       if (k === 'color') {
         const c = w.sense(p, 'color', 2, 0);
         const refl = w.sense(p, 'color', 0, 0);
-        if (c !== undefined || refl !== undefined) this.vh.sensor(p, { color: c !== undefined ? EV3_TO_SPIKE[c] ?? -1 : -1, refl: refl ?? 0 });
+        // 바닥의 실제 빛(0 ~ 255)을 스파이크 rgbi() 범위(0 ~ 1024)로
+        const rgb = [0, 1, 2].map((k) => Math.round(((w.sense(p, 'color', 4, k) ?? 0) / 255) * 1024)) as [number, number, number];
+        if (c !== undefined || refl !== undefined) this.vh.sensor(p, { color: c !== undefined ? EV3_TO_SPIKE[c] ?? -1 : -1, refl: refl ?? 0, rgb });
       } else if (k === 'distance') {
         const cm = w.sense(p, 'ultra', 0, 0);
         if (cm !== undefined) this.vh.sensor(p, { mm: cm >= 200 ? -1 : Math.round(cm * 10) });
