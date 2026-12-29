@@ -576,6 +576,15 @@ export class Vm {
       this.hw.push(layer ? { t: this.now, name: n, args: [port, mode], layer } : { t: this.now, name: n, args: [port, mode] });
       return;
     }
+    if (n === 'INPUT_DEVICE.READY_RAW') {
+      const port = I(1, 'b');
+      const mode = I(3, 'b');
+      const cnt = I(4, 'b');
+      for (let k = 0; k < cnt; k++) this.setInt(f, P[5 + k], 'w', Math.round(this.sensor(port, mode + k * 100)));
+      const layer = I(0, 'b');
+      this.hw.push(layer ? { t: this.now, name: n, args: [port, mode], layer } : { t: this.now, name: n, args: [port, mode] });
+      return;
+    }
     if (n === 'INPUT_DEVICE.SETUP') {
       // (층, 포트, 반복, 시간, 쓸 길이, 쓸 배열, 읽을 길이, 읽을 배열) — 배열은 핸들로 받음
       const port = I(1, 'b');

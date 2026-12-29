@@ -223,6 +223,9 @@ export const reflect = (c: [number, number, number] | null) => (c ? Math.round(5
 export type Kind = 'touch' | 'color' | 'ultra' | 'gyro' | 'ir';
 export interface Probe { pose: Pose; h0: number; rate: number }
 
+/** 반사광(%) → 센서 원래 값 — 밝을수록 작아짐. 센서마다 다른 어림값 */
+export const rawReflect = (pct: number): number => Math.round(600 - pct * 4);
+
 /** 매트가 정하는 센서 값 — 모르는 종류 · 모드는 undefined(손으로 넣은 값을 씀) */
 export function sense(a: Arena, kind: Kind, m: Mount, pr: Probe, mode: number, k: number): number | undefined {
   const p = at(pr.pose, m);
@@ -234,6 +237,7 @@ export function sense(a: Arena, kind: Kind, m: Mount, pr: Probe, mode: number, k
       if (mode === 2) return colorId(c);
       if (mode === 4) return c ? c[k] ?? 0 : 0;
       if (mode === 1) return 8;
+      if (mode === 3) return rawReflect(reflect(c)); // 반사광 원래 값
       return reflect(c);
     }
     case 'ultra': {

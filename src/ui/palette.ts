@@ -1,5 +1,6 @@
 // 블록 팔레트 — 넣을 블록 고르기(분류 · 찾기). 고르면 onPick(무엇을)
 import { allStdBlocks, familyKo, groupKo, modeKo, type StdBlockDef } from '../blocks/registry';
+import { isAddonGroup } from '../blocks/addon';
 import type { Family } from '../blocks/types';
 import type { NewThing } from '../ev3file/edit';
 import { FAMILY_COLOR } from './diagram';
@@ -231,6 +232,7 @@ export function paletteBar(o: PaletteBarOptions): HTMLElement {
         h('a', { href: import.meta.env.BASE_URL + 'cameras/' + (L('', 'en') ? '?lang=en' : ''), target: '_blank', rel: 'noopener' }, L('연결 안내', 'Setup guide'))));
     for (const tile of tilesOf(cur)) {
       const t = h('button', { type: 'button', class: 'pb-tile', draggable: 'true', title: L(`${tile.name} — 누르면 마우스를 따라와요, 캔버스를 누르면 그 자리에 놓여요(끌어 놓아도 돼요)`, `${tile.name} — click to pick up, then click the canvas to place it (or drag and drop)`) }) as HTMLButtonElement;
+      if (isAddonGroup(tile.group)) t.title += L('\n추가 블록 — EV3 Lab 에서 열려면 거기에도 이 블록을 가져와야 해요', '\nAdd-on block: to open the program in EV3 Lab, import this block there too');
       t.innerHTML = iconSvg(tile.group, TILE_INK[cur], 30);
       t.append(h('span', {}, tile.name));
       t.addEventListener('click', () => o.onPick(tile.thing, t));

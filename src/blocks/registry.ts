@@ -4,15 +4,22 @@ import { L, lang } from '../i18n';
 import { MUTATIONS } from './mutations.gen';
 import { STD_BLOCKS as LEGO_BLOCKS } from './std.gen';
 import { CAMERA_BLOCKS, CAMERA_GROUP_EN, CAMERA_GROUP_KO, CAMERA_MODE_EN, CAMERA_MODE_KO, CAMERA_PARAM_EN, CAMERA_PARAM_KO } from './camera';
+import { ADDON_BLOCKS, ADDON_GROUP_EN, ADDON_GROUP_KO, ADDON_MODE_EN, ADDON_MODE_KO, ADDON_PARAM_EN, ADDON_PARAM_KO } from './addon';
 import type { Family, StdBlockDef, StdParamDef } from './types';
 
 export type { Family, StdBlockDef, StdParamDef };
 
-/** LEGO 표준 블록 + 이 웹앱이 더한 카메라 블록 */
-const STD_BLOCKS: StdBlockDef[] = [...LEGO_BLOCKS, ...CAMERA_BLOCKS];
+/** LEGO 표준 블록 + 추가 설치 블록(RGB) + 이 웹앱이 더한 카메라 블록 */
+const STD_BLOCKS: StdBlockDef[] = [...LEGO_BLOCKS, ...ADDON_BLOCKS, ...CAMERA_BLOCKS];
 const fill = (to: Record<string, string>, from: Record<string, string>) => {
   for (const [k, v] of Object.entries(from)) if (!(k in to)) to[k] = v;
 };
+fill(GROUP_KO, ADDON_GROUP_KO);
+fill(GROUP_EN, ADDON_GROUP_EN);
+fill(MODE_KO, ADDON_MODE_KO);
+fill(MODE_EN, ADDON_MODE_EN);
+fill(PARAM_KO, ADDON_PARAM_KO);
+fill(PARAM_EN, ADDON_PARAM_EN);
 fill(GROUP_KO, CAMERA_GROUP_KO);
 fill(GROUP_EN, CAMERA_GROUP_EN);
 fill(MODE_KO, CAMERA_MODE_KO);
@@ -37,7 +44,6 @@ for (const b of STD_BLOCKS) {
 /** 레지스트리에 없는 것 — 파일에는 나오지만 표준 블록 정의가 아닌 것 */
 const THIRD_PARTY: Record<string, () => string> = {
   'HTAngleSensorAccum.vix': () => L('HiTechnic 각도 센서', 'HiTechnic Angle Sensor'),
-  'ColorSensorRGBValue.vix': () => L('RGB 컬러 센서 (추가 블록)', 'RGB Color Sensor (add-on block)'),
 };
 const ACCESSOR = 'X3.Lib:ConfigurableMegaAccessor';
 

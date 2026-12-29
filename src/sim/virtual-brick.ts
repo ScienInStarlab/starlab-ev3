@@ -6,6 +6,7 @@ import type { Ev3Project } from '../ev3file/project';
 import { walkBlocks } from '../ev3file/program';
 import { h } from '../ui/dom';
 import { L } from '../i18n';
+import { rawReflect } from './drive';
 
 export type SensorKind = 'none' | 'touch' | 'color' | 'ultra' | 'gyro' | 'ir' | 'pixy' | 'openmv';
 const KIND_KO: Record<SensorKind, string> = {
@@ -556,7 +557,7 @@ export class VirtualBrick {
           const c = COLORS[s.color]?.c ?? '#000000';
           return parseInt(c.slice(1 + k * 2, 3 + k * 2), 16) || 0;
         }
-        return s.v;
+        return mode === 3 ? rawReflect(s.v) : s.v;
       case 'ultra':
         return mode === 1 ? Math.round((s.v / 2.54) * 10) / 10 : mode === 2 ? (s.v < 255 ? 1 : 0) : s.v;
       case 'gyro':
