@@ -55,8 +55,9 @@ describe('RGB 컬러 센서 추가 블록', () => {
     expect(r.errors).toEqual([]);
     expect(Number(shown(r.rbf!, []))).toBe(512);
   });
-  it('팔레트 센서 탭에 한 칸 · 모드 셋 · 기다리기 조건에는 없음', () => {
-    expect(tilesOf('Sensor').filter((t) => t.group === 'ColorSensorRGB').map((t) => t.thing)).toEqual([{ kind: 'block', vix: 'ColorSensorRGBValue.vix' }]);
+  it('팔레트 추가 블록 탭에 한 칸(센서 탭에는 없음) · 모드 셋 · 기다리기 조건에는 없음', () => {
+    expect(tilesOf('Sensor').some((t) => t.group === 'ColorSensorRGB')).toBe(false);
+    expect(tilesOf('Addon').map((t) => t.thing)).toEqual([{ kind: 'block', vix: 'ColorSensorRGBValue.vix' }]);
     expect(paletteItems().filter((i) => /^ColorSensorR/.test(i.thing.vix ?? '')).map((i) => i.thing.kind)).toEqual(['block', 'block', 'block']);
     const { e, a } = build('ColorSensorRGBValue.vix', 'Red');
     expect(modeChoices(e.program!, a).map((d) => d.vix)).toEqual(['ColorSensorRGBValue.vix', 'ColorSensorRGBDect.vix', 'ColorSensorRawValue.vix']);
