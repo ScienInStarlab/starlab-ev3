@@ -127,7 +127,8 @@ function startTick() {
   if (tick) return;
   tick = self.setInterval(() => {
     post({ t: 'dev', st: hub.state(), light: hub.light, kinds: hub.kinds });
-  }, 40) as unknown as number;
+    // 16 ms(화면 한 장) 마다 — 매트 위 로봇이 이 간격으로 움직이고 센서 값을 받으므로, 길면 센서가 늦어져 빨리 달릴 때 선을 놓침(예전 40 ms)
+  }, 16) as unknown as number;
 }
 
 async function run(code: string) {

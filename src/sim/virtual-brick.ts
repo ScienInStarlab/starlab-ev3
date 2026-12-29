@@ -126,6 +126,18 @@ export function openWorldNext(mat?: string | null): void {
 }
 /** 프로그램이 고른 매트 — 맨 위 주석 '# 매트: rescue' (파이썬) 처럼 */
 let worldMat: string | null = null;
+let worldRobot: string | null = null;
+/** 스파이크처럼 가상 브릭 없이 매트를 여는 곳 — 다음에 열(또는 열려 있는) 매트가 고를 매트 · 로봇 */
+export function wantWorld(mat: string | null, robot: string | null): void {
+  worldMat = mat;
+  worldRobot = robot;
+  window.dispatchEvent(new Event('rw-want'));
+}
+export function takeWorldRobot(): string | null {
+  const r = worldRobot;
+  worldRobot = null;
+  return r;
+}
 export function takeWorldMat(): string | null {
   const m = worldMat;
   worldMat = null;
@@ -134,6 +146,10 @@ export function takeWorldMat(): string | null {
 /** 프로그램 글에서 매트 이름 찾기 — '# 매트: rescue' · '# mat: line' */
 export function matFromText(t: string): string | null {
   return /^\s*#\s*(?:매트|mat)\s*[:=]\s*([a-z]+)/im.exec(t)?.[1]?.toLowerCase() ?? null;
+}
+/** 프로그램 글에서 로봇 이름 찾기 — '# 로봇: rescue-large' · '# robot: rescue-large' */
+export function robotFromText(t: string): string | null {
+  return /^\s*#\s*(?:로봇|robot)\s*[:=]\s*([a-z-]+)/im.exec(t)?.[1]?.toLowerCase() ?? null;
 }
 
 export interface VirtualBrickOptions {

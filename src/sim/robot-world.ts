@@ -7,7 +7,7 @@ import { LDrawLoader } from 'three/examples/jsm/loaders/LDrawLoader.js';
 import { LDrawConditionalLineMaterial } from 'three/examples/jsm/materials/LDrawConditionalLineMaterial.js';
 import { h } from '../ui/dom';
 import { L } from '../i18n';
-import { takeWorldMat, type SensorKind, type WorldLink } from './virtual-brick';
+import { takeWorldMat, takeWorldRobot, type SensorKind, type WorldLink } from './virtual-brick';
 
 /** 매트가 쓰는 '브릭' — EV3 가상 브릭이나 스파이크 가상 허브 */
 export interface WorldHost {
@@ -29,6 +29,7 @@ export interface WorldHost {
   defaultWheels?: [number, number];
 }
 import { modelText, flattenParts } from './io-file';
+import { PRESETS, type PresetRobot } from './robots';
 import { drive, sense, at, reflect, type Arena, type Box, type Disc, type DriveCfg, type Kind, type Mount, type Pose } from './drive';
 import { COURSES, KINDS, rbCourse, OBSTACLES, TILE, CAN_R, CAN_H, MATCH_MS, drawCourse, things, heightAt, victimSpots, courseOrder, endsOf, toTile, RescueMatch, tileIndexAt, type Foul, type Course, type Place, type Things, type TileKind, type Obstacle, type Side } from './rescue';
 import { makeMaze, mazeWalls, mazeStart, drawMaze, mazeRough, MazeMatch, MAZE_W, MAZE_D, WALL_H, type Maze } from './maze';
@@ -265,6 +266,17 @@ interface Robot {
   name: string;
   /** 센서 종류로 만든 기본 로봇(불러온 모형 아님) */
   basic?: boolean;
+  /** 미리 만든 로봇(robots.ts)의 이름 */
+  preset?: string;
+  wheel?: number;
+  /** 집게 모터 각도로 모형의 집게 · 우리를 움직임 — 있으면 기본 집게발은 안 그림 */
+  grip?: (deg: number) => void;
+  /** 잡은 캔 가운데가 로봇 가운데에서 앞으로 몇 cm(없으면 몸 반지름 + 캔 반지름) */
+  hold?: number;
+}
+const PRESET_KEY = 'cb.world.preset';
+function presetRobot(p: PresetRobot): Robot {
+  return { obj: p.obj, mounts: p.mounts, track: p.track, radius: p.radius, name: L(p.ko, p.en), preset: p.id, wheel: p.wheel, grip: p.grip, hold: p.hold };
 }
 
 function basicRobot(kinds: SensorKind[]): Robot {
@@ -668,7 +680,7 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
     arena.discs = rescue() ? [...T.discs, ...(on ? [] : [can])] : [];
   };
   const carry = () => {
-    const f = robot.radius + CAN_R + 0.5;
+    const f = robot.hold ?? robot.radius + CAN_R + 0.5;
     const q = at(pose, { fwd: f, side: 0 });
     can.x = Math.max(CAN_R, Math.min(MAT_W - CAN_R, q.x));
     can.z = Math.max(CAN_R, Math.min(MAT_D - CAN_R, q.z));
@@ -1137,7 +1149,7 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
       rq.add(m);
       return m;
     });
-    // 언덕 — 높이 5 · 길이 28 · 폭 30, 가운데 검은 선
+    // 언덕 — 높이 5 · 길이 28 · 폭 30, 언덕 위에는 선을 그리지 않음(타일 바닥의 선은 그대로)
     for (const r of T.ramps) {
       const pt = (u: number, v: number, y: number) => {
         const [x, z] = toWorld(r.i, r.p, u, v);
@@ -1155,10 +1167,6 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
       geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
       geo.computeVertexNormals();
       rq.add(new THREE.Mesh(geo, std(0xe5e7eb, { side: THREE.DoubleSide })));
-      const lv = [...quad(pt(16, 29, 0.05), pt(30, 29, 5.05), pt(30, 31, 5.05), pt(16, 31, 0.05)), ...quad(pt(30, 29, 5.05), pt(44, 29, 0.05), pt(44, 31, 0.05), pt(30, 31, 5.05))];
-      const lg = new THREE.BufferGeometry();
-      lg.setAttribute('position', new THREE.Float32BufferAttribute(lv, 3));
-      rq.add(new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.DoubleSide })));
     }
     // 과속방지턱 — 막대 셋
     for (const b of T.bumps) {
@@ -1386,6 +1394,13 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
   }
   robotHolder.add(basketG);
   const placeJaws = () => {
+    if (robot.grip) {
+      // 모형에 집게 · 우리가 있음 — 기본 집게발 대신 모형을 움직임
+      jaws.visible = false;
+      basketG.visible = false;
+      robot.grip(rescue() ? gripDeg : 0);
+      return;
+    }
     jaws.visible = rescue() || !!zn();
     basketG.visible = !!zn();
     if (!jaws.visible) return;
@@ -1439,6 +1454,7 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
       S.cfg.track = r.track;
       trackIn.value = String(r.track);
       st.model = { name, text };
+      localStorage.removeItem(PRESET_KEY);
       try {
         localStorage.setItem('ev3.world.model', JSON.stringify(st.model));
       } catch {
@@ -1451,6 +1467,23 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
     } catch (err) {
       info.textContent = L('모형을 그리지 못했어요: ', 'Could not draw the model: ') + ((err as Error).message || String(err));
     }
+  };
+
+  /** 미리 만든 로봇(robots.ts)으로 — 바퀴 지름 · 사이도 그 로봇 값으로 */
+  const usePreset = (id: string) => {
+    const make = PRESETS[id];
+    if (!make) return;
+    const p = make();
+    st.model = null;
+    localStorage.removeItem('ev3.world.model');
+    localStorage.setItem(PRESET_KEY, id);
+    setRobot(presetRobot(p));
+    S.cfg.wheel = p.wheel;
+    S.cfg.track = p.track;
+    trackIn.value = String(p.track);
+    save();
+    place();
+    info.textContent = L(`${p.ko} — 바퀴 지름 ${p.wheel} cm · 사이 ${p.track} cm`, `${p.en}: wheels ${p.wheel} cm, ${p.track} cm apart`);
   };
 
   /** Pixy 선 추적이 보는 바닥 — 구역 안에서는 벽 너머(입구 · 출구 타일 말고)가 안 보임 */
@@ -1550,7 +1583,8 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
           const dx = can.x - pose.x, dz = can.z - pose.z;
           const f = dx * Math.cos(pose.h) + dz * Math.sin(pose.h);
           const sd = -dx * Math.sin(pose.h) + dz * Math.cos(pose.h);
-          if (f > robot.radius - 1 && f < robot.radius + CAN_R + 5 && Math.abs(sd) < 4) holdCan(true);
+          const hf = robot.hold ?? robot.radius + CAN_R + 0.5;
+          if (f > hf - CAN_R - 1.5 && f < hf + 4.5 && Math.abs(sd) < 4) holdCan(true);
         } else if (held && gripDeg <= 30) holdCan(false);
         if (held) carry();
       } else if (zn()) {
@@ -1662,7 +1696,7 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
   queueMicrotask(() => {
     if (vb.isRunning) link.reset();
   });
-  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rw = { match: () => match, pose: () => pose, arena: () => arena, cfg: () => S.cfg, can: () => can, things: () => T, held: () => held, grip: () => gripDeg, rough: () => rough, courses: () => COURSES, mz: () => mzMatch, maze: () => st.maze, rl: () => st.rline, rm: () => rmMatch, rmaze: () => st.rmaze, setRm: (m: RMaze) => { st.rmaze = m; setMat("rmaze"); S.start = startFor("rmaze"); pose = { ...S.start }; }, balls: () => balls, hb: () => heldBall, setRl: (c: LCourse) => { setGrid(c); st.rline = c; setMat('rline'); setupZone(); syncArena(); S.start = startFor('rline'); pose = { ...S.start }; }, see: () => see, put: (q: Partial<Pose>) => { pose = { ...pose, ...q }; }, px: () => pixySeen, lm: () => lMatch, draw: () => { place(); if (flat) drawFlat(); }, flat: () => flat, gl: (c?: number[]) => { place(); if (!renderer) return null; if (c) { cam.position.set(c[0], c[1], c[2]); ctl.target.set(c[3], c[4], c[5]); } ctl.update(); renderer.render(scene, cam); return renderer.domElement; } };
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rw = { match: () => match, pose: () => pose, arena: () => arena, cfg: () => S.cfg, can: () => can, things: () => T, held: () => held, grip: () => gripDeg, rough: () => rough, courses: () => COURSES, mz: () => mzMatch, maze: () => st.maze, rl: () => st.rline, rm: () => rmMatch, rmaze: () => st.rmaze, setRm: (m: RMaze) => { st.rmaze = m; setMat("rmaze"); S.start = startFor("rmaze"); pose = { ...S.start }; }, balls: () => balls, hb: () => heldBall, setRl: (c: LCourse) => { setGrid(c); st.rline = c; setMat('rline'); setupZone(); syncArena(); S.start = startFor('rline'); pose = { ...S.start }; }, see: () => see, put: (q: Partial<Pose>) => { pose = { ...pose, ...q }; }, replay: (g: number, h: boolean) => { gripDeg = g; held = h; }, px: () => pixySeen, lm: () => lMatch, draw: () => { place(); if (flat) drawFlat(); }, flat: () => flat, gl: (c?: number[]) => { place(); if (!renderer) return null; if (c) { cam.position.set(c[0], c[1], c[2]); ctl.target.set(c[3], c[4], c[5]); } ctl.update(); renderer.render(scene, cam); return renderer.domElement; } };
 
   // 놓기 — 실행 중이 아닐 때 매트를 누르면 그 자리로
   const ray = new THREE.Raycaster();
@@ -1738,12 +1772,41 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
   const ro = new ResizeObserver(size);
   ro.observe(wrap);
   let raf = 0;
+  // 그림용 셰이더 미리 만들기 — 숨겨 둔 물체가 경기 중에 처음 보이면 브라우저가 그때 셰이더를 마무리해
+  // 느린 컴퓨터에서 화면이 0.5 ~ 1초 멈추고, 그동안 로봇 위치 · 센서가 갱신되지 않음(빨리 달리면 선을 놓침).
+  // 장면에 물체가 늘거나 줄면(매트 · 로봇 바꿈) 실행하지 않는 동안 숨긴 것까지 잠깐 다 보이게 해서 한 번 그려 둠.
+  let warmSig = -1;
+  const warm = () => {
+    if (!renderer) return;
+    let n = 0;
+    scene.traverse(() => n++);
+    if (n === warmSig) return;
+    warmSig = n;
+    // 숨긴 것은 잠깐 보이게, 화면 밖이라 건너뛰는 것(frustum culling)도 건너뛰지 않게 해서 한 번 그림
+    const hidden: THREE.Object3D[] = [];
+    const culled: THREE.Object3D[] = [];
+    scene.traverse((o) => {
+      if (!o.visible) {
+        hidden.push(o);
+        o.visible = true;
+      }
+      if (o.frustumCulled) {
+        culled.push(o);
+        o.frustumCulled = false;
+      }
+    });
+    renderer.compile(scene, cam);
+    renderer.render(scene, cam);
+    for (const o of hidden) o.visible = false;
+    for (const o of culled) o.frustumCulled = true;
+  };
   const loop = () => {
     if (!wrap.isConnected && raf) {
       stopAll();
       return;
     }
     place();
+    if (!vb.isRunning) warm();
     const runTxt = vb.isRunning ? L('■ 멈춤', '■ Stop') : L('▶ 실행', '▶ Run');
     if (bigRun.textContent !== runTxt) bigRun.textContent = runTxt;
     if (rescue()) {
@@ -2476,13 +2539,18 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
   const kindSel = sel<string>(L('타일', 'Tile'), [['', L('타일: 빈 칸', 'Tile: empty')], ...(Object.keys(KINDS) as TileKind[]).filter((k) => k !== 'gap').map((k): [string, string] => [k, L('타일: ' + KINDS[k].ko, 'Tile: ' + KINDS[k].en)])], '', (v) => {
     if (cell < 0) return;
     const old = myC().tiles[cell];
-    myC().tiles[cell] = v ? { k: v as TileKind, r: old?.r ?? 0, ...(old?.f ? { f: true } : {}), ...(old?.ob && v !== 'victim' ? { ob: old.ob } : {}) } : null;
+    myC().tiles[cell] = v ? { k: v as TileKind, r: old?.r ?? 0, ...(old?.f ? { f: true } : {}), ...(old?.ob && v !== 'victim' && (old.ob !== 'ramp' || v === 'box') ? { ob: old.ob } : {}) } : null;
     saveCourse();
     refreshCourse();
   });
   const obSel = sel<string>(L('장애물', 'Obstacle'), [['', L('장애물: 없음', 'Obstacle: none')], ...(Object.keys(OBSTACLES) as Obstacle[]).map((k): [string, string] => [k, L('장애물: ' + OBSTACLES[k].ko, 'Obstacle: ' + OBSTACLES[k].en)])], '', (v) => {
     const p = cell >= 0 ? myC().tiles[cell] : null;
     if (!p) return;
+    // 언덕은 네모 타일 위에만 놓을 수 있음 — 다른 타일이면 고른 것을 되돌림
+    if (v === 'ramp' && p.k !== 'box') {
+      obSel.value = p.ob ?? '';
+      return;
+    }
     if (v && p.k !== 'victim') p.ob = v as Obstacle;
     else delete p.ob;
     saveCourse();
@@ -2608,9 +2676,11 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
       h('summary', {}, L('⚙ 로봇 · 바퀴 · 출발 자리 설정', '⚙ Robot, wheels and start spot')),
     h('div', { class: 'rw-bar' },
       btn(L('📂 모형 넣기 (.io)', '📂 Load a model (.io)'), L('BrickLink Studio .io · LDraw .ldr · .mpd', 'BrickLink Studio .io, LDraw .ldr or .mpd'), () => file.click()),
+      btn(L('🚑 레스큐 베이직 (라지모터)', '🚑 Rescue Basic (large motors)'), L('스파이크 프라임 레스큐 베이직 Ver.라지모터 조립도의 로봇 — A · B 바퀴, C 우리, D · E 컬러, F 거리', 'The SPIKE Prime Rescue Basic (large motors) build: A and B wheels, C cage, D and E color, F distance'), () => usePreset('rescue-large')),
       btn(L('기본 로봇', 'Basic robot'), L('단순한 바퀴 로봇으로', 'Use a simple wheeled robot'), () => {
         st.model = null;
         localStorage.removeItem('ev3.world.model');
+        localStorage.removeItem(PRESET_KEY);
         setRobot(basicRobot(vb.sensorKinds()));
         S.cfg.track = 13.2;
         trackIn.value = '13.2';
@@ -2670,5 +2740,22 @@ export function mountWorld(box: HTMLElement, vb: WorldHost, close: () => void): 
     h('a', { href: 'https://www.ldraw.org/', target: '_blank', rel: 'noopener' }, 'LDraw.org'), ' (CC BY 2.0)');
   info.textContent = L('기본 로봇이에요. 📂 모형 넣기로 Studio 모형을 넣어 보세요.', 'This is the basic robot. Use 📂 Load a model to bring in a Studio model.');
   size();
-  if (st.model) void loadModel(st.model.name, st.model.text);
+  const wantRobot = takeWorldRobot();
+  if (wantRobot && PRESETS[wantRobot]) usePreset(wantRobot);
+  else if (st.model) void loadModel(st.model.name, st.model.text);
+  else {
+    const p = localStorage.getItem(PRESET_KEY);
+    if (p && PRESETS[p]) usePreset(p);
+  }
+  // 열려 있는 동안 프로그램이 다른 매트 · 로봇을 고르면(스파이크 예제 넣기) 그대로
+  const onWant = () => {
+    if (!box.isConnected) return window.removeEventListener('rw-want', onWant);
+    const m = takeWorldMat(), r = takeWorldRobot();
+    if (r && PRESETS[r]) usePreset(r);
+    if (m && m in START && m !== 'custom' && m !== S.mat) {
+      matSel.value = m;
+      matSel.dispatchEvent(new Event('change'));
+    }
+  };
+  window.addEventListener('rw-want', onWant);
 }
