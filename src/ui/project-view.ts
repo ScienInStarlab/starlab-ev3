@@ -724,7 +724,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
       h('p', { class: 'd-sum' }, summary(b, mine)),
       b.tag !== 'StartBlock' && info.supported ? mbBtn([b]) : null,
       ins.length ? h('h3', {}, L('설정 값', 'Settings')) : null,
-      ins.length ? h('table', { class: 'ptable' }, ...ins.map((p) => {
+      ins.length ? h('table', { class: 'ptable ptable-set' }, ...ins.map((p) => {
         const t = b.terms.find((x) => x.param && x.id === p.id);
         const vty = info.def?.group === 'Variable' && t && t.id === 'name' ? varTypeOfVix(b.target) : null;
         const mk = t && current ? mediaKindFor(b, t) : null;
@@ -740,7 +740,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
         return h('tr', {}, h('th', {}, p.label), h('td', { class: p.wired ? 'wired' : '' }, ed ?? (p.text || '—'), wp));
       })) : null,
       outs.length ? h('h3', {}, L('내보내는 값', 'Outputs')) : null,
-      outs.length ? h('table', { class: 'ptable' }, ...outs.map((p) => h('tr', {}, h('th', {}, p.label), h('td', { class: 'muted' }, p.text || L('쓰지 않음', 'unused'))))) : null,
+      outs.length ? h('table', { class: 'ptable ptable-set' }, ...outs.map((p) => h('tr', {}, h('th', {}, p.label), h('td', { class: 'muted' }, p.text || L('쓰지 않음', 'unused'))))) : null,
       info.myBlock && info.supported
         ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => {
             const e = proj.programs.find((x) => x.myBlock && x.name === info.myBlock);
@@ -1061,7 +1061,7 @@ export function projectView(proj: Ev3Project, onClose: () => void, opts: Project
     const outs = outputsFor(current.program, b, t);
     if (!outs.length && !t.wire) return null;
     const sel = h('select', { class: 'input input-sm wire-pick', title: L('다른 블록의 값을 이 칸에 이어요', 'Connect another block\'s value to this input') }) as HTMLSelectElement;
-    sel.append(h('option', { value: '' }, t.wire ? L('🔌 이어짐 — 바꾸기', '🔌 Connected — change') : L('🔌 와이어 잇기…', '🔌 Connect wire…')));
+    sel.append(h('option', { value: '' }, t.wire ? L('🔌 이어짐 — 바꾸기', '🔌 Change wire…') : L('🔌 와이어 잇기…', '🔌 Connect wire…')));
     if (t.wire) sel.append(h('option', { value: '-' }, L('✂ 와이어 끊기', '✂ Cut wire')));
     outs.forEach((o, i) => {
       const info = lookupBlock(o.node.target, mine);
